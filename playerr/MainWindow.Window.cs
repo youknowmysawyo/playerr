@@ -1,5 +1,4 @@
-﻿
-using playerr.Controls;
+﻿using playerr.Controls;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -23,7 +22,6 @@ namespace playerr
         // ------------------------------------------------------------
         // ОБРАБОТКА ГРАНИЦ ОКНА
         // ------------------------------------------------------------
-
         protected override void OnSourceInitialized(EventArgs e)
         {
             base.OnSourceInitialized(e);
@@ -103,7 +101,6 @@ namespace playerr
                 ResizeMode == ResizeMode.CanResize)
             {
                 IntPtr hitTest = GetResizeHitTest(hwnd, lParam);
-
                 if (hitTest != IntPtr.Zero)
                 {
                     handled = true;
@@ -122,15 +119,12 @@ namespace playerr
                 return IntPtr.Zero;
 
             long packedCoordinates = lParam.ToInt64();
-
             int mouseX =
                 unchecked((short)(packedCoordinates & 0xFFFF));
-
             int mouseY =
                 unchecked((short)((packedCoordinates >> 16) & 0xFFFF));
 
             double dpiScale = VisualTreeHelper.GetDpi(this).DpiScaleX;
-
             int border = Math.Max(
                 6,
                 (int)Math.Ceiling(ResizeBorderSize * dpiScale));
@@ -138,40 +132,30 @@ namespace playerr
             bool left =
                 mouseX >= rect.Left &&
                 mouseX < rect.Left + border;
-
             bool right =
                 mouseX < rect.Right &&
                 mouseX >= rect.Right - border;
-
             bool top =
                 mouseY >= rect.Top &&
                 mouseY < rect.Top + border;
-
             bool bottom =
                 mouseY < rect.Bottom &&
                 mouseY >= rect.Bottom - border;
 
             if (top && left)
                 return (IntPtr)HTTOPLEFT;
-
             if (top && right)
                 return (IntPtr)HTTOPRIGHT;
-
             if (bottom && left)
                 return (IntPtr)HTBOTTOMLEFT;
-
             if (bottom && right)
                 return (IntPtr)HTBOTTOMRIGHT;
-
             if (left)
                 return (IntPtr)HTLEFT;
-
             if (right)
                 return (IntPtr)HTRIGHT;
-
             if (top)
                 return (IntPtr)HTTOP;
-
             if (bottom)
                 return (IntPtr)HTBOTTOM;
 
@@ -180,24 +164,21 @@ namespace playerr
 
         private void MainWindow_Loaded(object sender, RoutedEventArgs e)
         {
+            InitializeLeftReveal();
             StopScrolling();
 
             var panel = FindVisualChild<ArcTrackPanel>(TrackList);
-
             if (panel != null)
             {
                 panel.BeginAnimation(
                     ArcTrackPanel.VerticalOffsetProperty,
                     null);
-
                 panel.VerticalOffset = 0;
             }
 
             _tracksListOffset = 0;
             _albumsListOffset = 0;
-
             _albumListOffsets.Clear();
-
             _closedListFirstVisibleIndex = 0;
             _hasClosedListFirstVisibleIndex = false;
 
@@ -214,6 +195,7 @@ namespace playerr
         {
             _closeTimer.Stop();
             _searchDebounceTimer.Stop();
+            StopLeftReveal();
 
             if (_inputManagerHooked)
             {
@@ -230,7 +212,6 @@ namespace playerr
         // ------------------------------------------------------------
         // ДВУХСТУПЕНЧАТОЕ МЕНЮ ОКНА
         // ------------------------------------------------------------
-
         private void MainWindow_PreviewMouseMove(
             object sender,
             MouseEventArgs e)
@@ -239,6 +220,8 @@ namespace playerr
                 return;
 
             Point position = e.GetPosition(this);
+
+            UpdateLeftReveal(position);
 
             // Поисковая зона находится сверху по центру.
             bool insideSearchRevealZone =
@@ -282,9 +265,7 @@ namespace playerr
                 // рассчитывается точно по центру этой иконки.
                 double iconLeft =
                     ActualWidth - WindowMenuRightMargin - WindowMenuIconWidth;
-
                 double iconRight = iconLeft + WindowMenuIconWidth;
-
                 double iconTop = WindowMenuTopMargin;
                 double iconBottom =
                     WindowMenuTopMargin + WindowMenuIconHeight;
@@ -314,12 +295,15 @@ namespace playerr
             bool pointerIsOnCover =
                 IsPointerOverAlbumCoverInteractionArea();
 
+            bool pointerIsInLeftZone = _pointerInLeftRevealZone;
+
             if (_isVinylOpen &&
                 !_isVinylClosing &&
                 !_isVinylAnimating &&
                 !VinylPanel.IsMouseOver &&
                 !pointerIsInSearch &&
                 !pointerIsOnCover &&
+                !pointerIsInLeftZone &&
                 !_closeTimer.IsEnabled)
             {
                 _closeTimer.Interval = TimeSpan.FromSeconds(AutoHideDelay);
@@ -328,7 +312,8 @@ namespace playerr
             else if (_isVinylAnimating ||
                      VinylPanel.IsMouseOver ||
                      pointerIsInSearch ||
-                     pointerIsOnCover)
+                     pointerIsOnCover ||
+                     pointerIsInLeftZone)
             {
                 // Пока винил выкатывается или возвращается, автозакрытие
                 // не запускаем. Иначе он может начать закрываться прямо
@@ -341,6 +326,7 @@ namespace playerr
             object sender,
             MouseEventArgs e)
         {
+            CancelLeftRevealOnMouseLeave();
             HideWindowMenuCompletely();
 
             if (!_searchBarPinned &&
@@ -354,7 +340,6 @@ namespace playerr
         // ------------------------------------------------------------
         // МЕНЮ ОКНА И ОБРАБОТКА КЛИКОВ
         // ------------------------------------------------------------
-
         private void ShowWindowMenuIcon()
         {
             if (_windowMenuIconVisible)
@@ -366,7 +351,6 @@ namespace playerr
             AnimateTopIconIn(
                 InfoIconButton,
                 InfoIconScaleTransform);
-
             AnimateTopIconIn(
                 WindowMenuIconButton,
                 WindowMenuIconScaleTransform);
@@ -438,7 +422,6 @@ namespace playerr
             WindowMenuDropDown.BeginAnimation(
                 UIElement.OpacityProperty,
                 null);
-
             WindowMenuDropDownTransform.BeginAnimation(
                 TranslateTransform.YProperty,
                 null);
@@ -468,7 +451,6 @@ namespace playerr
             WindowMenuDropDown.BeginAnimation(
                 UIElement.OpacityProperty,
                 fade);
-
             WindowMenuDropDownTransform.BeginAnimation(
                 TranslateTransform.YProperty,
                 slide);
@@ -480,7 +462,6 @@ namespace playerr
                 return;
 
             _windowMenuDropDownVisible = false;
-
             int animationVersion =
                 ++_windowMenuDropDownAnimationVersion;
 
@@ -518,7 +499,6 @@ namespace playerr
             WindowMenuDropDown.BeginAnimation(
                 UIElement.OpacityProperty,
                 fade);
-
             WindowMenuDropDownTransform.BeginAnimation(
                 TranslateTransform.YProperty,
                 slide);
@@ -532,14 +512,12 @@ namespace playerr
             _windowMenuIconVisible = false;
             _windowMenuDropDownVisible = false;
             _windowMenuIconAnimationVersion++;
-
             int dropDownAnimationVersion =
                 ++_windowMenuDropDownAnimationVersion;
 
             AnimateTopIconOut(
                 InfoIconButton,
                 InfoIconScaleTransform);
-
             AnimateTopIconOut(
                 WindowMenuIconButton,
                 WindowMenuIconScaleTransform);
@@ -578,7 +556,6 @@ namespace playerr
             WindowMenuDropDown.BeginAnimation(
                 UIElement.OpacityProperty,
                 dropDownFade);
-
             WindowMenuDropDownTransform.BeginAnimation(
                 TranslateTransform.YProperty,
                 dropDownSlide);
@@ -648,7 +625,6 @@ namespace playerr
             if (!clickInsideInteractiveSurface)
             {
                 bool dismissedSearch = DismissSearchBarFromBackgroundClick();
-
                 if (dismissedSearch)
                 {
                     e.Handled = true;
@@ -673,17 +649,14 @@ namespace playerr
         private static bool IsInsideButton(DependencyObject? element)
         {
             DependencyObject? current = element;
-
             while (current != null)
             {
                 if (current is Button)
                     return true;
 
                 DependencyObject? parent = null;
-
                 if (current is Visual || current is System.Windows.Media.Media3D.Visual3D)
                     parent = VisualTreeHelper.GetParent(current);
-
                 parent ??= LogicalTreeHelper.GetParent(current);
                 current = parent;
             }
@@ -704,14 +677,13 @@ namespace playerr
 
             _searchBarPinned = false;
             _searchOpenedByTyping = false;
-
             _searchDebounceTimer.Stop();
 
             _suppressSearchTextChanged = true;
             SearchTextBox.Clear();
             _suppressSearchTextChanged = false;
-
             SearchPlaceholder.Visibility = Visibility.Visible;
+
             _pendingSearchQuery = string.Empty;
             _lastAppliedSearchQuery = string.Empty;
             _currentSearchQuery = string.Empty;
@@ -733,6 +705,5 @@ namespace playerr
 
             return true;
         }
-
     }
 }
