@@ -1,0 +1,716 @@
+﻿
+using playerr.Controls;
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Linq;
+using System.Reflection.PortableExecutable;
+using System.Text;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+
+namespace playerr
+{
+    public partial class MainWindow
+    {
+        // ------------------------------------------------------------
+        // ЗАПРОС ЗАКРЫТИЯ ПЛАСТИНКИ
+        // ------------------------------------------------------------
+
+        private void RequestCloseVinyl()
+        {
+            if (!_isVinylOpen || _isVinylClosing)
+                return;
+
+            if (_isSwitchingList || _isWaitingToSwitchAfterScroll)
+            {
+                _closeRequestedDuringListSwitch = true;
+                return;
+            }
+
+            // Начинаем уход пластинки сразу после короткого таймера.
+            // Инерция списка останавливается уже внутри CloseVinyl, поэтому
+            // она больше не добавляет отдельные 0.5-0.8 секунды к скрытию.
+            _isBrakingBeforeVinylClose = false;
+            _closeAfterScrollBrake = false;
+            StopScrolling();
+
+            // Если винил ещё движется вправо при открытии, сразу запускаем
+            // управляемое торможение и разворот, не ждём остаток 0.95 секунды.
+            CloseVinyl();
+        }
+
+        private void BeginScrollBrakeBeforeClose()
+        {
+            if (!_renderingScrollActive)
+            {
+                CloseVinyl();
+                return;
+            }
+
+            _isBrakingBeforeVinylClose = true;
+            _closeAfterScrollBrake = true;
+
+            _isSnapping = false;
+        }
+
+        private void FinishScrollBrakeAndClose()
+        {
+            bool shouldClose = _closeAfterScrollBrake;
+
+            _isBrakingBeforeVinylClose = false;
+            _closeAfterScrollBrake = false;
+
+            StopScrolling();
+
+            if (shouldClose &&
+                _isVinylOpen &&
+                !_isVinylClosing &&
+                !VinylPanel.IsMouseOver)
+            {
+                CloseVinyl();
+            }
+        }
+
+        private void CancelPendingVinylClose()
+        {
+            _closeRequestedDuringListSwitch = false;
+
+            _closeAfterScrollBrake = false;
+            _isBrakingBeforeVinylClose = false;
+        }
+
+        // ------------------------------------------------------------
+        // ОТКРЫТИЕ И ЗАКРЫТИЕ ПЛАСТИНКИ
+        // ------------------------------------------------------------
+
+        private async void Artist_Click(
+            object sender,
+            RoutedEventArgs e)
+        {
+            _closeTimer.Stop();
+
+            if (_isAlbumTracksMode && _hasArtistReturnContext)
+            {
+                if (!_isSwitchingList)
+                    CancelPendingVinylClose();
+
+                await ReturnToArtistContextAsync();
+                return;
+            }
+
+            if (_isVinylClosing)
+                OpenVinyl();
+            else if (_isVinylOpen)
+                CloseVinyl();
+            else
+                OpenVinyl();
+        }
+
+        private void OpenVinyl()
+        {
+            _closeTimer.Stop();
+            CancelPendingVinylClose();
+            _restoreSearchOriginAfterVinylClose = false;
+            _searchClosingWithVinyl = false;
+
+            if (_isVinylOpen && !_isVinylClosing)
+                return;
+
+            bool wasClosing = _isVinylClosing;
+
+            bool startsFullyHidden =
+                !_isVinylOpen &&
+                !_isVinylClosing &&
+                !_isVinylAnimating;
+
+            StopScrolling();
+
+            _isVinylOpen = true;
+            _isVinylClosing = false;
+            _isVinylAnimating = true;
+
+            _hasDisplayedVinylList = true;
+
+            StartVinylMotion(
+                opening: true,
+                startsFullyHidden: startsFullyHidden,
+                reverseFromActiveMotion: wasClosing);
+        }
+
+        private void CloseVinyl(bool duringListTransition = false)
+        {
+            _closeTimer.Stop();
+
+            if ((!_isVinylOpen && !_isVinylAnimating) ||
+                _isVinylClosing)
+            {
+                return;
+            }
+
+            // Поисковая строка является частью открытой поисковой пластинки.
+            // Поэтому при любом закрытии такой пластинки скрываем строку,
+            // очищаем запрос и после анимации возвращаем прежний список.
+            bool hasSearchSession =
+                _isSearchMode ||
+                _searchOriginSnapshot != null ||
+                _searchOpenedByTyping ||
+                _searchBarVisible ||
+                _searchBarPinned ||
+                !string.IsNullOrWhiteSpace(SearchTextBox.Text);
+
+            if (hasSearchSession)
+            {
+                _searchOpenedByTyping = false;
+                _searchBarPinned = false;
+                _searchDebounceTimer.Stop();
+
+                _suppressSearchTextChanged = true;
+                SearchTextBox.Clear();
+                _suppressSearchTextChanged = false;
+
+                SearchPlaceholder.Visibility = Visibility.Visible;
+                _pendingSearchQuery = string.Empty;
+                _lastAppliedSearchQuery = string.Empty;
+
+                _restoreSearchOriginAfterVinylClose =
+                    _searchOriginSnapshot != null;
+
+                _searchClosingWithVinyl = true;
+
+                HideSearchBarForVinylClose();
+            }
+
+            bool reverseFromActiveMotion = _vinylMotionRunning;
+
+            _closeRequestedDuringListSwitch = false;
+
+            if (!duringListTransition)
+            {
+                StopScrolling();
+
+                var panel = FindVisualChild<ArcTrackPanel>(TrackList);
+
+                if (panel != null)
+                {
+                    _closedListFirstVisibleIndex =
+                        GetFirstVisibleItemIndex(TrackList.Items.Count);
+
+                    _hasClosedListFirstVisibleIndex = true;
+
+                    double offset =
+                        ClampListOffset(
+                            panel.VerticalOffset,
+                            GetCurrentActiveItemCount(),
+                            panel);
+
+                    panel.VerticalOffset = offset;
+
+                    StoreCurrentListOffset(offset);
+                }
+            }
+            else
+            {
+                StopScrolling();
+            }
+
+            _isBrakingBeforeVinylClose = false;
+            _closeAfterScrollBrake = false;
+
+            _isVinylOpen = false;
+            _isVinylClosing = true;
+            _isVinylAnimating = true;
+
+            StartVinylMotion(
+                opening: false,
+                startsFullyHidden: false,
+                reverseFromActiveMotion: reverseFromActiveMotion);
+        }
+
+        private static double GetRotationAngleForPosition(double x)
+        {
+            return x * 180.0 /
+                   (Math.PI * VinylRollRadius);
+        }
+
+        private void StopVinylMotion()
+        {
+            if (!_vinylMotionRunning)
+                return;
+
+            CompositionTarget.Rendering -= VinylMotion_Rendering;
+            _vinylMotionRunning = false;
+            _vinylReverseBrakePhase = false;
+            _vinylReverseReturnPhase = false;
+        }
+
+        private void GetCurrentVinylMotionVelocities(
+            out double vinylVelocity,
+            out double coverVelocity)
+        {
+            vinylVelocity = 0;
+            coverVelocity = 0;
+
+            if (!_vinylMotionRunning)
+                return;
+
+            if (_vinylReverseBrakePhase)
+            {
+                double u = Math.Max(
+                    0,
+                    Math.Min(
+                        1,
+                        (DateTime.UtcNow - _vinylReverseBrakeStartTime).TotalSeconds /
+                        Math.Max(0.001, _vinylReverseBrakeDuration)));
+
+                double factor = 1.0 - 3.0 * u * u + 2.0 * u * u * u;
+                vinylVelocity = _vinylReverseBrakeStartVelocity * factor;
+                coverVelocity = _coverReverseBrakeStartVelocity * factor;
+                return;
+            }
+
+            double elapsed =
+                (DateTime.UtcNow - _vinylMotionStartTime).TotalSeconds;
+
+            double progress = Math.Max(
+                0,
+                Math.Min(
+                    1,
+                    elapsed / Math.Max(0.001, _vinylMotionDuration)));
+
+            if (_vinylReverseReturnPhase)
+            {
+                double derivative =
+                    6.0 * progress * (1.0 - progress) /
+                    Math.Max(0.001, _vinylMotionDuration);
+
+                vinylVelocity =
+                    (_vinylTargetX - _vinylStartX) * derivative;
+
+                coverVelocity =
+                    (_coverTargetX - _coverStartX) * derivative;
+
+                return;
+            }
+
+            double vinylEaseDerivative = _vinylMotionOpening
+                ? 3.0 * Math.Pow(1.0 - progress, 2.0)
+                : 3.0 * progress * progress;
+
+            vinylVelocity =
+                (_vinylTargetX - _vinylStartX) *
+                vinylEaseDerivative /
+                Math.Max(0.001, _vinylMotionDuration);
+
+            if (progress <= _coverStartProgress)
+            {
+                coverVelocity = 0;
+                return;
+            }
+
+            double coverProgress =
+                (progress - _coverStartProgress) /
+                Math.Max(0.001, 1.0 - _coverStartProgress);
+
+            coverProgress = Math.Max(0, Math.Min(1, coverProgress));
+
+            double coverEaseDerivative = _vinylMotionOpening
+                ? 3.0 * Math.Pow(1.0 - coverProgress, 2.0)
+                : 4.0 * Math.Pow(1.0 - coverProgress, 3.0);
+
+            coverVelocity =
+                (_coverTargetX - _coverStartX) *
+                coverEaseDerivative /
+                (Math.Max(0.001, 1.0 - _coverStartProgress) *
+                 Math.Max(0.001, _vinylMotionDuration));
+        }
+
+        private void StartVinylMotion(
+            bool opening,
+            bool startsFullyHidden,
+            bool reverseFromActiveMotion)
+        {
+            double currentX = VinylTransform.X;
+            double currentAngle = VinylRotation.Angle;
+            double currentCoverX = CoverTransform.X;
+
+            double inheritedVinylVelocity = 0;
+            double inheritedCoverVelocity = 0;
+
+            if (reverseFromActiveMotion && _vinylMotionRunning)
+            {
+                GetCurrentVinylMotionVelocities(
+                    out inheritedVinylVelocity,
+                    out inheritedCoverVelocity);
+            }
+
+            StopVinylMotion();
+
+            var panel = FindVisualChild<ArcTrackPanel>(TrackList);
+
+            if (opening && startsFullyHidden && panel != null)
+            {
+                double savedOffset =
+                    ClampListOffset(
+                        GetCurrentStoredOffset(),
+                        GetCurrentActiveItemCount(),
+                        panel);
+
+                panel.BeginAnimation(
+                    ArcTrackPanel.VerticalOffsetProperty,
+                    null);
+
+                panel.VerticalOffset = savedOffset;
+            }
+
+            double targetX = opening
+                ? 0
+                : -VinylTravelDistance;
+
+            double targetAngle =
+                GetRotationAngleForPosition(targetX);
+
+            _vinylMotionOpening = opening;
+            _vinylMotionDuration = VinylMotionDuration;
+            _vinylMotionStartTime = DateTime.UtcNow;
+
+            _vinylStartX = currentX;
+            _vinylTargetX = targetX;
+
+            _vinylStartAngle = currentAngle;
+            _vinylTargetAngle = targetAngle;
+
+            _coverStartX = currentCoverX;
+            _coverTargetX = opening ? -65 : 0;
+
+            // При развороте обложка тоже участвует в фазе торможения
+            // с её собственной фактической скоростью.
+            _coverStartProgress =
+                opening || reverseFromActiveMotion
+                    ? 0
+                    : CoverMotionDelayRatio;
+
+            _vinylReverseBrakePhase = reverseFromActiveMotion;
+            _vinylReverseReturnPhase = false;
+
+            if (reverseFromActiveMotion)
+            {
+                _vinylReverseBrakeStartTime = DateTime.UtcNow;
+                _vinylReverseBrakeStartX = currentX;
+                _vinylReverseBrakeStartVelocity = inheritedVinylVelocity;
+                _coverReverseBrakeStartX = currentCoverX;
+                _coverReverseBrakeStartVelocity = inheritedCoverVelocity;
+
+                double strongestVelocity = Math.Max(
+                    Math.Abs(inheritedVinylVelocity),
+                    Math.Abs(inheritedCoverVelocity));
+
+                _vinylReverseBrakeDuration = Math.Max(
+                    0.07,
+                    Math.Min(0.22, strongestVelocity / 7000.0));
+
+                // Ограничиваем торможение оставшимся расстоянием до края
+                // в направлении текущего движения, не позволяя объектам
+                // продолжать заметное движение за конечную точку.
+                if (Math.Abs(inheritedVinylVelocity) > 0.5)
+                {
+                    double remainingVinylTravel = inheritedVinylVelocity < 0
+                        ? Math.Max(0, currentX + VinylTravelDistance)
+                        : Math.Max(0, -currentX);
+
+                    double maximumBrakeDuration =
+                        2.0 * remainingVinylTravel /
+                        Math.Abs(inheritedVinylVelocity);
+
+                    if (maximumBrakeDuration > 0)
+                    {
+                        _vinylReverseBrakeDuration = Math.Min(
+                            _vinylReverseBrakeDuration,
+                            Math.Max(0.045, maximumBrakeDuration));
+                    }
+                }
+
+                if (Math.Abs(inheritedCoverVelocity) > 0.5)
+                {
+                    double remainingCoverTravel = inheritedCoverVelocity < 0
+                        ? Math.Max(0, currentCoverX + 65.0)
+                        : Math.Max(0, -currentCoverX);
+
+                    double maximumCoverBrakeDuration =
+                        2.0 * remainingCoverTravel /
+                        Math.Abs(inheritedCoverVelocity);
+
+                    if (maximumCoverBrakeDuration > 0)
+                    {
+                        _vinylReverseBrakeDuration = Math.Min(
+                            _vinylReverseBrakeDuration,
+                            Math.Max(0.045, maximumCoverBrakeDuration));
+                    }
+                }
+            }
+
+            _vinylMotionRunning = true;
+            CompositionTarget.Rendering += VinylMotion_Rendering;
+        }
+
+        private void VinylMotion_Rendering(
+            object? sender,
+            EventArgs e)
+        {
+            if (!_vinylMotionRunning)
+                return;
+
+            if (_vinylReverseBrakePhase)
+            {
+                double brakeElapsed =
+                    (DateTime.UtcNow - _vinylReverseBrakeStartTime).TotalSeconds;
+
+                double u = Math.Max(
+                    0,
+                    Math.Min(1, brakeElapsed / _vinylReverseBrakeDuration));
+
+                // Интеграл плавного закона скорости:
+                // скорость начинается с исходной и мягко падает до нуля.
+                // В начале и конце торможения ускорение также равно нулю.
+                double displacementFactor =
+                    u - (u * u * u) + (0.5 * u * u * u * u);
+
+                double velocityFactor =
+                    1.0 - 3.0 * u * u + 2.0 * u * u * u;
+
+                VinylTransform.X =
+                    _vinylReverseBrakeStartX +
+                    _vinylReverseBrakeStartVelocity *
+                    _vinylReverseBrakeDuration * displacementFactor;
+
+                CoverTransform.X =
+                    _coverReverseBrakeStartX +
+                    _coverReverseBrakeStartVelocity *
+                    _vinylReverseBrakeDuration * displacementFactor;
+
+                VinylRotation.Angle =
+                    GetRotationAngleForPosition(VinylTransform.X);
+
+                if (u >= 1.0)
+                {
+                    // Конец торможения — точка нулевой скорости. Отсюда
+                    // начинается отдельный плавный возврат без рывка.
+                    _vinylReverseBrakePhase = false;
+                    _vinylReverseReturnPhase = true;
+                    _vinylMotionStartTime = DateTime.UtcNow;
+                    _vinylMotionDuration = VinylReverseReturnDuration;
+
+                    _vinylStartX = VinylTransform.X;
+                    _vinylStartAngle = VinylRotation.Angle;
+                    _coverStartX = CoverTransform.X;
+
+                    _vinylTargetX = _vinylMotionOpening
+                        ? 0
+                        : -VinylTravelDistance;
+                    _vinylTargetAngle =
+                        GetRotationAngleForPosition(_vinylTargetX);
+                    _coverTargetX = _vinylMotionOpening ? -65 : 0;
+                }
+
+                return;
+            }
+
+            if (_vinylReverseReturnPhase)
+            {
+                double returnElapsed =
+                    (DateTime.UtcNow - _vinylMotionStartTime).TotalSeconds;
+
+                double p = Math.Max(
+                    0,
+                    Math.Min(1, returnElapsed / _vinylMotionDuration));
+
+                // Smoothstep имеет нулевую скорость в начале и конце.
+                // Поэтому пластинка сначала полностью гасит уход влево,
+                // а затем мягко разгоняется вправо.
+                double easedReturn = p * p * (3.0 - 2.0 * p);
+
+                VinylTransform.X =
+                    _vinylStartX +
+                    (_vinylTargetX - _vinylStartX) * easedReturn;
+
+                VinylRotation.Angle =
+                    _vinylStartAngle +
+                    (_vinylTargetAngle - _vinylStartAngle) * easedReturn;
+
+                CoverTransform.X =
+                    _coverStartX +
+                    (_coverTargetX - _coverStartX) * easedReturn;
+
+                if (p >= 1.0)
+                {
+                    VinylTransform.X = _vinylTargetX;
+                    VinylRotation.Angle = _vinylTargetAngle;
+                    CoverTransform.X = _coverTargetX;
+                    CompleteVinylMotion();
+                }
+
+                return;
+            }
+
+            double elapsed =
+                (DateTime.UtcNow - _vinylMotionStartTime).TotalSeconds;
+
+            double rawProgress =
+                Math.Max(
+                    0,
+                    Math.Min(
+                        1,
+                        elapsed / _vinylMotionDuration));
+
+            double easedProgress =
+                _vinylMotionOpening
+                    ? 1.0 - Math.Pow(1.0 - rawProgress, 3.0)
+                    : rawProgress * rawProgress * rawProgress;
+
+            VinylTransform.X =
+                _vinylStartX +
+                (_vinylTargetX - _vinylStartX) * easedProgress;
+
+            VinylRotation.Angle =
+                _vinylStartAngle +
+                (_vinylTargetAngle - _vinylStartAngle) * easedProgress;
+
+            double coverProgress = 0;
+
+            if (rawProgress > _coverStartProgress)
+            {
+                coverProgress =
+                    (rawProgress - _coverStartProgress) /
+                    (1.0 - _coverStartProgress);
+
+                coverProgress =
+                    Math.Max(0, Math.Min(1, coverProgress));
+            }
+
+            double coverEased =
+                _vinylMotionOpening
+                    ? 1.0 - Math.Pow(1.0 - coverProgress, 3.0)
+                    : 1.0 - Math.Pow(1.0 - coverProgress, 4.0);
+
+            CoverTransform.X =
+                _coverStartX +
+                (_coverTargetX - _coverStartX) * coverEased;
+
+            if (rawProgress >= 1.0)
+            {
+                VinylTransform.X = _vinylTargetX;
+                VinylRotation.Angle = _vinylTargetAngle;
+                CoverTransform.X = _coverTargetX;
+
+                CompleteVinylMotion();
+            }
+        }
+
+        private void CompleteVinylMotion()
+        {
+            StopVinylMotion();
+
+            _isVinylAnimating = false;
+            _isVinylOpen = _vinylMotionOpening;
+            _isVinylClosing = false;
+
+            if (_vinylMotionOpening)
+            {
+                // Автоскрытие запускается только после завершения выезда,
+                // а не пока пластинка ещё приближается к курсору.
+                if (!VinylPanel.IsMouseOver &&
+                    !IsPointerInSearchRevealZone() &&
+                    !SearchPanel.IsMouseOver &&
+                    !SearchTextBox.IsKeyboardFocusWithin &&
+                    !IsPointerOverAlbumCoverInteractionArea() &&
+                    !_closeTimer.IsEnabled)
+                {
+                    _closeTimer.Interval = TimeSpan.FromSeconds(AutoHideDelay);
+                    _closeTimer.Start();
+                }
+            }
+            else
+            {
+                if (_restoreSearchOriginAfterVinylClose)
+                {
+                    _restoreSearchOriginAfterVinylClose = false;
+                    RestoreSearchOriginImmediately();
+                }
+                else
+                {
+                    _searchClosingWithVinyl = false;
+                }
+            }
+        }
+
+        // ------------------------------------------------------------
+        // АВТОСКРЫТИЕ
+        // ------------------------------------------------------------
+
+        private void VinylPanel_MouseEnter(
+            object sender,
+            MouseEventArgs e)
+        {
+            _closeTimer.Stop();
+            CancelPendingVinylClose();
+
+            if (_isVinylClosing)
+                OpenVinyl();
+        }
+
+        private void VinylPanel_MouseLeave(
+            object sender,
+            MouseEventArgs e)
+        {
+            if (_isVinylOpen &&
+                !_isVinylClosing &&
+                !_isVinylAnimating)
+            {
+                _closeTimer.Stop();
+
+                if (!IsPointerInSearchRevealZone() &&
+                    !SearchPanel.IsMouseOver &&
+                    !SearchTextBox.IsKeyboardFocusWithin &&
+                    !IsPointerOverAlbumCoverInteractionArea())
+                {
+                    _closeTimer.Interval = TimeSpan.FromSeconds(AutoHideDelay);
+                    _closeTimer.Start();
+                }
+            }
+        }
+
+        private void CloseTimer_Tick(
+            object? sender,
+            EventArgs e)
+        {
+            _closeTimer.Stop();
+
+            if (IsPointerInSearchRevealZone() ||
+                SearchPanel.IsMouseOver ||
+                SearchTextBox.IsKeyboardFocusWithin ||
+                IsPointerOverAlbumCoverInteractionArea())
+            {
+                return;
+            }
+
+            if (!_isVinylOpen ||
+                _isVinylClosing ||
+                _isVinylAnimating ||
+                VinylPanel.IsMouseOver)
+            {
+                return;
+            }
+
+            _closeTimer.Interval = TimeSpan.FromSeconds(AutoHideDelay);
+            RequestCloseVinyl();
+        }
+
+    }
+}
