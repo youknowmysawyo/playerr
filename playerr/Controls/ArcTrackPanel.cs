@@ -1,5 +1,4 @@
-﻿
-using System;
+﻿using System;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -82,7 +81,6 @@ namespace playerr.Controls
         protected override Size MeasureOverride(Size availableSize)
         {
             Size childSize = new Size(470, 96);
-
             foreach (UIElement child in InternalChildren)
                 child.Measure(childSize);
 
@@ -112,18 +110,14 @@ namespace playerr.Controls
                     0,
                     pathRadius * pathRadius -
                     joinDistance * joinDistance));
-
             double continuationCenterX =
                 joinX -
                 continuationRadius * joinX / pathRadius;
-
             double continuationCenterY =
                 joinDistance -
                 continuationRadius * joinDistance / pathRadius;
-
             double distanceFromContinuationCenter =
                 absoluteDistance - continuationCenterY;
-
             double remainingRadiusSquared =
                 continuationRadius * continuationRadius -
                 distanceFromContinuationCenter *
@@ -139,19 +133,21 @@ namespace playerr.Controls
         protected override Size ArrangeOverride(Size finalSize)
         {
             int count = InternalChildren.Count;
-
             if (count == 0)
                 return finalSize;
 
             const double itemWidth = 470;
             const double itemHeight = 96;
             const double thumbnailRadius = 38;
-
             double spacing = (EndY - StartY) / 6.0;
             double pathRadius = Radius + thumbnailRadius + 14.0;
-
             double fadeStart = 350.0;
-            double fadeEnd = 520.0;
+
+            // Конец затухания 500: на больших расстояниях правый край
+            // строки ещё мог бы попасть в кадр, поэтому прозрачность
+            // там обязана быть нулём — хвосты длинных названий не должны
+            // торчать у левого края экрана.
+            double fadeEnd = 500.0;
 
             for (int i = 0; i < count; i++)
             {
@@ -160,7 +156,6 @@ namespace playerr.Controls
                 double rowCenterY =
                     StartY + i * spacing -
                     VerticalOffset + itemHeight / 2.0;
-
                 double distanceY = rowCenterY - CenterY;
                 double absoluteDistance = Math.Abs(distanceY);
 
@@ -172,23 +167,19 @@ namespace playerr.Controls
                 double x =
                     CenterX + horizontalDistance -
                     thumbnailRadius - 42;
-
                 double y =
                     rowCenterY - itemHeight / 2.0;
 
                 double opacity = 1.0;
-
                 if (absoluteDistance > fadeStart)
                 {
                     double progress =
                         (absoluteDistance - fadeStart) /
                         (fadeEnd - fadeStart);
-
                     progress = Math.Max(0, Math.Min(1, progress));
 
                     double smoothProgress =
                         progress * progress * (3.0 - 2.0 * progress);
-
                     opacity = 1.0 - smoothProgress;
                 }
 
@@ -198,17 +189,14 @@ namespace playerr.Controls
                 // Дополнительное затемнение крайних строк.
                 double edgeProgress =
                     (absoluteDistance - 220.0) / 80.0;
-
                 edgeProgress =
                     Math.Max(0, Math.Min(1, edgeProgress));
 
                 double edgeSmooth =
                     edgeProgress * edgeProgress *
                     (3.0 - 2.0 * edgeProgress);
-
                 double edgeOpacity =
                     1.0 - 0.16 * edgeSmooth;
-
                 opacity *= edgeOpacity;
 
                 child.Opacity = opacity;
