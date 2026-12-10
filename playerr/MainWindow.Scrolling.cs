@@ -20,6 +20,16 @@ namespace playerr
 {
     public partial class MainWindow
     {
+        private bool _closeBrakeUsesExponential = false;
+        private double _closeBrakeRate = 0.0;
+
+        private const double CloseBrakeProjectionFriction = 8.0;
+        private const double CloseBrakeMaximumRate = 8.0;
+
+        // Финальная фиксация: практически нулевое остаточное движение.
+        private const double CloseBrakeStopDistance = 0.12;
+        private const double CloseBrakeStopSpeed = 0.8;
+
         // ------------------------------------------------------------
         // ПРОКРУТКА И ИНЕРЦИЯ СПИСКА
         // ------------------------------------------------------------
@@ -169,8 +179,12 @@ namespace playerr
             bool brakingForClose =
                 _isBrakingBeforeVinylClose;
 
-            if (brakingForClose)
+            if (!brakingForClose && _closeBrakeRate > 0.0)
+            {
                 _isSnapping = false;
+                _closeBrakeUsesExponential = false;
+                _closeBrakeRate = 0.0;
+            }
 
             DateTime now = DateTime.Now;
 
@@ -194,8 +208,144 @@ namespace playerr
             double spacing =
                 (panel.EndY - panel.StartY) / 6.0;
 
-            // Специальный режим для переключения через сердцевину:
-            // гасим скорость и мягко приводим список к выбранной строке.
+            // Выбираем центральную строку по прогнозируемой точке остановки.
+            if (brakingForClose && !_isSnapping)
+            {
+                double projectedStopPosition =
+                    position +
+                    _scrollVelocity / CloseBrakeProjectionFriction;
+
+                _snapTarget = Math.Round(
+                    projectedStopPosition / spacing) * spacing;
+
+                _snapTarget = Math.Max(
+                    minOffset,
+                    Math.Min(maxOffset, _snapTarget));
+
+                double projectedTravel =
+                    Math.Abs(_scrollVelocity) /
+                    CloseBrakeProjectionFriction;
+
+                // Не допускаем слишком короткого тормозного пути.
+                if (projectedTravel >= spacing * 0.5)
+                {
+                    double direction =
+                        Math.Sign(_scrollVelocity);
+
+                    double minimumBrakeDistance =
+                        Math.Abs(_scrollVelocity) /
+                        CloseBrakeMaximumRate;
+
+                    double targetDistanceInDirection =
+                        (_snapTarget - position) * direction;
+
+                    if (direction != 0 &&
+                        targetDistanceInDirection <
+                        minimumBrakeDistance)
+                    {
+                        double fartherTarget =
+                            _snapTarget + direction * spacing;
+
+                        if (fartherTarget >= minOffset &&
+                            fartherTarget <= maxOffset)
+                        {
+                            _snapTarget = fartherTarget;
+                        }
+                    }
+                }
+
+                double distanceToTarget =
+                    _snapTarget - position;
+
+                _closeBrakeUsesExponential =
+                    projectedTravel >= spacing * 0.5 &&
+                    Math.Abs(distanceToTarget) > 0.01 &&
+                    distanceToTarget * _scrollVelocity > 0;
+
+                _closeBrakeRate = _closeBrakeUsesExponential
+                    ? Math.Abs(_scrollVelocity / distanceToTarget)
+                    : Math.Sqrt(ListSwitchBrakeStrength);
+
+                _isSnapping = true;
+            }
+
+            // Единое торможение с одновременным движением к центру строки.
+            if (brakingForClose)
+            {
+                double distanceToTarget =
+                    _snapTarget - position;
+
+                double closeBrakePosition;
+
+                if (_closeBrakeUsesExponential &&
+                    _closeBrakeRate > 0.001)
+                {
+                    double decay = Math.Exp(
+                        -_closeBrakeRate * deltaTime);
+
+                    double displacement =
+                        _scrollVelocity *
+                        (1.0 - decay) /
+                        _closeBrakeRate;
+
+                    _scrollVelocity *= decay;
+
+                    closeBrakePosition =
+                        position + displacement;
+                }
+                else
+                {
+                    double naturalFrequency =
+                        Math.Sqrt(ListSwitchBrakeStrength);
+
+                    double acceleration =
+                        distanceToTarget * ListSwitchBrakeStrength -
+                        _scrollVelocity * (2.0 * naturalFrequency);
+
+                    _scrollVelocity +=
+                        acceleration * deltaTime;
+
+                    closeBrakePosition =
+                        position + _scrollVelocity * deltaTime;
+                }
+
+                closeBrakePosition = Math.Max(
+                    minOffset - MaxOverscroll,
+                    Math.Min(
+                        maxOffset + MaxOverscroll,
+                        closeBrakePosition));
+
+                panel.VerticalOffset = closeBrakePosition;
+
+                StoreCurrentListOffset(
+                    ClampListOffset(
+                        closeBrakePosition,
+                        GetCurrentActiveItemCount(),
+                        panel));
+
+                double remainingDistance =
+                    Math.Abs(_snapTarget - closeBrakePosition);
+
+                // Завершаем движение только тогда, когда список
+                // практически совпал с целевой позицией и скорость
+                // стала практически нулевой.
+                bool brakeCompleted =
+                    remainingDistance <= CloseBrakeStopDistance &&
+                    Math.Abs(_scrollVelocity) <= CloseBrakeStopSpeed;
+
+                if (brakeCompleted)
+                {
+                    panel.VerticalOffset = _snapTarget;
+
+                    StoreCurrentListOffset(_snapTarget);
+
+                    FinishScrollBrakeAndClose();
+                }
+
+                return;
+            }
+
+            // Торможение при переключении списка через сердцевину.
             if (_isBrakingForListSwitch)
             {
                 double distanceToTarget =
@@ -205,14 +355,17 @@ namespace playerr
                     distanceToTarget * ListSwitchBrakeStrength -
                     _scrollVelocity * ListSwitchBrakeDamping;
 
-                _scrollVelocity += acceleration * deltaTime;
+                _scrollVelocity +=
+                    acceleration * deltaTime;
 
                 double brakePosition =
                     position + _scrollVelocity * deltaTime;
 
                 brakePosition = Math.Max(
                     minOffset - MaxOverscroll,
-                    Math.Min(maxOffset + MaxOverscroll, brakePosition));
+                    Math.Min(
+                        maxOffset + MaxOverscroll,
+                        brakePosition));
 
                 panel.VerticalOffset = brakePosition;
 
@@ -222,12 +375,15 @@ namespace playerr
                         GetCurrentActiveItemCount(),
                         panel));
 
-                if (Math.Abs(_listSwitchBrakeTarget - brakePosition) <=
+                if (Math.Abs(
+                        _listSwitchBrakeTarget - brakePosition) <=
                         ListSwitchBrakeStopDistance &&
                     Math.Abs(_scrollVelocity) <= ListSwitchBrakeStopSpeed)
                 {
                     panel.VerticalOffset = _listSwitchBrakeTarget;
+
                     StoreCurrentListOffset(_listSwitchBrakeTarget);
+
                     StopScrolling();
                 }
 
@@ -249,12 +405,9 @@ namespace playerr
                 double displacement =
                     position - nearestBoundary;
 
-                double damping =
-                    SpringDamping + (brakingForClose ? 8.0 : 0.0);
-
                 double acceleration =
                     -displacement * SpringStrength -
-                    _scrollVelocity * damping;
+                    _scrollVelocity * SpringDamping;
 
                 _scrollVelocity +=
                     acceleration * deltaTime;
@@ -284,18 +437,14 @@ namespace playerr
 
                     StoreCurrentListOffset(nearestBoundary);
 
-                    if (brakingForClose)
-                        FinishScrollBrakeAndClose();
-                    else
-                        StopScrolling();
+                    StopScrolling();
 
                     return;
                 }
             }
             else
             {
-                if (!brakingForClose &&
-                    !_isSnapping &&
+                if (!_isSnapping &&
                     Math.Abs(_scrollVelocity) < SnapStartSpeed &&
                     (now - _lastWheelTime).TotalSeconds >= SnapIdleDelay)
                 {
@@ -309,15 +458,7 @@ namespace playerr
                     _isSnapping = true;
                 }
 
-                if (brakingForClose)
-                {
-                    _scrollVelocity *=
-                        Math.Exp(-ScrollBrakeFriction * deltaTime);
-
-                    newPosition =
-                        position + _scrollVelocity * deltaTime;
-                }
-                else if (_isSnapping)
+                if (_isSnapping)
                 {
                     double distance =
                         _snapTarget - position;
@@ -340,6 +481,7 @@ namespace playerr
                         StoreCurrentListOffset(_snapTarget);
 
                         StopScrolling();
+
                         return;
                     }
                 }
@@ -373,15 +515,6 @@ namespace playerr
                     newPosition,
                     GetCurrentActiveItemCount(),
                     panel));
-
-            if (brakingForClose &&
-                Math.Abs(_scrollVelocity) < ScrollBrakeStopSpeed &&
-                newPosition >= minOffset &&
-                newPosition <= maxOffset)
-            {
-                FinishScrollBrakeAndClose();
-                return;
-            }
         }
 
         private void StopScrolling()
@@ -391,6 +524,8 @@ namespace playerr
             _renderingScrollActive = false;
             _scrollVelocity = 0;
             _isSnapping = false;
+            _closeBrakeUsesExponential = false;
+            _closeBrakeRate = 0.0;
         }
     }
 }

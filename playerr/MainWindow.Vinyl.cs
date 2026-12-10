@@ -1,4 +1,5 @@
-﻿using playerr.Controls;
+﻿
+using playerr.Controls;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -33,16 +34,11 @@ namespace playerr
                 return;
             }
 
-            // Начинаем уход пластинки сразу после короткого таймера.
-            // Инерция списка останавливается уже внутри CloseVinyl, поэтому
-            // она больше не добавляет отдельные 0.5-0.8 секунды к скрытию.
-            _isBrakingBeforeVinylClose = false;
-            _closeAfterScrollBrake = false;
-            StopScrolling();
-
-            // Если винил ещё движется вправо при открытии, сразу запускаем
-            // управляемое торможение и разворот, не ждём остаток 0.95 секунды.
-            CloseVinyl();
+            // Если список ещё движется, сначала плавно гасим его текущую
+            // скорость без доведения до ближайшей строки. Конечная позиция
+            // сохраняется после естественного торможения, и только затем
+            // запускается закрытие пластинки.
+            BeginScrollBrakeBeforeClose();
         }
 
         private void BeginScrollBrakeBeforeClose()
