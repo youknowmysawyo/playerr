@@ -210,19 +210,6 @@ namespace playerr
             bool transitionSuperseded = false;
             bool originalTransitionCarryOverList = _transitionCarryOverList;
 
-            // После первого изменения запроса во время перехода обычная
-            // DoubleAnimation уступает место физической анимации. Она
-            // продолжает движение с той же мгновенной скоростью, но уже
-            // направляется к последней цели поиска.
-            bool searchPhysicsActive = false;
-            bool searchPhysicsFinished = false;
-            double searchPhysicsPosition = 0.0;
-            double searchPhysicsVelocity = 0.0;
-            double searchPhysicsTarget = 0.0;
-            DateTime searchPhysicsLastTick = DateTime.UtcNow;
-            EventHandler? searchPhysicsRendering = null;
-            bool preserveCenterRotationAnimation = false;
-
             try
             {
                 previousSequence = GetDisplayedItems();
@@ -364,10 +351,11 @@ namespace playerr
                     originalSearchMode &&
                     originalSearchShowsAlbums == targetSearchAlbumsMode;
 
-                // Первичный переход поиска использует тот же темп, что и
-                // смена списка через сердцевину. При новом запросе посреди
-                // движения меняется содержимое буфера, а не запускается
-                // отдельная короткая анимация с нуля.
+                // Каждая смена поисковой выдачи использует ту же полноценную
+                // анимацию, что и смена списков через сердцевину. Пока переход
+                // выполняется, его цель и набор входящих строк не меняются.
+                // Следующий актуальный запрос обработает ProcessPendingSearchAsync
+                // после завершения этого перехода.
                 double duration = Math.Max(
                     MinTransitionDuration,
                     Math.Min(
@@ -437,284 +425,27 @@ namespace playerr
                         break;
                     }
 
-                    // Проверяем новый текст прямо во время движения. Не ждём
-                    // окончания debounce: уже введённая буква должна успеть
-                    // перенаправить текущий переход, а не создать второй.
-                    if (expectedSearchQuery != null && targetSearchMode)
-                    {
-                        string latestQuery = _pendingSearchQuery.Trim();
+                    // Не перенаправляем текущую анимацию при изменении запроса.
+                    // Она должна полностью завершиться со своей исходной целью;
+                    // ProcessPendingSearchAsync после этого применит только
+                    // последний актуальный запрос.
+                    double elapsed =
+                        (DateTime.UtcNow - transitionClock).TotalSeconds;
 
-                        if (!string.IsNullOrWhiteSpace(latestQuery) &&
-                            !string.Equals(
-                                latestQuery,
-                                expectedSearchQuery,
-                                StringComparison.OrdinalIgnoreCase))
-                        {
-                            SearchResults latestResults =
-                                BuildSearchResults(latestQuery);
-
-                            // Сохраняем выбранный режим — треки или альбомы.
-                            // Новая эвристика совпадений не должна самовольно
-                            // переключать пользователю текущую вкладку списка.
-                            bool latestViewAlbums = targetSearchAlbumsMode;
-
-                            IList<LibraryItem> latestVisibleItems = latestViewAlbums
-                                ? latestResults.AlbumResults
-                                : latestResults.TrackResults;
-
-                            bool resultSetUnchanged =
-                                string.Equals(
-                                    targetSearchArtistId,
-                                    latestResults.ArtistId,
-                                    StringComparison.OrdinalIgnoreCase) &&
-                                AreSearchItemListsEquivalent(
-                                    targetItems,
-                                    latestVisibleItems);
-
-                            if (resultSetUnchanged)
-                            {
-                                // Содержимое списка не изменилось — продолжаем
-                                // существующую траекторию вообще без перезапуска.
-                                expectedSearchQuery = latestQuery;
-                                targetSearchArtistId = latestResults.ArtistId;
-                                targetSearchTrackResults = latestResults.TrackResults;
-                                targetSearchAlbumResults = latestResults.AlbumResults;
-                                targetSearchArtistName = latestResults.ArtistName;
-                                targetItems = latestVisibleItems;
-                                _currentSearchQuery = latestQuery;
-                            }
-                            else
-                            {
-                                double liveOffset = searchPhysicsActive
-                                    ? searchPhysicsPosition
-                                    : currentPanel.VerticalOffset;
-
-                                double liveVelocity = searchPhysicsVelocity;
-
-                                if (!searchPhysicsActive)
-                                {
-                                    double oldProgress = Math.Max(
-                                        0.0,
-                                        Math.Min(
-                                            1.0,
-                                            (DateTime.UtcNow - transitionClock).TotalSeconds /
-                                            Math.Max(0.001, duration)));
-
-                                    // Производная CubicEase(EaseInOut): переносим
-                                    // фактическую мгновенную скорость анимации
-                                    // в новую физическую модель без скачка.
-                                    double easeDerivative = oldProgress < 0.5
-                                        ? 12.0 * oldProgress * oldProgress
-                                        : 12.0 * (1.0 - oldProgress) *
-                                          (1.0 - oldProgress);
-
-                                    liveVelocity =
-                                        (transitionEnd - transitionStart) *
-                                        easeDerivative /
-                                        Math.Max(0.001, duration);
-                                }
-
-                                int visibleStart;
-                                int visibleEnd;
-
-                                if (!TryGetVisibleItemRange(
-                                        transitionItems.Count,
-                                        out visibleStart,
-                                        out visibleEnd))
-                                {
-                                    visibleStart = Math.Max(
-                                        0,
-                                        Math.Min(
-                                            GetFirstVisibleItemIndex(transitionItems.Count),
-                                            Math.Max(0, transitionItems.Count - 1)));
-
-                                    visibleEnd = Math.Min(
-                                        transitionItems.Count - 1,
-                                        visibleStart + VisibleRows + 2);
-                                }
-
-                                var preservedVisibleItems = new List<LibraryItem>();
-
-                                if (transitionItems.Count > 0 &&
-                                    visibleEnd >= visibleStart)
-                                {
-                                    // Сохраняем также тусклые строки на краях.
-                                    // Их объекты остаются прежними: так не сбрасываются
-                                    // уже идущие анимации прозрачности и смещения.
-                                    for (int i = visibleStart; i <= visibleEnd; i++)
-                                        preservedVisibleItems.Add(transitionItems[i]);
-                                }
-
-                                int newPrefixCount = Math.Min(
-                                    TransitionVisibleItems,
-                                    latestVisibleItems.Count);
-
-                                var retargetedItems = new List<LibraryItem>(
-                                    newPrefixCount + preservedVisibleItems.Count);
-
-                                // Невидимая входящая часть заменяется последней
-                                // выдачей. Она продолжит ту же дугу прокрутки.
-                                for (int i = 0; i < newPrefixCount; i++)
-                                {
-                                    var incoming = CopyLibraryItem(
-                                        latestVisibleItems[i],
-                                        true,
-                                        IncomingStartOpacity);
-
-                                    incoming.EntryTransform.X =
-                                        -IncomingSlideDistance;
-
-                                    retargetedItems.Add(incoming);
-                                }
-
-                                // Видимую часть старой последовательности оставляем
-                                // на месте, включая уже тусклые верхние/нижние строки.
-                                retargetedItems.AddRange(preservedVisibleItems);
-
-                                currentPanel.BeginAnimation(
-                                    ArcTrackPanel.VerticalOffsetProperty,
-                                    null);
-
-                                // Компенсируем изменение индексов: первая видимая
-                                // старая строка получает прежнюю экранную позицию.
-                                double rebasedOffset =
-                                    newPrefixCount * spacing +
-                                    liveOffset -
-                                    visibleStart * spacing;
-
-                                transitionItems = retargetedItems;
-                                TrackList.ItemsSource = transitionItems;
-                                TrackList.UpdateLayout();
-                                currentPanel.VerticalOffset = rebasedOffset;
-
-                                // Для финального состояния сохраняем именно
-                                // текущий видимый фрагмент как тусклое продолжение.
-                                previousSequence = preservedVisibleItems;
-                                previousStartIndex = 0;
-
-                                targetItems = latestVisibleItems;
-                                targetSearchArtistId = latestResults.ArtistId;
-                                targetSearchAlbumsMode = latestViewAlbums;
-                                targetSearchTrackResults = latestResults.TrackResults;
-                                targetSearchAlbumResults = latestResults.AlbumResults;
-                                targetSearchArtistName = latestResults.ArtistName;
-                                expectedSearchQuery = latestQuery;
-                                _currentSearchQuery = latestQuery;
-
-                                _searchTrackListOffset = 0;
-                                _searchAlbumListOffset = 0;
-                                targetOffset = 0;
-                                targetStartIndex = 0;
-                                transitionStart = rebasedOffset;
-                                transitionEnd = 0;
-
-                                // Старая видимая часть плавно тускнеет, новые
-                                // строки мягко проявляются и продолжают двигаться.
-                                AnimateContinuationOpacity(
-                                    transitionItems,
-                                    newPrefixCount,
-                                    SearchRetargetFadeDuration);
-
-                                AnimateIncomingOpacity(
-                                    transitionItems,
-                                    newPrefixCount,
-                                    SearchRetargetFadeDuration);
-
-                                AnimateIncomingSlide(
-                                    transitionItems,
-                                    newPrefixCount,
-                                    SearchRetargetFadeDuration);
-
-                                searchPhysicsPosition = rebasedOffset;
-                                searchPhysicsVelocity = liveVelocity;
-                                searchPhysicsTarget = transitionEnd;
-                                searchPhysicsLastTick = DateTime.UtcNow;
-                                searchPhysicsFinished = false;
-                                searchPhysicsActive = true;
-                                preserveCenterRotationAnimation = true;
-
-                                if (searchPhysicsRendering == null)
-                                {
-                                    searchPhysicsRendering = (_, _) =>
-                                    {
-                                        if (!searchPhysicsActive ||
-                                            searchPhysicsFinished)
-                                        {
-                                            return;
-                                        }
-
-                                        if (_searchClosingWithVinyl)
-                                        {
-                                            searchPhysicsFinished = true;
-                                            return;
-                                        }
-
-                                        DateTime now = DateTime.UtcNow;
-                                        double delta =
-                                            (now - searchPhysicsLastTick).TotalSeconds;
-                                        searchPhysicsLastTick = now;
-
-                                        delta = Math.Max(
-                                            0.001,
-                                            Math.Min(delta, 0.033));
-
-                                        double distance =
-                                            searchPhysicsTarget - searchPhysicsPosition;
-
-                                        double acceleration =
-                                            distance * SearchRetargetSpringStrength -
-                                            searchPhysicsVelocity * SearchRetargetSpringDamping;
-
-                                        searchPhysicsVelocity += acceleration * delta;
-                                        searchPhysicsPosition += searchPhysicsVelocity * delta;
-
-                                        currentPanel.VerticalOffset = searchPhysicsPosition;
-
-                                        if (Math.Abs(distance) <= 0.35 &&
-                                            Math.Abs(searchPhysicsVelocity) <= 2.5)
-                                        {
-                                            searchPhysicsPosition = searchPhysicsTarget;
-                                            searchPhysicsVelocity = 0;
-                                            currentPanel.VerticalOffset = searchPhysicsTarget;
-                                            searchPhysicsFinished = true;
-                                        }
-                                    };
-
-                                    CompositionTarget.Rendering += searchPhysicsRendering;
-                                }
-                            }
-                        }
-                    }
-
-                    if (searchPhysicsActive)
-                    {
-                        if (searchPhysicsFinished)
-                            break;
-                    }
-                    else
-                    {
-                        double elapsed =
-                            (DateTime.UtcNow - transitionClock).TotalSeconds;
-
-                        if (elapsed >= duration)
-                            break;
-                    }
+                    if (elapsed >= duration)
+                        break;
                 }
 
-                if (transitionSuperseded)
-                    return;
-
-                // Создаём финальную последовательность до снятия часов анимации:
-                // при live-retarget сохраняем фактическую прозрачность и X-сдвиг
-                // видимых уходящих строк, чтобы не было скачка в последнем кадре.
+                // Создаём финальную последовательность до снятия часов анимации.
+                // Уходящие строки получают обычную прозрачность продолжения;
+                // живой подмены строк внутри перехода больше нет.
                 List<LibraryItem> finalSequence =
                     CreateFinalSequence(
                         targetItems,
                         previousSequence,
                         previousStartIndex,
                         currentPanel,
-                        includeContinuation: true,
-                        preserveContinuationOpacity: preserveCenterRotationAnimation);
+                        includeContinuation: true);
 
                 ClearTransitionAnimations(transitionItems);
 
@@ -725,14 +456,11 @@ namespace playerr
                 currentPanel.VerticalOffset =
                     transitionEnd;
 
-                if (!preserveCenterRotationAnimation)
-                {
-                    CenterRotation.BeginAnimation(
-                        RotateTransform.AngleProperty,
-                        null);
+                CenterRotation.BeginAnimation(
+                    RotateTransform.AngleProperty,
+                    null);
 
-                    CenterRotation.Angle = rotationTarget % 360.0;
-                }
+                CenterRotation.Angle = rotationTarget % 360.0;
 
                 SetListContext(
                     targetAlbumsMode,
@@ -747,21 +475,6 @@ namespace playerr
                     targetSearchArtistName);
 
                 TrackList.ItemsSource = finalSequence;
-
-                if (preserveCenterRotationAnimation)
-                {
-                    // Если физическое торможение завершилось раньше fade/slide,
-                    // доводим их уже на итоговых копиях, не обрывая последний кадр.
-                    AnimateContinuationOpacity(
-                        finalSequence,
-                        targetItems.Count,
-                        0.32);
-
-                    AnimateContinuationSlide(
-                        finalSequence,
-                        targetItems.Count,
-                        0.32);
-                }
 
                 currentPanel.BeginAnimation(
                     ArcTrackPanel.VerticalOffsetProperty,
@@ -781,14 +494,6 @@ namespace playerr
             }
             finally
             {
-                if (searchPhysicsRendering != null)
-                {
-                    CompositionTarget.Rendering -= searchPhysicsRendering;
-                    searchPhysicsRendering = null;
-                }
-
-                searchPhysicsActive = false;
-
                 if (transitionStarted)
                 {
                     if (transitionSuperseded &&
@@ -865,7 +570,7 @@ namespace playerr
                             ArcTrackPanel.VerticalOffsetProperty,
                             null);
 
-                        if (!transitionCommitted || !preserveCenterRotationAnimation)
+                        if (!transitionCommitted)
                         {
                             CenterRotation.BeginAnimation(
                                 RotateTransform.AngleProperty,
