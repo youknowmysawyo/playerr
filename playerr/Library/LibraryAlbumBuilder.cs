@@ -1,0 +1,1415 @@
+﻿
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace playerr.Library
+{
+    public sealed class LibraryAlbumBuildIssue
+    {
+        public string Stage { get; }
+
+        public string Name { get; }
+
+        public string? AlbumTitle { get; }
+
+        public int AffectedTrackCount { get; }
+
+        public bool IsBlocking { get; }
+
+        public string Message { get; }
+
+        internal LibraryAlbumBuildIssue(
+            string stage,
+            string name,
+            string? albumTitle,
+            int affectedTrackCount,
+            bool isBlocking,
+            string message)
+        {
+            Stage = stage;
+            Name = name;
+            AlbumTitle = albumTitle;
+            AffectedTrackCount = affectedTrackCount;
+            IsBlocking = isBlocking;
+            Message = message;
+        }
+    }
+
+
+    public sealed class LibraryAlbumBuildCandidate
+    {
+        public AlbumRecord Album { get; }
+
+        public IReadOnlyList<AlbumArtistRecord> ArtistLinks { get; }
+
+        public IReadOnlyList<AlbumTrackRecord> TrackLinks { get; }
+
+        public IReadOnlyList<string> UnresolvedArtistNames { get; }
+
+        public IReadOnlyList<string> AmbiguousArtistNames { get; }
+
+        public int SourceTrackCount { get; }
+
+        public int ExcludedPhysicalCopyCount { get; }
+
+        public bool AlreadyExists { get; }
+
+        public bool CanBePersisted =>
+            UnresolvedArtistNames.Count == 0 &&
+            AmbiguousArtistNames.Count == 0 &&
+            (Album.IsCompilation || ArtistLinks.Count > 0) &&
+            TrackLinks.Count > 0;
+
+        internal LibraryAlbumBuildCandidate(
+            AlbumRecord album,
+            IReadOnlyList<AlbumArtistRecord> artistLinks,
+            IReadOnlyList<AlbumTrackRecord> trackLinks,
+            IReadOnlyList<string> unresolvedArtistNames,
+            IReadOnlyList<string> ambiguousArtistNames,
+            int sourceTrackCount,
+            int excludedPhysicalCopyCount,
+            bool alreadyExists)
+        {
+            Album = album;
+            ArtistLinks = artistLinks;
+            TrackLinks = trackLinks;
+            UnresolvedArtistNames = unresolvedArtistNames;
+            AmbiguousArtistNames = ambiguousArtistNames;
+            SourceTrackCount = sourceTrackCount;
+            ExcludedPhysicalCopyCount = excludedPhysicalCopyCount;
+            AlreadyExists = alreadyExists;
+        }
+    }
+
+
+    public sealed class LibraryAlbumBuildPreview
+    {
+        public int SourceTrackCount { get; }
+
+        public int TracksWithoutAlbumTitle { get; }
+
+        public int TracksWithoutAlbumArtist { get; }
+
+        public int TracksWithUnresolvedAlbumArtists { get; }
+
+        public int TracksWithAmbiguousAlbumArtists { get; }
+
+        public int TracksIncludedInCandidates { get; }
+
+        public int TracksNotIncludedInCandidates =>
+            SourceTrackCount - TracksIncludedInCandidates;
+
+        public int CandidateAlbumCount =>
+            Albums.Count;
+
+        public int ReadyAlbumCount =>
+            Albums.Count(album => album.CanBePersisted);
+
+        public int BlockedAlbumCount =>
+            Albums.Count(album => !album.CanBePersisted);
+
+        public int ExistingAlbumCount =>
+            Albums.Count(album => album.AlreadyExists);
+
+        public int NewAlbumCount =>
+            Albums.Count(album => !album.AlreadyExists);
+
+        public int AlbumArtistLinkCount =>
+            Albums.Sum(album => album.ArtistLinks.Count);
+
+        public int AlbumTrackLinkCount =>
+            Albums.Sum(album => album.TrackLinks.Count);
+
+        public int ExcludedPhysicalCopyCount =>
+            Albums.Sum(album => album.ExcludedPhysicalCopyCount);
+
+        public int BlockingIssueCount =>
+            Issues.Count(issue => issue.IsBlocking);
+
+        public int PotentialYearVariantGroupCount { get; }
+
+        public IReadOnlyList<LibraryAlbumBuildCandidate> Albums { get; }
+
+        public IReadOnlyList<LibraryAlbumBuildIssue> Issues { get; }
+
+        public string EditionIdentityNote { get; }
+
+
+        internal LibraryAlbumBuildPreview(
+            int sourceTrackCount,
+            int tracksWithoutAlbumTitle,
+            int tracksWithoutAlbumArtist,
+            int tracksWithUnresolvedAlbumArtists,
+            int tracksWithAmbiguousAlbumArtists,
+            int tracksIncludedInCandidates,
+            int potentialYearVariantGroupCount,
+            IReadOnlyList<LibraryAlbumBuildCandidate> albums,
+            IReadOnlyList<LibraryAlbumBuildIssue> issues)
+        {
+            SourceTrackCount = sourceTrackCount;
+            TracksWithoutAlbumTitle = tracksWithoutAlbumTitle;
+            TracksWithoutAlbumArtist = tracksWithoutAlbumArtist;
+            TracksWithUnresolvedAlbumArtists =
+                tracksWithUnresolvedAlbumArtists;
+            TracksWithAmbiguousAlbumArtists =
+                tracksWithAmbiguousAlbumArtists;
+            TracksIncludedInCandidates = tracksIncludedInCandidates;
+            PotentialYearVariantGroupCount =
+                potentialYearVariantGroupCount;
+            Albums = albums;
+            Issues = issues;
+
+            EditionIdentityNote =
+                "Ключ группировки использует нормализованное " +
+                "название альбома и упорядоченный список " +
+                "идентифицированных исполнителей альбома. Год " +
+                "композиции не участвует в определении альбома. " +
+                "Если у композиций одной группы указаны разные " +
+                "годы, для Year альбома выбирается самый поздний " +
+                "из указанных годов. Годы отдельных композиций " +
+                "при этом не изменяются и показываются в диагностике. " +
+                "Если ни у одной композиции год не указан, Year " +
+                "альбома остаётся пустым. Разные названия изданий, " +
+                "например Deluxe Version или Remix, по-прежнему " +
+                "образуют отдельные альбомы. Если два разных издания " +
+                "имеют одинаковые названия и исполнителей, текущие " +
+                "теги не позволяют надёжно различить их. Для этого " +
+                "потребуются штрихкод, каталожный номер или внешний " +
+                "идентификатор выпуска.";
+        }
+    }
+
+
+    /// <summary>
+    /// Предварительно группирует физические композиции
+    /// в кандидаты музыкальных альбомов.
+    ///
+    /// BuildPreview() не записывает альбомы и связи в SQLite.
+    ///
+    /// Имена исполнителей сначала сопоставляются целиком.
+    /// Если точного совпадения нет, составной кредит может
+    /// быть разделён на отдельные имена, но только когда
+    /// каждая часть однозначно соответствует существующему
+    /// ArtistRecord.
+    ///
+    /// Для нескольких явно подтверждённых вариантов написания
+    /// используются точные псевдонимы, указывающие на уже
+    /// существующие ArtistRecord.
+    ///
+    /// Неоднозначные и не найденные имена не разрешаются
+    /// автоматически.
+    ///
+    /// Специальные обозначения сборников не рассматриваются
+    /// как реальные исполнители и не требуют ArtistRecord.
+    /// </summary>
+    public sealed class LibraryAlbumBuilder
+    {
+        private readonly TrackRepository _trackRepository;
+
+        private readonly ArtistRepository _artistRepository;
+
+        private readonly AlbumRepository _albumRepository;
+
+
+        // ------------------------------------------------------------
+        // ОБОЗНАЧЕНИЯ СБОРНИКОВ
+        // ------------------------------------------------------------
+
+        private static readonly HashSet<string>
+            CompilationArtistLabels =
+                new(StringComparer.Ordinal)
+                {
+                    "VARIOUS ARTISTS",
+                    "VARIOUS ARTIST",
+                    "РАЗНЫЕ ИСПОЛНИТЕЛИ"
+                };
+
+
+        // ------------------------------------------------------------
+        // ЯВНО ПОДТВЕРЖДЁННЫЕ ВАРИАНТЫ ИМЁН ИСПОЛНИТЕЛЕЙ
+        // ------------------------------------------------------------
+
+        // Ключ — нормализованное исходное имя из AlbumArtistNames.
+        // Значение — точное имя уже существующего ArtistRecord.
+        //
+        // Исходное написание из тега сохраняется в SourceName.
+        // Новые ArtistRecord не создаются.
+        //
+        // Ключ МакSим задан через Unicode-коды, чтобы исключить
+        // путаницу между визуально похожими кириллическими
+        // и латинскими символами.
+        //
+        // Cut Chemist / Cut Chremist пока не добавлены:
+        // соответствие предварительное.
+        //
+        // Schokk является самостоятельным исполнителем.
+        //
+        // Pra(Killa'Gramm) и Pra(Killa’Gramm) сопоставляются
+        // с одним существующим исполнителем. Это подтверждено
+        // связью TrackArtists той же композиции.
+
+        private static readonly IReadOnlyDictionary<string, string>
+            ExplicitArtistAliases =
+                new Dictionary<string, string>(
+                    StringComparer.Ordinal)
+                {
+                    ["\u041C\u0410\u041AS\u0418\u041C"] = "Maksim",
+                    ["RAKHIM"] = "Рахим",
+                    ["MUSTELIDE"] = "Mustelide (2016)",
+                    ["PRA(KILLA'GRAMM)"] = "Pra(Killa’Gramm)"
+                };
+
+
+        // ------------------------------------------------------------
+        // ВНУТРЕННИЕ МОДЕЛИ
+        // ------------------------------------------------------------
+
+        private sealed class ResolvedArtistCredit
+        {
+            public string SourceName { get; }
+
+            public string NormalizedSourceName { get; }
+
+            public Guid? ArtistId { get; }
+
+            public bool IsAmbiguous { get; }
+
+            public bool IsCompilationMarker { get; }
+
+            public IReadOnlyList<Guid> AmbiguousArtistIds { get; }
+
+            public string IdentityToken { get; }
+
+            public ResolvedArtistCredit(
+                string sourceName,
+                string normalizedSourceName,
+                Guid? artistId,
+                bool isAmbiguous,
+                IReadOnlyList<Guid> ambiguousArtistIds,
+                bool isCompilationMarker = false)
+            {
+                SourceName = sourceName;
+                NormalizedSourceName = normalizedSourceName;
+                ArtistId = artistId;
+                IsAmbiguous = isAmbiguous;
+                IsCompilationMarker = isCompilationMarker;
+                AmbiguousArtistIds = ambiguousArtistIds;
+
+                if (isCompilationMarker)
+                {
+                    IdentityToken = "COMPILATION";
+                }
+                else if (artistId.HasValue)
+                {
+                    IdentityToken =
+                        "ID:" + artistId.Value.ToString("D");
+                }
+                else if (isAmbiguous)
+                {
+                    IdentityToken =
+                        "AMBIGUOUS:" +
+                        normalizedSourceName +
+                        ":" +
+                        string.Join(
+                            ",",
+                            ambiguousArtistIds
+                                .OrderBy(id => id)
+                                .Select(id => id.ToString("N")));
+                }
+                else
+                {
+                    IdentityToken =
+                        "UNRESOLVED:" +
+                        normalizedSourceName;
+                }
+            }
+        }
+
+
+        private sealed class TrackWithCredits
+        {
+            public TrackRecord Track { get; }
+
+            public IReadOnlyList<ResolvedArtistCredit> Credits { get; }
+
+            public TrackWithCredits(
+                TrackRecord track,
+                IReadOnlyList<ResolvedArtistCredit> credits)
+            {
+                Track = track;
+                Credits = credits;
+            }
+        }
+
+
+        private sealed class AlbumGroup
+        {
+            public string Key { get; }
+
+            public List<TrackWithCredits> Tracks { get; } = new();
+
+            public AlbumGroup(string key)
+            {
+                Key = key;
+            }
+        }
+
+
+        // ------------------------------------------------------------
+        // КОНСТРУКТОР
+        // ------------------------------------------------------------
+
+        public LibraryAlbumBuilder(
+            LibraryDatabase database)
+        {
+            if (database == null)
+            {
+                throw new ArgumentNullException(
+                    nameof(database));
+            }
+
+            _trackRepository =
+                new TrackRepository(database);
+
+            _artistRepository =
+                new ArtistRepository(database);
+
+            _albumRepository =
+                new AlbumRepository(database);
+        }
+
+
+        // ------------------------------------------------------------
+        // ПРЕДВАРИТЕЛЬНОЕ ПОСТРОЕНИЕ КАТАЛОГА
+        // ------------------------------------------------------------
+
+        public LibraryAlbumBuildPreview BuildPreview()
+        {
+            IReadOnlyList<TrackRecord> tracks =
+                _trackRepository.GetTracksOrdered(
+                    includeCopies: true);
+
+
+            var artistLookupCache =
+                new Dictionary<string, IReadOnlyList<ArtistRecord>>(
+                    StringComparer.Ordinal);
+
+
+            var groups =
+                new Dictionary<string, AlbumGroup>(
+                    StringComparer.Ordinal);
+
+            int tracksWithoutAlbumTitle = 0;
+            int tracksWithoutAlbumArtist = 0;
+            int tracksIncludedInGroups = 0;
+
+            foreach (TrackRecord track in tracks)
+            {
+                if (string.IsNullOrWhiteSpace(track.AlbumTitle))
+                {
+                    tracksWithoutAlbumTitle++;
+                    continue;
+                }
+
+                IReadOnlyList<ResolvedArtistCredit> credits =
+                    ResolveAlbumArtists(
+                        track.AlbumArtistNames,
+                        artistLookupCache);
+
+                if (credits.Count == 0)
+                {
+                    tracksWithoutAlbumArtist++;
+                    continue;
+                }
+
+                string normalizedTitle =
+                    NormalizeGroupingText(
+                        track.AlbumTitle);
+
+                string baseKey =
+                    BuildBaseGroupKey(
+                        normalizedTitle,
+                        credits);
+
+                // Год не является частью идентичности альбома.
+                // Разные годы композиций одной группы будут
+                // отражены в диагностике, а не создадут
+                // несколько альбомов.
+                string key = baseKey;
+
+                if (!groups.TryGetValue(
+                    key,
+                    out AlbumGroup? group))
+                {
+                    group =
+                        new AlbumGroup(key);
+
+                    groups.Add(key, group);
+                }
+
+                group.Tracks.Add(
+                    new TrackWithCredits(
+                        track,
+                        credits));
+
+                tracksIncludedInGroups++;
+            }
+
+
+            HashSet<Guid> existingAlbumIds =
+                _albumRepository
+                    .GetAlbumsOrdered()
+                    .Select(album => album.AlbumId)
+                    .ToHashSet();
+
+
+            int tracksWithUnresolvedAlbumArtists = 0;
+            int tracksWithAmbiguousAlbumArtists = 0;
+
+            var issues =
+                new List<LibraryAlbumBuildIssue>();
+
+            if (tracksWithoutAlbumTitle > 0)
+            {
+                issues.Add(
+                    new LibraryAlbumBuildIssue(
+                        stage: "Название альбома",
+                        name: string.Empty,
+                        albumTitle: null,
+                        affectedTrackCount: tracksWithoutAlbumTitle,
+                        isBlocking: false,
+                        message:
+                            "Композиции не имеют названия альбома " +
+                            "и не могут быть автоматически сгруппированы."));
+            }
+
+            if (tracksWithoutAlbumArtist > 0)
+            {
+                issues.Add(
+                    new LibraryAlbumBuildIssue(
+                        stage: "Исполнитель альбома",
+                        name: string.Empty,
+                        albumTitle: null,
+                        affectedTrackCount: tracksWithoutAlbumArtist,
+                        isBlocking: true,
+                        message:
+                            "Для композиций отсутствует AlbumArtistNames. " +
+                            "Исполнители самих композиций не используются " +
+                            "как автоматическая замена исполнителям альбома."));
+            }
+
+
+            var candidates =
+                new List<LibraryAlbumBuildCandidate>(
+                    groups.Count);
+
+            var generatedAlbumIds =
+                new HashSet<Guid>();
+
+            foreach (AlbumGroup group in groups.Values)
+            {
+                LibraryAlbumBuildCandidate candidate =
+                    BuildCandidate(
+                        group,
+                        existingAlbumIds);
+
+                if (!generatedAlbumIds.Add(
+                    candidate.Album.AlbumId))
+                {
+                    throw new InvalidOperationException(
+                        "Обнаружено совпадение детерминированных " +
+                        "AlbumId у разных групп альбомов.");
+                }
+
+                candidates.Add(candidate);
+
+                uint[] distinctYears =
+                    GetDistinctAlbumYears(group);
+
+                if (distinctYears.Length > 1)
+                {
+                    string yearSummary =
+                        FormatAlbumYearBreakdown(group);
+
+                    uint latestYear =
+                        distinctYears[distinctYears.Length - 1];
+
+                    issues.Add(
+                        new LibraryAlbumBuildIssue(
+                            stage: "Различия годов",
+                            name: yearSummary,
+                            albumTitle: candidate.Album.Title,
+                            affectedTrackCount: group.Tracks.Count,
+                            isBlocking: false,
+                            message:
+                                "В тегах композиций этого альбома " +
+                                "указаны разные годы: " +
+                                yearSummary + ". " +
+                                "Для альбома выбран самый поздний год: " +
+                                latestYear.ToString(
+                                    CultureInfo.InvariantCulture) + ". " +
+                                "Годы отдельных композиций не изменены."));
+                }
+
+                if (candidate.UnresolvedArtistNames.Count > 0)
+                {
+                    tracksWithUnresolvedAlbumArtists +=
+                        candidate.SourceTrackCount;
+
+                    foreach (string artistName
+                        in candidate.UnresolvedArtistNames)
+                    {
+                        issues.Add(
+                            new LibraryAlbumBuildIssue(
+                                stage: "Исполнитель не найден",
+                                name: artistName,
+                                albumTitle: candidate.Album.Title,
+                                affectedTrackCount:
+                                    candidate.SourceTrackCount,
+                                isBlocking: true,
+                                message:
+                                    "Исполнитель '" +
+                                    artistName +
+                                    "' не найден среди существующих " +
+                                    "ArtistRecord. Автоматически создавать " +
+                                    "нового исполнителя построитель не будет."));
+                    }
+                }
+
+                if (candidate.AmbiguousArtistNames.Count > 0)
+                {
+                    tracksWithAmbiguousAlbumArtists +=
+                        candidate.SourceTrackCount;
+
+                    foreach (string artistName
+                        in candidate.AmbiguousArtistNames)
+                    {
+                        issues.Add(
+                            new LibraryAlbumBuildIssue(
+                                stage: "Неоднозначный исполнитель",
+                                name: artistName,
+                                albumTitle: candidate.Album.Title,
+                                affectedTrackCount:
+                                    candidate.SourceTrackCount,
+                                isBlocking: true,
+                                message:
+                                    "Имя '" +
+                                    artistName +
+                                    "' соответствует нескольким " +
+                                    "исполнителям. Автоматически выбирать " +
+                                    "одного из них запрещено."));
+                    }
+                }
+            }
+
+
+            int potentialYearVariantGroupCount =
+                groups.Values
+                    .Count(group =>
+                        GetDistinctAlbumYears(group).Length > 1);
+
+
+            LibraryAlbumBuildCandidate[] orderedCandidates =
+                candidates
+                    .OrderBy(
+                        candidate => candidate.Album.Title,
+                        StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(
+                        candidate => candidate.Album.Year)
+                    .ThenBy(
+                        candidate => candidate.Album.AlbumId)
+                    .ToArray();
+
+            return new LibraryAlbumBuildPreview(
+                sourceTrackCount: tracks.Count,
+                tracksWithoutAlbumTitle: tracksWithoutAlbumTitle,
+                tracksWithoutAlbumArtist: tracksWithoutAlbumArtist,
+                tracksWithUnresolvedAlbumArtists:
+                    tracksWithUnresolvedAlbumArtists,
+                tracksWithAmbiguousAlbumArtists:
+                    tracksWithAmbiguousAlbumArtists,
+                tracksIncludedInCandidates:
+                    tracksIncludedInGroups,
+                potentialYearVariantGroupCount:
+                    potentialYearVariantGroupCount,
+                albums: orderedCandidates,
+                issues: issues.ToArray());
+        }
+
+
+        // ------------------------------------------------------------
+        // ПОСТРОЕНИЕ ОДНОГО КАНДИДАТА
+        // ------------------------------------------------------------
+
+        private static LibraryAlbumBuildCandidate BuildCandidate(
+            AlbumGroup group,
+            IReadOnlySet<Guid> existingAlbumIds)
+        {
+            TrackWithCredits firstTrack =
+                group.Tracks[0];
+
+            string displayTitle =
+                SelectMostCommonDisplayText(
+                    group.Tracks.Select(
+                        item => item.Track.AlbumTitle
+                            ?? string.Empty));
+
+            if (string.IsNullOrWhiteSpace(displayTitle))
+            {
+                throw new InvalidOperationException(
+                    "Не удалось определить отображаемое название альбома.");
+            }
+
+
+            bool isCompilation =
+                firstTrack.Credits.Any(
+                    credit => credit.IsCompilationMarker);
+
+
+            uint[] distinctYears =
+                GetDistinctAlbumYears(group);
+
+            // Если годы у композиций различаются,
+            // для альбома выбирается самый поздний известный год.
+            // Если год не указан ни у одной композиции,
+            // год альбома остаётся пустым.
+            uint? albumYear =
+                distinctYears.Length > 0
+                    ? distinctYears[distinctYears.Length - 1]
+                    : null;
+
+
+            Guid albumId =
+                CreateDeterministicGuid(
+                    "PLAYERR|ALBUM|V2|" + group.Key);
+
+            DateTimeOffset addedUtc =
+                group.Tracks
+                    .Min(item => item.Track.AddedUtc);
+
+            var album =
+                new AlbumRecord
+                {
+                    AlbumId = albumId,
+                    Title = displayTitle,
+                    SortTitle = displayTitle,
+                    Year = albumYear,
+                    EditionDescription = null,
+                    ReleaseCountry = null,
+                    RecordLabel = null,
+                    CatalogNumber = null,
+                    Barcode = null,
+                    IsCompilation = isCompilation,
+                    MusicBrainzReleaseId = null,
+                    MusicBrainzReleaseGroupId = null,
+                    Comment = null,
+                    AddedUtc = addedUtc,
+                    LastUpdatedUtc = null
+                };
+
+
+            var artistLinks =
+                new List<AlbumArtistRecord>();
+
+            var unresolvedNames =
+                new Dictionary<string, string>(
+                    StringComparer.Ordinal);
+
+            var ambiguousNames =
+                new Dictionary<string, string>(
+                    StringComparer.Ordinal);
+
+            for (int position = 0;
+                 position < firstTrack.Credits.Count;
+                 position++)
+            {
+                ResolvedArtistCredit credit =
+                    firstTrack.Credits[position];
+
+                if (credit.IsCompilationMarker)
+                    continue;
+
+
+                if (!credit.ArtistId.HasValue)
+                {
+                    if (credit.IsAmbiguous)
+                    {
+                        ambiguousNames.TryAdd(
+                            credit.NormalizedSourceName,
+                            credit.SourceName);
+                    }
+                    else
+                    {
+                        unresolvedNames.TryAdd(
+                            credit.NormalizedSourceName,
+                            credit.SourceName);
+                    }
+
+                    continue;
+                }
+
+                string creditName =
+                    SelectMostCommonDisplayText(
+                        group.Tracks.Select(
+                            item => item.Credits[position].SourceName));
+
+                artistLinks.Add(
+                    new AlbumArtistRecord
+                    {
+                        AlbumArtistId =
+                            CreateDeterministicGuid(
+                                "PLAYERR|ALBUMARTIST|V1|" +
+                                albumId.ToString("D") +
+                                "|" +
+                                position.ToString(
+                                    CultureInfo.InvariantCulture) +
+                                "|" +
+                                credit.ArtistId.Value.ToString("D")),
+
+                        AlbumId = albumId,
+                        ArtistId = credit.ArtistId.Value,
+                        Position = artistLinks.Count + 1,
+                        CreditName = creditName
+                    });
+            }
+
+
+            var representativesByContent =
+                group.Tracks
+                    .GroupBy(
+                        item =>
+                        {
+                            string? hash =
+                                item.Track.ContentHashSha256;
+
+                            if (string.IsNullOrWhiteSpace(hash))
+                            {
+                                return
+                                    "TRACK:" +
+                                    item.Track.TrackId.ToString("D");
+                            }
+
+                            return
+                                "HASH:" +
+                                hash.Trim().ToUpperInvariant();
+                        },
+                        StringComparer.Ordinal)
+                    .Select(
+                        contentGroup =>
+                            contentGroup
+                                .OrderByDescending(
+                                    item =>
+                                        item.Track.FileOrderNumber.HasValue)
+                                .ThenByDescending(
+                                    item =>
+                                        item.Track.FileOrderNumber
+                                        ?? long.MinValue)
+                                .ThenBy(
+                                    item => item.Track.FilePath,
+                                    StringComparer.OrdinalIgnoreCase)
+                                .ThenBy(
+                                    item => item.Track.TrackId)
+                                .First())
+                    .ToArray();
+
+            int excludedPhysicalCopies =
+                group.Tracks.Count -
+                representativesByContent.Length;
+
+
+            TrackWithCredits[] orderedTracks =
+                representativesByContent
+                    .OrderBy(
+                        item => item.Track.DiscNumber ?? 1U)
+                    .ThenBy(
+                        item =>
+                            item.Track.TagTrackNumber.HasValue
+                                ? 0
+                                : 1)
+                    .ThenBy(
+                        item =>
+                            item.Track.TagTrackNumber
+                            ?? uint.MaxValue)
+                    .ThenByDescending(
+                        item =>
+                            item.Track.FileOrderNumber.HasValue)
+                    .ThenByDescending(
+                        item =>
+                            item.Track.FileOrderNumber
+                            ?? long.MinValue)
+                    .ThenBy(
+                        item => item.Track.FilePath,
+                        StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(
+                        item => item.Track.TrackId)
+                    .ToArray();
+
+
+            var trackLinks =
+                new List<AlbumTrackRecord>(
+                    orderedTracks.Length);
+
+            for (int i = 0;
+                 i < orderedTracks.Length;
+                 i++)
+            {
+                TrackRecord track =
+                    orderedTracks[i].Track;
+
+                trackLinks.Add(
+                    new AlbumTrackRecord
+                    {
+                        AlbumTrackId =
+                            CreateDeterministicGuid(
+                                "PLAYERR|ALBUMTRACK|V1|" +
+                                albumId.ToString("D") +
+                                "|" +
+                                track.TrackId.ToString("D")),
+
+                        AlbumId = albumId,
+                        TrackId = track.TrackId,
+                        Position = i + 1,
+                        DiscNumber = track.DiscNumber,
+                        TrackNumber = track.TagTrackNumber,
+                        AddedUtc = track.AddedUtc
+                    });
+            }
+
+
+            return new LibraryAlbumBuildCandidate(
+                album,
+                artistLinks.ToArray(),
+                trackLinks.ToArray(),
+                unresolvedNames.Values.ToArray(),
+                ambiguousNames.Values.ToArray(),
+                group.Tracks.Count,
+                excludedPhysicalCopies,
+                existingAlbumIds.Contains(albumId));
+        }
+
+
+        // ------------------------------------------------------------
+        // СОПОСТАВЛЕНИЕ ИМЁН ИСПОЛНИТЕЛЕЙ АЛЬБОМА
+        // ------------------------------------------------------------
+
+        private IReadOnlyList<ResolvedArtistCredit>
+            ResolveAlbumArtists(
+                IReadOnlyList<string>? sourceNames,
+                IDictionary<string, IReadOnlyList<ArtistRecord>>
+                    lookupCache)
+        {
+            if (sourceNames == null ||
+                sourceNames.Count == 0)
+            {
+                return Array.Empty<ResolvedArtistCredit>();
+            }
+
+            var result =
+                new List<ResolvedArtistCredit>();
+
+            var seenArtistIds =
+                new HashSet<Guid>();
+
+            var seenUnresolvedNames =
+                new HashSet<string>(
+                    StringComparer.Ordinal);
+
+            bool compilationMarkerAdded = false;
+
+
+            foreach (string? sourceName in sourceNames)
+            {
+                if (string.IsNullOrWhiteSpace(sourceName))
+                    continue;
+
+                string displayName =
+                    sourceName.Trim();
+
+                string normalizedName =
+                    NormalizeGroupingText(displayName);
+
+                if (normalizedName.Length == 0)
+                    continue;
+
+
+                // ----------------------------------------------------
+                // 1. РАСПОЗНАВАНИЕ ОБОЗНАЧЕНИЙ СБОРНИКОВ
+                // ----------------------------------------------------
+
+                if (IsCompilationArtistLabel(normalizedName))
+                {
+                    if (!compilationMarkerAdded)
+                    {
+                        result.Add(
+                            new ResolvedArtistCredit(
+                                displayName,
+                                normalizedName,
+                                artistId: null,
+                                isAmbiguous: false,
+                                ambiguousArtistIds:
+                                    Array.Empty<Guid>(),
+                                isCompilationMarker: true));
+
+                        compilationMarkerAdded = true;
+                    }
+
+                    continue;
+                }
+
+
+                // ----------------------------------------------------
+                // 2. СНАЧАЛА ИЩЕМ ВСЮ СТРОКУ ЦЕЛИКОМ
+                // ----------------------------------------------------
+
+                IReadOnlyList<ArtistRecord> wholeMatches =
+                    FindArtistsCached(
+                        displayName,
+                        lookupCache);
+
+                if (wholeMatches.Count == 1)
+                {
+                    ArtistRecord artist =
+                        wholeMatches[0];
+
+                    if (seenArtistIds.Add(artist.ArtistId))
+                    {
+                        result.Add(
+                            new ResolvedArtistCredit(
+                                displayName,
+                                normalizedName,
+                                artist.ArtistId,
+                                isAmbiguous: false,
+                                ambiguousArtistIds:
+                                    Array.Empty<Guid>()));
+                    }
+
+                    continue;
+                }
+
+                if (wholeMatches.Count > 1)
+                {
+                    AddUnresolvedCredit(
+                        result,
+                        seenUnresolvedNames,
+                        displayName,
+                        normalizedName,
+                        isAmbiguous: true,
+                        ambiguousArtistIds:
+                            wholeMatches
+                                .Select(artist => artist.ArtistId)
+                                .OrderBy(id => id)
+                                .ToArray());
+
+                    continue;
+                }
+
+
+                // ----------------------------------------------------
+                // 3. ЕСЛИ ЦЕЛИКОМ НЕ НАЙДЕНО, ПРОБУЕМ РАЗДЕЛИТЬ
+                // ----------------------------------------------------
+
+                if (TryResolveCompositeCredit(
+                    displayName,
+                    lookupCache,
+                    out IReadOnlyList<ResolvedArtistCredit>
+                        splitCredits))
+                {
+                    foreach (ResolvedArtistCredit splitCredit
+                        in splitCredits)
+                    {
+                        if (!splitCredit.ArtistId.HasValue)
+                        {
+                            throw new InvalidOperationException(
+                                "В успешно разобранном составном " +
+                                "кредите отсутствует ArtistId.");
+                        }
+
+                        if (seenArtistIds.Add(
+                            splitCredit.ArtistId.Value))
+                        {
+                            result.Add(splitCredit);
+                        }
+                    }
+
+                    continue;
+                }
+
+
+                // ----------------------------------------------------
+                // 4. СОХРАНЯЕМ ИСХОДНОЕ ИМЯ КАК НЕНАЙДЕННОЕ
+                // ----------------------------------------------------
+
+                AddUnresolvedCredit(
+                    result,
+                    seenUnresolvedNames,
+                    displayName,
+                    normalizedName,
+                    isAmbiguous: false,
+                    ambiguousArtistIds:
+                        Array.Empty<Guid>());
+            }
+
+            return result;
+        }
+
+
+        // ------------------------------------------------------------
+        // ПРОВЕРКА ОБОЗНАЧЕНИЯ СБОРНИКА
+        // ------------------------------------------------------------
+
+        private static bool IsCompilationArtistLabel(
+            string normalizedName)
+        {
+            return CompilationArtistLabels.Contains(
+                normalizedName);
+        }
+
+
+        // ------------------------------------------------------------
+        // ПОИСК ИСПОЛНИТЕЛЯ С КЭШИРОВАНИЕМ
+        // ------------------------------------------------------------
+
+        private IReadOnlyList<ArtistRecord> FindArtistsCached(
+            string name,
+            IDictionary<string, IReadOnlyList<ArtistRecord>>
+                lookupCache)
+        {
+            string normalizedName =
+                NormalizeGroupingText(name);
+
+            if (!lookupCache.TryGetValue(
+                normalizedName,
+                out IReadOnlyList<ArtistRecord>? matches))
+            {
+                string lookupName =
+                    ExplicitArtistAliases.TryGetValue(
+                        normalizedName,
+                        out string? canonicalName)
+                            ? canonicalName
+                            : name;
+
+                matches =
+                    _artistRepository.FindArtistsByName(
+                        lookupName);
+
+                lookupCache.Add(
+                    normalizedName,
+                    matches);
+            }
+
+            return matches;
+        }
+
+
+        // ------------------------------------------------------------
+        // РАЗДЕЛЕНИЕ СОСТАВНОГО КРЕДИТА
+        // ------------------------------------------------------------
+
+        private bool TryResolveCompositeCredit(
+            string sourceName,
+            IDictionary<string, IReadOnlyList<ArtistRecord>>
+                lookupCache,
+            out IReadOnlyList<ResolvedArtistCredit> credits)
+        {
+            credits =
+                Array.Empty<ResolvedArtistCredit>();
+
+            string[] parts =
+                Regex.Split(
+                    sourceName,
+                    @"\s*(?:,|;|&|\bfeat(?:uring)?\.?|\bft\.?)\s*",
+                    RegexOptions.IgnoreCase |
+                    RegexOptions.CultureInvariant)
+                .Select(part => part.Trim())
+                .Where(part => part.Length > 0)
+                .ToArray();
+
+            if (parts.Length < 2)
+                return false;
+
+            var resolvedCredits =
+                new List<ResolvedArtistCredit>(
+                    parts.Length);
+
+            var usedArtistIds =
+                new HashSet<Guid>();
+
+            foreach (string part in parts)
+            {
+                string normalizedPart =
+                    NormalizeGroupingText(part);
+
+                if (normalizedPart.Length == 0)
+                    return false;
+
+                IReadOnlyList<ArtistRecord> matches =
+                    FindArtistsCached(
+                        part,
+                        lookupCache);
+
+                if (matches.Count != 1)
+                    return false;
+
+                ArtistRecord artist =
+                    matches[0];
+
+                if (!usedArtistIds.Add(artist.ArtistId))
+                    return false;
+
+                resolvedCredits.Add(
+                    new ResolvedArtistCredit(
+                        part,
+                        normalizedPart,
+                        artist.ArtistId,
+                        isAmbiguous: false,
+                        ambiguousArtistIds:
+                            Array.Empty<Guid>()));
+            }
+
+            credits =
+                resolvedCredits.ToArray();
+
+            return true;
+        }
+
+
+        // ------------------------------------------------------------
+        // ДОБАВЛЕНИЕ НЕРАЗРЕШЁННОГО ИЛИ НЕОДНОЗНАЧНОГО КРЕДИТА
+        // ------------------------------------------------------------
+
+        private static void AddUnresolvedCredit(
+            ICollection<ResolvedArtistCredit> result,
+            ISet<string> seenNames,
+            string displayName,
+            string normalizedName,
+            bool isAmbiguous,
+            IReadOnlyList<Guid> ambiguousArtistIds)
+        {
+            string identity =
+                (isAmbiguous
+                    ? "AMBIGUOUS:"
+                    : "UNRESOLVED:") +
+                normalizedName;
+
+            if (!seenNames.Add(identity))
+                return;
+
+            result.Add(
+                new ResolvedArtistCredit(
+                    displayName,
+                    normalizedName,
+                    artistId: null,
+                    isAmbiguous,
+                    ambiguousArtistIds));
+        }
+
+
+        // ------------------------------------------------------------
+        // КЛЮЧ ГРУППИРОВКИ: НАЗВАНИЕ И ИСПОЛНИТЕЛИ
+        // ------------------------------------------------------------
+
+        private static string BuildBaseGroupKey(
+            string normalizedTitle,
+            IReadOnlyList<ResolvedArtistCredit> credits)
+        {
+            var key =
+                new StringBuilder();
+
+            AppendKeyPart(
+                key,
+                "TITLE",
+                normalizedTitle);
+
+            key.Append("|ARTISTS:")
+                .Append(
+                    credits.Count.ToString(
+                        CultureInfo.InvariantCulture));
+
+            foreach (ResolvedArtistCredit credit in credits)
+            {
+                AppendKeyPart(
+                    key,
+                    "ARTIST",
+                    credit.IdentityToken);
+            }
+
+            return key.ToString();
+        }
+
+
+        // ------------------------------------------------------------
+        // ГОДЫ КОМПОЗИЦИЙ ОДНОГО АЛЬБОМА
+        // ------------------------------------------------------------
+
+        private static uint[] GetDistinctAlbumYears(
+            AlbumGroup group)
+        {
+            return group.Tracks
+                .Where(item => item.Track.Year.HasValue)
+                .Select(item => item.Track.Year!.Value)
+                .Distinct()
+                .OrderBy(year => year)
+                .ToArray();
+        }
+
+
+        private static string FormatAlbumYearBreakdown(
+            AlbumGroup group)
+        {
+            var parts =
+                group.Tracks
+                    .Where(item => item.Track.Year.HasValue)
+                    .GroupBy(item => item.Track.Year!.Value)
+                    .OrderBy(yearGroup => yearGroup.Key)
+                    .Select(yearGroup =>
+                        yearGroup.Key.ToString(
+                            CultureInfo.InvariantCulture) +
+                        " (" +
+                        yearGroup.Count().ToString(
+                            CultureInfo.InvariantCulture) +
+                        ")")
+                    .ToList();
+
+            int tracksWithoutYear =
+                group.Tracks.Count(item =>
+                    !item.Track.Year.HasValue);
+
+            if (tracksWithoutYear > 0)
+            {
+                parts.Add(
+                    "год не указан (" +
+                    tracksWithoutYear.ToString(
+                        CultureInfo.InvariantCulture) +
+                    ")");
+            }
+
+            return string.Join(", ", parts);
+        }
+
+
+        // ------------------------------------------------------------
+        // ДОБАВЛЕНИЕ ЧАСТИ КЛЮЧА
+        // ------------------------------------------------------------
+
+        private static void AppendKeyPart(
+            StringBuilder builder,
+            string name,
+            string value)
+        {
+            builder.Append('|')
+                .Append(name)
+                .Append(':')
+                .Append(
+                    value.Length.ToString(
+                        CultureInfo.InvariantCulture))
+                .Append(':')
+                .Append(value);
+        }
+
+
+        // ------------------------------------------------------------
+        // НОРМАЛИЗАЦИЯ ТЕКСТА ДЛЯ ГРУППИРОВКИ
+        // ------------------------------------------------------------
+
+        private static string NormalizeGroupingText(
+            string value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                return string.Empty;
+
+            string normalized =
+                value.Normalize(
+                    NormalizationForm.FormKC);
+
+            string[] parts =
+                normalized.Split(
+                    new[]
+                    {
+                        ' ',
+                        '\t',
+                        '\r',
+                        '\n'
+                    },
+                    StringSplitOptions.RemoveEmptyEntries);
+
+            return string.Join(
+                " ",
+                parts).ToUpperInvariant();
+        }
+
+
+        // ------------------------------------------------------------
+        // ВЫБОР НАИБОЛЕЕ ЧАСТОГО ОТОБРАЖАЕМОГО НАПИСАНИЯ
+        // ------------------------------------------------------------
+
+        private static string SelectMostCommonDisplayText(
+            IEnumerable<string> values)
+        {
+            string[] usableValues =
+                values
+                    .Where(value =>
+                        !string.IsNullOrWhiteSpace(value))
+                    .Select(value => value.Trim())
+                    .ToArray();
+
+            if (usableValues.Length == 0)
+                return string.Empty;
+
+            var normalizedWinner =
+                usableValues
+                    .GroupBy(
+                        value => NormalizeGroupingText(value),
+                        StringComparer.Ordinal)
+                    .OrderByDescending(group => group.Count())
+                    .ThenBy(
+                        group => group.Key,
+                        StringComparer.Ordinal)
+                    .First();
+
+            return normalizedWinner
+                .GroupBy(
+                    value => value,
+                    StringComparer.Ordinal)
+                .OrderByDescending(group => group.Count())
+                .ThenBy(
+                    group => group.Key,
+                    StringComparer.Ordinal)
+                .First()
+                .Key;
+        }
+
+
+        // ------------------------------------------------------------
+        // ДЕТЕРМИНИРОВАННЫЙ GUID
+        // ------------------------------------------------------------
+
+        private static Guid CreateDeterministicGuid(
+            string value)
+        {
+            byte[] hash =
+                SHA256.HashData(
+                    Encoding.UTF8.GetBytes(value));
+
+            var guidBytes =
+                new byte[16];
+
+            Array.Copy(
+                hash,
+                guidBytes,
+                guidBytes.Length);
+
+            guidBytes[7] =
+                (byte)((guidBytes[7] & 0x0F) | 0x50);
+
+            guidBytes[8] =
+                (byte)((guidBytes[8] & 0x3F) | 0x80);
+
+            return new Guid(guidBytes);
+        }
+    }
+}
