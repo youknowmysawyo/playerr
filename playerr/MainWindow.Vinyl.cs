@@ -23,6 +23,7 @@ namespace playerr
         // ------------------------------------------------------------
         // ЗАПРОС ЗАКРЫТИЯ ПЛАСТИНКИ
         // ------------------------------------------------------------
+
         private void RequestCloseVinyl()
         {
             if (!_isVinylOpen || _isVinylClosing)
@@ -80,6 +81,7 @@ namespace playerr
         // ------------------------------------------------------------
         // ОТКРЫТИЕ И ЗАКРЫТИЕ ПЛАСТИНКИ
         // ------------------------------------------------------------
+
         private async void Artist_Click(
             object sender,
             RoutedEventArgs e)
@@ -90,6 +92,7 @@ namespace playerr
             {
                 if (!_isSwitchingList)
                     CancelPendingVinylClose();
+
                 await ReturnToArtistContextAsync();
                 return;
             }
@@ -113,6 +116,7 @@ namespace playerr
                 return;
 
             bool wasClosing = _isVinylClosing;
+
             bool startsFullyHidden =
                 !_isVinylOpen &&
                 !_isVinylClosing &&
@@ -180,10 +184,12 @@ namespace playerr
                 StopScrolling();
 
                 var panel = FindVisualChild<ArcTrackPanel>(TrackList);
+
                 if (panel != null)
                 {
                     _closedListFirstVisibleIndex =
                         GetFirstVisibleItemIndex(TrackList.Items.Count);
+
                     _hasClosedListFirstVisibleIndex = true;
 
                     double offset =
@@ -191,6 +197,7 @@ namespace playerr
                             panel.VerticalOffset,
                             GetCurrentActiveItemCount(),
                             panel);
+
                     panel.VerticalOffset = offset;
                     StoreCurrentListOffset(offset);
                 }
@@ -247,7 +254,9 @@ namespace playerr
                         1,
                         (DateTime.UtcNow - _vinylReverseBrakeStartTime).TotalSeconds /
                         Math.Max(0.001, _vinylReverseBrakeDuration)));
+
                 double factor = 1.0 - 3.0 * u * u + 2.0 * u * u * u;
+
                 vinylVelocity = _vinylReverseBrakeStartVelocity * factor;
                 coverVelocity = _coverReverseBrakeStartVelocity * factor;
                 return;
@@ -255,6 +264,7 @@ namespace playerr
 
             double elapsed =
                 (DateTime.UtcNow - _vinylMotionStartTime).TotalSeconds;
+
             double progress = Math.Max(
                 0,
                 Math.Min(
@@ -266,16 +276,20 @@ namespace playerr
                 double derivative =
                     6.0 * progress * (1.0 - progress) /
                     Math.Max(0.001, _vinylMotionDuration);
+
                 vinylVelocity =
                     (_vinylTargetX - _vinylStartX) * derivative;
+
                 coverVelocity =
                     (_coverTargetX - _coverStartX) * derivative;
+
                 return;
             }
 
             double vinylEaseDerivative = _vinylMotionOpening
                 ? 3.0 * Math.Pow(1.0 - progress, 2.0)
                 : 3.0 * progress * progress;
+
             vinylVelocity =
                 (_vinylTargetX - _vinylStartX) *
                 vinylEaseDerivative /
@@ -290,11 +304,13 @@ namespace playerr
             double coverProgress =
                 (progress - _coverStartProgress) /
                 Math.Max(0.001, 1.0 - _coverStartProgress);
+
             coverProgress = Math.Max(0, Math.Min(1, coverProgress));
 
             double coverEaseDerivative = _vinylMotionOpening
                 ? 3.0 * Math.Pow(1.0 - coverProgress, 2.0)
                 : 4.0 * Math.Pow(1.0 - coverProgress, 3.0);
+
             coverVelocity =
                 (_coverTargetX - _coverStartX) *
                 coverEaseDerivative /
@@ -313,6 +329,7 @@ namespace playerr
 
             double inheritedVinylVelocity = 0;
             double inheritedCoverVelocity = 0;
+
             if (reverseFromActiveMotion && _vinylMotionRunning)
             {
                 GetCurrentVinylMotionVelocities(
@@ -323,6 +340,7 @@ namespace playerr
             StopVinylMotion();
 
             var panel = FindVisualChild<ArcTrackPanel>(TrackList);
+
             if (opening && startsFullyHidden && panel != null)
             {
                 double savedOffset =
@@ -330,21 +348,30 @@ namespace playerr
                         GetCurrentStoredOffset(),
                         GetCurrentActiveItemCount(),
                         panel);
+
                 panel.BeginAnimation(
                     ArcTrackPanel.VerticalOffsetProperty,
                     null);
+
                 panel.VerticalOffset = savedOffset;
+
+                // При первом открытии явно запрашиваем измерение панели.
+                // Это нужно, если сохранённое смещение совпадает с текущим
+                // и изменение VerticalOffset не вызывает обновление диапазона.
+                panel.InvalidateMeasure();
             }
 
             double targetX = opening
                 ? 0
                 : -VinylTravelDistance;
+
             double targetAngle =
                 GetRotationAngleForPosition(targetX);
 
             _vinylMotionOpening = opening;
             _vinylMotionDuration = VinylMotionDuration;
             _vinylMotionStartTime = DateTime.UtcNow;
+
             _vinylStartX = currentX;
             _vinylTargetX = targetX;
             _vinylStartAngle = currentAngle;
@@ -373,6 +400,7 @@ namespace playerr
                 double strongestVelocity = Math.Max(
                     Math.Abs(inheritedVinylVelocity),
                     Math.Abs(inheritedCoverVelocity));
+
                 _vinylReverseBrakeDuration = Math.Max(
                     0.07,
                     Math.Min(0.22, strongestVelocity / 7000.0));
@@ -385,9 +413,11 @@ namespace playerr
                     double remainingVinylTravel = inheritedVinylVelocity < 0
                         ? Math.Max(0, currentX + VinylTravelDistance)
                         : Math.Max(0, -currentX);
+
                     double maximumBrakeDuration =
                         2.0 * remainingVinylTravel /
                         Math.Abs(inheritedVinylVelocity);
+
                     if (maximumBrakeDuration > 0)
                     {
                         _vinylReverseBrakeDuration = Math.Min(
@@ -401,9 +431,11 @@ namespace playerr
                     double remainingCoverTravel = inheritedCoverVelocity < 0
                         ? Math.Max(0, currentCoverX + 65.0)
                         : Math.Max(0, -currentCoverX);
+
                     double maximumCoverBrakeDuration =
                         2.0 * remainingCoverTravel /
                         Math.Abs(inheritedCoverVelocity);
+
                     if (maximumCoverBrakeDuration > 0)
                     {
                         _vinylReverseBrakeDuration = Math.Min(
@@ -428,6 +460,7 @@ namespace playerr
             {
                 double brakeElapsed =
                     (DateTime.UtcNow - _vinylReverseBrakeStartTime).TotalSeconds;
+
                 double u = Math.Max(
                     0,
                     Math.Min(1, brakeElapsed / _vinylReverseBrakeDuration));
@@ -437,6 +470,7 @@ namespace playerr
                 // В начале и конце торможения ускорение также равно нулю.
                 double displacementFactor =
                     u - (u * u * u) + (0.5 * u * u * u * u);
+
                 double velocityFactor =
                     1.0 - 3.0 * u * u + 2.0 * u * u * u;
 
@@ -444,10 +478,12 @@ namespace playerr
                     _vinylReverseBrakeStartX +
                     _vinylReverseBrakeStartVelocity *
                     _vinylReverseBrakeDuration * displacementFactor;
+
                 CoverTransform.X =
                     _coverReverseBrakeStartX +
                     _coverReverseBrakeStartVelocity *
                     _vinylReverseBrakeDuration * displacementFactor;
+
                 VinylRotation.Angle =
                     GetRotationAngleForPosition(VinylTransform.X);
 
@@ -459,14 +495,18 @@ namespace playerr
                     _vinylReverseReturnPhase = true;
                     _vinylMotionStartTime = DateTime.UtcNow;
                     _vinylMotionDuration = VinylReverseReturnDuration;
+
                     _vinylStartX = VinylTransform.X;
                     _vinylStartAngle = VinylRotation.Angle;
                     _coverStartX = CoverTransform.X;
+
                     _vinylTargetX = _vinylMotionOpening
                         ? 0
                         : -VinylTravelDistance;
+
                     _vinylTargetAngle =
                         GetRotationAngleForPosition(_vinylTargetX);
+
                     _coverTargetX = _vinylMotionOpening ? -65 : 0;
                 }
 
@@ -477,6 +517,7 @@ namespace playerr
             {
                 double returnElapsed =
                     (DateTime.UtcNow - _vinylMotionStartTime).TotalSeconds;
+
                 double p = Math.Max(
                     0,
                     Math.Min(1, returnElapsed / _vinylMotionDuration));
@@ -489,9 +530,11 @@ namespace playerr
                 VinylTransform.X =
                     _vinylStartX +
                     (_vinylTargetX - _vinylStartX) * easedReturn;
+
                 VinylRotation.Angle =
                     _vinylStartAngle +
                     (_vinylTargetAngle - _vinylStartAngle) * easedReturn;
+
                 CoverTransform.X =
                     _coverStartX +
                     (_coverTargetX - _coverStartX) * easedReturn;
@@ -509,6 +552,7 @@ namespace playerr
 
             double elapsed =
                 (DateTime.UtcNow - _vinylMotionStartTime).TotalSeconds;
+
             double rawProgress =
                 Math.Max(
                     0,
@@ -524,16 +568,19 @@ namespace playerr
             VinylTransform.X =
                 _vinylStartX +
                 (_vinylTargetX - _vinylStartX) * easedProgress;
+
             VinylRotation.Angle =
                 _vinylStartAngle +
                 (_vinylTargetAngle - _vinylStartAngle) * easedProgress;
 
             double coverProgress = 0;
+
             if (rawProgress > _coverStartProgress)
             {
                 coverProgress =
                     (rawProgress - _coverStartProgress) /
                     (1.0 - _coverStartProgress);
+
                 coverProgress =
                     Math.Max(0, Math.Min(1, coverProgress));
             }
@@ -542,6 +589,7 @@ namespace playerr
                 _vinylMotionOpening
                     ? 1.0 - Math.Pow(1.0 - coverProgress, 3.0)
                     : 1.0 - Math.Pow(1.0 - coverProgress, 4.0);
+
             CoverTransform.X =
                 _coverStartX +
                 (_coverTargetX - _coverStartX) * coverEased;
@@ -595,6 +643,7 @@ namespace playerr
         // ------------------------------------------------------------
         // АВТОСКРЫТИЕ
         // ------------------------------------------------------------
+
         private void VinylPanel_MouseEnter(
             object sender,
             MouseEventArgs e)

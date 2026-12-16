@@ -311,11 +311,16 @@ namespace playerr
                 opacity,
                 source.AlbumId,
                 source.ArtistId,
-                source.IsAlbumEntry);
+                source.IsAlbumEntry,
+                source.TrackId,
+                source.ArtistIds,
+                source.AlbumIds,
+                source.AlbumTrackId);
 
             // При копировании переходного буфера сохраняем текущий X-сдвиг.
             // Это важно, когда плавное появление строки ещё не завершилось.
             copy.EntryTransform.X = source.EntryTransform.X;
+
             return copy;
         }
 

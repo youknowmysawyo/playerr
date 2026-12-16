@@ -2,177 +2,32 @@
 using playerr.Controls;
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.Globalization;
 using System.Linq;
-using System.Reflection.PortableExecutable;
-using System.Text;
-using System.Runtime.InteropServices;
-using System.Threading.Tasks;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Interop;
-using System.Windows.Media;
-using System.Windows.Media.Animation;
 
 namespace playerr
 {
     public partial class MainWindow
     {
         // ------------------------------------------------------------
-        // ДЕМОНСТРАЦИОННЫЕ ДАННЫЕ
+        // ЗАГРУЗКА РЕАЛЬНОЙ МУЗЫКАЛЬНОЙ БИБЛИОТЕКИ
         // ------------------------------------------------------------
 
+        // Имя метода сохранено, поскольку он вызывается
+        // из существующего конструктора MainWindow.
         private void LoadDemoData()
         {
-            AddAlbum("Is This It", "2001", "is-this-it");
-            AddAlbum("Room on Fire", "2003", "room-on-fire");
-            AddAlbum("First Impressions of Earth", "2006", "first-impressions");
-            AddAlbum("Angles", "2011", "angles");
-            AddAlbum("Comedown Machine", "2013", "comedown-machine");
-            AddAlbum("Future Present Past", "2016", "future-present-past");
-            AddAlbum("The New Abnormal", "2020", "the-new-abnormal");
-
-            AddAlbum("Reality Awaits", "2026", "reality-awaits");
-
-            AddAlbum("The Singles, Vol. 1", "2006", "singles-vol-1");
-            AddAlbum("Room on Fire (Deluxe)", "2003", "room-on-fire");
-            AddAlbum("Is This It (US Edition)", "2001", "is-this-it");
-            AddAlbum("Angles (Deluxe)", "2011", "angles");
-            AddAlbum("Comedown Machine (Deluxe)", "2013", "comedown-machine");
-
-            // Is This It
-            AddTrack("Is This It", "is-this-it");
-            AddTrack("The Modern Age", "is-this-it");
-            AddTrack("Soma", "is-this-it");
-            AddTrack("Barely Legal", "is-this-it");
-            AddTrack("Someday", "is-this-it");
-            AddTrack("Alone, Together", "is-this-it");
-            AddTrack("Last Nite", "is-this-it");
-            AddTrack("Hard to Explain", "is-this-it");
-            AddTrack("New York City Cops", "is-this-it");
-            AddTrack("Trying Your Luck", "is-this-it");
-            AddTrack("Take It or Leave It", "is-this-it");
-
-            // Room on Fire
-            AddTrack("What Ever Happened?", "room-on-fire");
-            AddTrack("Reptilia", "room-on-fire");
-            AddTrack("Automatic Stop", "room-on-fire");
-            AddTrack("12:51", "room-on-fire");
-
-            // First Impressions of Earth
-            AddTrack("You Only Live Once", "first-impressions");
-            AddTrack("Juicebox", "first-impressions");
-            AddTrack("Heart in a Cage", "first-impressions");
-
-            // Angles
-            AddTrack("Under Cover of Darkness", "angles");
-            AddTrack("Taken for a Fool", "angles");
-
-            // Comedown Machine
-            AddTrack("One Way Trigger", "comedown-machine");
-            AddTrack("Welcome to Japan", "comedown-machine");
-
-            // The New Abnormal
-            AddTrack("Bad Decisions", "the-new-abnormal");
-            AddTrack("The Adults Are Talking", "the-new-abnormal");
-
-            // Future Present Past
-            AddTrack("Drag Queen", "future-present-past");
-            AddTrack("Oblivius", "future-present-past");
-            AddTrack("Threat of Joy", "future-present-past");
-
-            // Reality Awaits
-            AddTrack("Psycho Shit", "reality-awaits");
-            AddTrack("Dine N’Dash", "reality-awaits");
-            AddTrack("Lonely in the Future", "reality-awaits");
-            AddTrack("Falling out of Love", "reality-awaits");
-            AddTrack("Going to Babble On", "reality-awaits");
-            AddTrack("Going Shopping", "reality-awaits");
-            AddTrack("Liar’s Remorse", "reality-awaits");
-            AddTrack("The Fruits of Conquest", "reality-awaits");
-            AddTrack("Tyrants of the Mellow Moon", "reality-awaits");
+            LoadRealLibraryData();
         }
 
-        private void AddAlbum(
-            string title,
-            string year,
-            string albumId)
-        {
-            _albums.Add(new LibraryItem(
-                title,
-                $"The Strokes · {year}",
-                true,
-                1.0,
-                albumId,
-                DemoArtistId,
-                true));
-        }
+        // ------------------------------------------------------------
+        // ФОРМИРОВАНИЕ КАТАЛОГА КОМПОЗИЦИЙ АЛЬБОМОВ
+        // ------------------------------------------------------------
 
-        private void AddTrack(
-            string title,
-            string albumId)
-        {
-            _tracks.Add(new LibraryItem(
-                title,
-                "The Strokes",
-                true,
-                1.0,
-                albumId,
-                DemoArtistId,
-                false));
-        }
-
+        // Вызывается после LoadDemoData() из существующего
+        // конструктора. Строит списки по таблице AlbumTracks.
         private void BuildAlbumTrackCatalog()
         {
-            _albumTrackCatalog.Clear();
-
-            foreach (IGrouping<string, LibraryItem> group in
-                     _tracks.Where(item => !string.IsNullOrWhiteSpace(item.AlbumId))
-                            .GroupBy(
-                                item => item.AlbumId!,
-                                StringComparer.OrdinalIgnoreCase))
-            {
-                _albumTrackCatalog[group.Key] = group.ToList();
-            }
-
-            string[] singleTitles =
-            {
-                "The Modern Age",
-                "Last Nite",
-                "12:51",
-                "Reptilia",
-                "Juicebox",
-                "You Only Live Once",
-                "Under Cover of Darkness"
-            };
-
-            var singles = new List<LibraryItem>();
-
-            foreach (string title in singleTitles)
-            {
-                LibraryItem? source =
-                    _tracks.FirstOrDefault(
-                        item => string.Equals(
-                            item.Title,
-                            title,
-                            StringComparison.Ordinal));
-
-                if (source == null)
-                    continue;
-
-                singles.Add(new LibraryItem(
-                    source.Title,
-                    source.Subtitle,
-                    true,
-                    1.0,
-                    "singles-vol-1",
-                    DemoArtistId,
-                    false));
-            }
-
-            _albumTrackCatalog["singles-vol-1"] = singles;
+            BuildAlbumTrackCatalogFromDatabase();
         }
 
         private List<LibraryItem> GetAlbumTracks(string? albumId)

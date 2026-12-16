@@ -1,4 +1,5 @@
-﻿using System;
+﻿
+using System;
 using System.Windows;
 using System.Windows.Input;
 
@@ -12,7 +13,7 @@ namespace playerr
         // Зона тянется от левого края экрана почти до левой границы
         // обложки, не доходя до неё на этот отступ.
         private const double LeftRevealCoverGap = 24.0;
-        private const double LeftRevealDwellDelay = 0.5;
+        private const double LeftRevealDwellDelay = 0.18;
 
         private System.Windows.Threading.DispatcherTimer? _leftRevealDwellTimer;
         private bool _pointerInLeftRevealZone = false;
@@ -98,7 +99,7 @@ namespace playerr
             }
 
             // Пластинка скрыта: открываем только после непрерывной
-            // задержке в зоне. Быстрый проход к второму монитору
+            // задержки в зоне. Быстрый проход к второму монитору
             // не успевает набрать задержку и ничего не открывает.
             if (_leftRevealDwellTimer != null &&
                 !_leftRevealDwellTimer.IsEnabled)
