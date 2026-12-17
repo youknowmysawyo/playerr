@@ -153,11 +153,7 @@
                  VerticalAlignment="Center"
                  IsHitTestVisible="False"
                  Fill="#171D2A"
-                 Opacity="0.12">
-            <Ellipse.Effect>
-                <BlurEffect Radius="100"/>
-            </Ellipse.Effect>
-        </Ellipse>
+                 Opacity="0.12"/>
 
         <Grid HorizontalAlignment="Left"
               VerticalAlignment="Center"
