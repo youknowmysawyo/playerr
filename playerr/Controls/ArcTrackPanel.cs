@@ -1121,10 +1121,153 @@ namespace playerr.Controls
             int stride =
                 checked(pixelWidth * 4);
 
-            byte[] pixels =
-                new byte[checked(stride * pixelHeight)];
+
+            // --------------------------------------------------------
+            // БЫСТРАЯ ПРОВЕРКА НЕОБХОДИМОСТИ МАСКИ
+            // --------------------------------------------------------
+            //
+            // Прозрачность по горизонтали монотонно уменьшается
+            // от начала зоны затухания к правому краю.
+            //
+            // Поэтому достаточно проверить самый правый пиксель
+            // каждой строки. Если даже он остаётся полностью видимым,
+            // все предыдущие пиксели этой строки тоже непрозрачны.
+            //
+            // На этом этапе не создаём массив пикселей и не обходим
+            // всю ширину названия.
+            // --------------------------------------------------------
 
             bool maskIsRequired = false;
+
+            double lastLocalX =
+                (pixelWidth - 0.5) *
+                width /
+                pixelWidth;
+
+            for (int pixelY = 0;
+                 pixelY < pixelHeight;
+                 pixelY++)
+            {
+                double localY =
+                    (pixelY + 0.5) *
+                    height /
+                    pixelHeight;
+
+                Point panelRowPoint =
+                    localToPanel.Transform(
+                        new Point(0, localY));
+
+                double distanceY =
+                    panelRowPoint.Y - CenterY;
+
+                double remainingRadiusSquared =
+                    DiscRadius * DiscRadius -
+                    distanceY * distanceY;
+
+
+                // Строка находится за вертикальной границей диска.
+                // В исходном расчёте такая строка целиком прозрачна.
+                if (remainingRadiusSquared <= 0)
+                {
+                    maskIsRequired = true;
+                    break;
+                }
+
+
+                double discRightEdge =
+                    CenterX +
+                    Math.Sqrt(remainingRadiusSquared);
+
+                double fadeEndPanelX =
+                    discRightEdge -
+                    TitleEdgeClearance;
+
+                double fadeStartPanelX =
+                    fadeEndPanelX -
+                    TitleFadeWidth;
+
+
+                if (!panelToLocal.TryTransform(
+                    new Point(
+                        fadeStartPanelX,
+                        panelRowPoint.Y),
+                    out Point localFadeStart))
+                {
+                    return null;
+                }
+
+                if (!panelToLocal.TryTransform(
+                    new Point(
+                        fadeEndPanelX,
+                        panelRowPoint.Y),
+                    out Point localFadeEnd))
+                {
+                    return null;
+                }
+
+
+                double startX =
+                    localFadeStart.X;
+
+                double endX =
+                    localFadeEnd.X;
+
+                if (!double.IsFinite(startX) ||
+                    !double.IsFinite(endX) ||
+                    endX <= startX)
+                {
+                    return null;
+                }
+
+
+                // Проверяем прозрачность последнего пикселя строки.
+                // Все предыдущие пиксели имеют такую же или большую
+                // альфу, поскольку функция затухания монотонная.
+
+                if (lastLocalX <= startX)
+                    continue;
+
+                byte lastAlpha;
+
+                if (lastLocalX >= endX)
+                {
+                    lastAlpha = 0;
+                }
+                else
+                {
+                    double progress =
+                        (lastLocalX - startX) /
+                        (endX - startX);
+
+                    lastAlpha =
+                        GetFadeAlpha(progress);
+                }
+
+                if (lastAlpha < 255)
+                {
+                    maskIsRequired = true;
+                    break;
+                }
+            }
+
+
+            // Название полностью помещается в видимой области.
+            // Возвращаем null, не выделяя массив пикселей.
+            if (!maskIsRequired)
+            {
+                isReady = true;
+                return null;
+            }
+
+
+            // --------------------------------------------------------
+            // ПОЛНЫЙ РАСЧЁТ МАСКИ
+            // Выполняется только тогда, когда затухание действительно
+            // требуется хотя бы для одного пикселя.
+            // --------------------------------------------------------
+
+            byte[] pixels =
+                new byte[checked(stride * pixelHeight)];
 
 
             for (int pixelY = 0;
@@ -1152,10 +1295,7 @@ namespace playerr.Controls
 
 
                 if (remainingRadiusSquared <= 0)
-                {
-                    maskIsRequired = true;
                     continue;
-                }
 
 
                 double discRightEdge =
@@ -1233,9 +1373,6 @@ namespace playerr.Controls
                             GetFadeAlpha(progress);
                     }
 
-                    if (alpha < 255)
-                        maskIsRequired = true;
-
 
                     int pixelOffset =
                         rowOffset + pixelX * 4;
@@ -1245,15 +1382,6 @@ namespace playerr.Controls
                     pixels[pixelOffset + 2] = alpha;
                     pixels[pixelOffset + 3] = alpha;
                 }
-            }
-
-
-            // Маска вычислена корректно, но этому названию
-            // затухание в текущем положении не требуется.
-            if (!maskIsRequired)
-            {
-                isReady = true;
-                return null;
             }
 
 
