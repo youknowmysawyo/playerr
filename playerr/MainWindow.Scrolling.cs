@@ -1,5 +1,4 @@
-﻿
-using playerr.Controls;
+﻿using playerr.Controls;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
