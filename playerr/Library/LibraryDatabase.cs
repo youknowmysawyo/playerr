@@ -19,7 +19,7 @@ namespace playerr.Library
         // ВЕРСИЯ СХЕМЫ БАЗЫ
         // ------------------------------------------------------------
 
-        private const int CurrentSchemaVersion = 5;
+        private const int CurrentSchemaVersion = 7;
 
         private readonly string _connectionString;
         private readonly object _initializationLock = new();
@@ -174,6 +174,16 @@ namespace playerr.Library
                             schemaVersion = 5;
                             break;
 
+                        case 5:
+                            MigrateSchemaV5ToV6(connection);
+                            schemaVersion = 6;
+                            break;
+
+                        case 6:
+                            MigrateSchemaV6ToV7(connection);
+                            schemaVersion = 7;
+                            break;
+
                         default:
                             throw new NotSupportedException(
                                 $"Для обновления схемы с версии " +
@@ -293,7 +303,6 @@ namespace playerr.Library
             using SqliteTransaction transaction =
                 connection.BeginTransaction();
 
-            // Добавляем нормализованное имя.
             using (SqliteCommand command =
                 connection.CreateCommand())
             {
@@ -308,8 +317,6 @@ namespace playerr.Library
                 command.ExecuteNonQuery();
             }
 
-            // Читаем существующие имена.
-            // Нормализация выполняется в C#.
             var existingArtists =
                 new List<(string ArtistId, string Name)>();
 
@@ -337,7 +344,6 @@ namespace playerr.Library
                 }
             }
 
-            // Записываем нормализованные имена.
             using (SqliteCommand updateCommand =
                 connection.CreateCommand())
             {
@@ -375,7 +381,6 @@ namespace playerr.Library
                 }
             }
 
-            // Таблица подтверждённых альтернативных написаний.
             using (SqliteCommand command =
                 connection.CreateCommand())
             {
@@ -421,8 +426,6 @@ namespace playerr.Library
                 command.ExecuteNonQuery();
             }
 
-            // Фиксируем новую версию только после успешного
-            // выполнения всех изменений.
             using (SqliteCommand versionCommand =
                 connection.CreateCommand())
             {
@@ -449,9 +452,6 @@ namespace playerr.Library
         /// Хеш необязательный: старые записи получают NULL.
         ///
         /// Существующие TrackId, метаданные и связи не изменяются.
-        ///
-        /// Индекс позволяет быстро находить одинаковые файлы
-        /// по ContentHashSha256.
         /// </summary>
         private static void MigrateSchemaV2ToV3(
             SqliteConnection connection)
@@ -489,8 +489,6 @@ namespace playerr.Library
                 command.ExecuteNonQuery();
             }
 
-            // Версию меняем только после успешного добавления
-            // колонки и индекса.
             using (SqliteCommand versionCommand =
                 connection.CreateCommand())
             {
@@ -515,13 +513,6 @@ namespace playerr.Library
         ///
         /// Оно хранит исходный список исполнителей альбома,
         /// прочитанный из тегов конкретного физического файла.
-        ///
-        /// Список сохраняется в JSON, поскольку на этапе
-        /// первичного сканирования ещё не всегда можно надёжно
-        /// определить конкретное музыкальное издание.
-        ///
-        /// Позже эти данные используются при формировании
-        /// AlbumRecord и связей AlbumArtists.
         ///
         /// Старые записи получают пустой JSON-массив [].
         ///
@@ -549,7 +540,6 @@ namespace playerr.Library
                 command.ExecuteNonQuery();
             }
 
-            // Версию меняем только после успешного добавления колонки.
             using (SqliteCommand versionCommand =
                 connection.CreateCommand())
             {
@@ -575,23 +565,8 @@ namespace playerr.Library
         ///
         /// Исходные теги и значения Tracks не изменяются.
         ///
-        /// Для каждого поля предусмотрен отдельный флаг:
-        /// это позволяет независимо переопределять название,
-        /// исполнителей композиции, название альбома
-        /// и исполнителей альбома.
-        ///
-        /// Пустой список исполнителей может быть намеренным
-        /// пользовательским значением: он отличается от
-        /// отсутствующего переопределения благодаря флагу.
-        ///
-        /// AlbumTitleOverride может содержать NULL,
-        /// если пользователь намеренно очистил название альбома.
-        ///
-        /// Записи переопределений привязаны к TrackId
+        /// Переопределения привязаны к TrackId
         /// и удаляются автоматически при удалении композиции.
-        ///
-        /// Существующие Tracks, TrackArtists, Artists,
-        /// ArtistAliases и остальные таблицы не изменяются.
         /// </summary>
         private static void MigrateSchemaV4ToV5(
             SqliteConnection connection)
@@ -653,8 +628,6 @@ namespace playerr.Library
                 command.ExecuteNonQuery();
             }
 
-            // Версию меняем только после успешного создания
-            // таблицы и индекса.
             using (SqliteCommand versionCommand =
                 connection.CreateCommand())
             {
@@ -662,6 +635,146 @@ namespace playerr.Library
 
                 versionCommand.CommandText =
                     "PRAGMA user_version = 5;";
+
+                versionCommand.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+        }
+
+
+        // ------------------------------------------------------------
+        // МИГРАЦИЯ СХЕМЫ V5 -> V6
+        // ------------------------------------------------------------
+
+        /// <summary>
+        /// Добавляет в Albums максимальный числовой префикс
+        /// FileOrderNumber среди всех физических файлов альбома.
+        ///
+        /// Поле nullable, поскольку существующие записи до
+        /// перестроения каталога ещё не имеют рассчитанного значения.
+        ///
+        /// Физические Tracks, AlbumId и связи каталога не изменяются.
+        /// </summary>
+        private static void MigrateSchemaV5ToV6(
+            SqliteConnection connection)
+        {
+            using SqliteTransaction transaction =
+                connection.BeginTransaction();
+
+            using (SqliteCommand command =
+                connection.CreateCommand())
+            {
+                command.Transaction = transaction;
+
+                command.CommandText =
+                    """
+                    ALTER TABLE Albums
+                    ADD COLUMN MaxPhysicalFileOrderNumber
+                        INTEGER
+                        CHECK (
+                            MaxPhysicalFileOrderNumber IS NULL
+                            OR MaxPhysicalFileOrderNumber >= 0
+                        );
+                    """;
+
+                command.ExecuteNonQuery();
+            }
+
+            using (SqliteCommand command =
+                connection.CreateCommand())
+            {
+                command.Transaction = transaction;
+
+                command.CommandText =
+                    """
+                    CREATE INDEX IX_Albums_MaxPhysicalFileOrderNumber
+                    ON Albums
+                    (
+                        MaxPhysicalFileOrderNumber DESC,
+                        AlbumId ASC
+                    );
+                    """;
+
+                command.ExecuteNonQuery();
+            }
+
+            using (SqliteCommand versionCommand =
+                connection.CreateCommand())
+            {
+                versionCommand.Transaction = transaction;
+
+                versionCommand.CommandText =
+                    "PRAGMA user_version = 6;";
+
+                versionCommand.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+        }
+
+
+        // ------------------------------------------------------------
+        // МИГРАЦИЯ СХЕМЫ V6 -> V7
+        // ------------------------------------------------------------
+
+        /// <summary>
+        /// Создаёт таблицу служебных параметров библиотеки.
+        ///
+        /// AlbumCatalogVersion хранит версию правил,
+        /// по которым был последний раз построен и сохранён
+        /// каталог альбомов.
+        ///
+        /// Начальное значение 0 означает, что каталог
+        /// ещё не пересобирался по новой версии правил.
+        ///
+        /// Таблица не содержит музыкальных записей
+        /// и не изменяет существующие TrackId, AlbumId
+        /// или связи каталога.
+        /// </summary>
+        private static void MigrateSchemaV6ToV7(
+            SqliteConnection connection)
+        {
+            using SqliteTransaction transaction =
+                connection.BeginTransaction();
+
+            using (SqliteCommand command =
+                connection.CreateCommand())
+            {
+                command.Transaction = transaction;
+
+                command.CommandText =
+                    """
+                    CREATE TABLE LibraryMetadata
+                    (
+                        MetadataKey TEXT NOT NULL PRIMARY KEY,
+
+                        MetadataValue TEXT NOT NULL
+                    );
+
+
+                    INSERT INTO LibraryMetadata
+                    (
+                        MetadataKey,
+                        MetadataValue
+                    )
+                    VALUES
+                    (
+                        'AlbumCatalogVersion',
+                        '0'
+                    );
+                    """;
+
+                command.ExecuteNonQuery();
+            }
+
+            using (SqliteCommand versionCommand =
+                connection.CreateCommand())
+            {
+                versionCommand.Transaction = transaction;
+
+                versionCommand.CommandText =
+                    "PRAGMA user_version = 7;";
 
                 versionCommand.ExecuteNonQuery();
             }
@@ -925,7 +1038,6 @@ namespace playerr.Library
             );
 
 
-            -- Индекс для основного порядка композиций.
             CREATE INDEX IX_Tracks_FileOrder
                 ON Tracks
                 (

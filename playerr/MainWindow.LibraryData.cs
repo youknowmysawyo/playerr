@@ -65,13 +65,30 @@ namespace playerr
 
 
                 // includeCopies = true:
-                // каждая физическая композиция остаётся в основном списке.
+                // каждая физическая композиция остаётся
+                // в основном списке.
                 IReadOnlyList<TrackRecord> tracks =
                     trackRepository.GetTracksOrdered(
                         includeCopies: true);
 
-                IReadOnlyList<AlbumRecord> albums =
+
+                // Полный каталог нужен для сохранения порядка
+                // связей Track -> Album и для работы построителя.
+                //
+                // Однокомпозиционные альбомы из базы не исключаются.
+                IReadOnlyList<AlbumRecord> allAlbums =
                     albumRepository.GetAlbumsOrdered();
+
+
+                // Для основного интерфейса загружаются только
+                // альбомы с двумя или более уникальными композициями.
+                //
+                // Уникальность обеспечивается построителем:
+                // в AlbumTracks сохраняется одна запись
+                // на одну уникальную композицию.
+                IReadOnlyList<AlbumRecord> displayAlbums =
+                    albumRepository.GetAlbumsForDisplayOrdered();
+
 
                 IReadOnlyList<ArtistRecord> artists =
                     artistRepository.GetArtistsOrdered();
@@ -110,11 +127,12 @@ namespace playerr
                     allAlbumTrackMemberships =
                         ReadAllAlbumTrackMemberships(connection);
 
-                    // В альбомном каталоге применяем то же правило,
-                    // что и AlbumTrackRepository:
-                    // разные TrackId с одинаковым SHA-256 скрываются
-                    // внутри одного альбома, но повторные размещения
-                    // одного TrackId сохраняются.
+                    // AlbumTracks уже содержит выбранных
+                    // построителем представителей композиций.
+                    //
+                    // Повторно группировать записи по SHA-256
+                    // при загрузке нельзя: это может изменить
+                    // выбранного представителя и состав альбома.
                     visibleAlbumTrackRecords =
                         ReadVisibleAlbumTrackRecords(connection);
                 }
@@ -153,8 +171,14 @@ namespace playerr
                                 .ToList());
 
 
+                // Порядок всех альбомов используется при формировании
+                // списка AlbumIds у физических композиций.
+                //
+                // Здесь нельзя использовать displayAlbums:
+                // скрытые альбомы должны сохранять свои связи
+                // и идентификаторы в полной библиотеке.
                 var albumOrderById =
-                    albums
+                    allAlbums
                         .Select((album, index) => new
                         {
                             album.AlbumId,
@@ -259,10 +283,16 @@ namespace playerr
 
 
                 // ----------------------------------------------------
-                // 4. ФОРМИРОВАНИЕ СПИСКА АЛЬБОМОВ
+                // 4. ФОРМИРОВАНИЕ СПИСКА АЛЬБОМОВ ДЛЯ ИНТЕРФЕЙСА
                 // ----------------------------------------------------
 
-                foreach (AlbumRecord album in albums)
+                // displayAlbums уже отсортирован репозиторием:
+                // MaxPhysicalFileOrderNumber DESC,
+                // затем SortTitle, Title и AlbumId.
+                //
+                // Здесь сохраняем полученный порядок без
+                // дополнительной сортировки.
+                foreach (AlbumRecord album in displayAlbums)
                 {
                     albumArtistLinksByAlbum.TryGetValue(
                         album.AlbumId,
@@ -787,7 +817,7 @@ namespace playerr
 
 
         // ------------------------------------------------------------
-        // ЧТЕНИЕ СОСТАВА АЛЬБОМОВ С УЧЁТОМ SHA-256
+        // ЧТЕНИЕ СОХРАНЁННЫХ ПРЕДСТАВИТЕЛЕЙ КОМПОЗИЦИЙ АЛЬБОМОВ
         // ------------------------------------------------------------
 
         private static List<AlbumTrackRecord>
@@ -797,83 +827,34 @@ namespace playerr
             using SqliteCommand command =
                 connection.CreateCommand();
 
+            // AlbumTracks уже содержит по одной записи
+            // на каждую уникальную композицию альбома.
+            //
+            // Представитель физической копии выбран
+            // LibraryAlbumBuilder по установленному правилу:
+            // наименьший положительный FileOrderNumber,
+            // затем путь и TrackId.
+            //
+            // Повторная группировка по ContentHashSha256
+            // здесь запрещена: SHA-256 не определяет
+            // уникальность композиции.
             command.CommandText =
                 """
-                WITH CandidateTracks AS
-                (
-                    SELECT DISTINCT
-                        AlbumLink.AlbumId,
-                        T.TrackId,
-                        T.FileOrderNumber,
-                        T.FilePath,
-
-                        CASE
-                            WHEN T.ContentHashSha256 IS NOT NULL
-                                 AND TRIM(T.ContentHashSha256) <> ''
-                            THEN
-                                'HASH:' ||
-                                UPPER(TRIM(T.ContentHashSha256))
-                            ELSE
-                                'TRACK:' || T.TrackId
-                        END AS CopyGroup
-
-                    FROM AlbumTracks AlbumLink
-
-                    INNER JOIN Tracks T
-                        ON T.TrackId = AlbumLink.TrackId
-                ),
-
-                RankedTracks AS
-                (
-                    SELECT
-                        AlbumId,
-                        TrackId,
-
-                        ROW_NUMBER() OVER
-                        (
-                            PARTITION BY
-                                AlbumId,
-                                CopyGroup
-
-                            ORDER BY
-                                FileOrderNumber DESC,
-                                FilePath COLLATE NOCASE ASC,
-                                TrackId ASC
-                        ) AS CopyRank
-
-                    FROM CandidateTracks
-                ),
-
-                SelectedTracks AS
-                (
-                    SELECT
-                        AlbumId,
-                        TrackId
-
-                    FROM RankedTracks
-
-                    WHERE CopyRank = 1
-                )
-
                 SELECT
-                    AlbumLink.AlbumTrackId,
-                    AlbumLink.AlbumId,
-                    AlbumLink.TrackId,
-                    AlbumLink.Position,
-                    AlbumLink.DiscNumber,
-                    AlbumLink.TrackNumber,
-                    AlbumLink.AddedUtc
+                    AlbumTrackId,
+                    AlbumId,
+                    TrackId,
+                    Position,
+                    DiscNumber,
+                    TrackNumber,
+                    AddedUtc
 
-                FROM AlbumTracks AlbumLink
-
-                INNER JOIN SelectedTracks Selected
-                    ON Selected.AlbumId = AlbumLink.AlbumId
-                   AND Selected.TrackId = AlbumLink.TrackId
+                FROM AlbumTracks
 
                 ORDER BY
-                    AlbumLink.AlbumId COLLATE NOCASE ASC,
-                    AlbumLink.Position ASC,
-                    AlbumLink.AlbumTrackId ASC;
+                    AlbumId COLLATE NOCASE ASC,
+                    Position ASC,
+                    AlbumTrackId ASC;
                 """;
 
 

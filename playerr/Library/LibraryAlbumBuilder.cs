@@ -184,15 +184,21 @@ namespace playerr.Library
     ///
     /// BuildPreview() не записывает альбомы и связи в SQLite.
     ///
-    /// Существующие AlbumId повторно используются при точном
-    /// совпадении нормализованного названия альбома, года
-    /// и упорядоченного набора ArtistId из AlbumArtists.
+    /// Имена исполнителей сначала сопоставляются целиком.
+    /// Если точного совпадения нет, составной кредит может
+    /// быть разделён на отдельные имена, но только когда
+    /// каждая часть однозначно соответствует существующему
+    /// ArtistRecord.
     ///
-    /// Композиции объединяются по полному названию трека
-    /// и полному набору TrackArtists, без учёта порядка
-    /// перечисления исполнителей композиции.
+    /// Для нескольких явно подтверждённых вариантов написания
+    /// используются точные псевдонимы, указывающие на уже
+    /// существующие ArtistRecord.
     ///
-    /// Физические файлы и TrackId не удаляются.
+    /// Неоднозначные и не найденные имена не разрешаются
+    /// автоматически.
+    ///
+    /// Специальные обозначения сборников не рассматриваются
+    /// как реальные исполнители и не требуют ArtistRecord.
     /// </summary>
     public sealed class LibraryAlbumBuilder
     {
@@ -222,6 +228,25 @@ namespace playerr.Library
         // ------------------------------------------------------------
         // ЯВНО ПОДТВЕРЖДЁННЫЕ ВАРИАНТЫ ИМЁН ИСПОЛНИТЕЛЕЙ
         // ------------------------------------------------------------
+
+        // Ключ — нормализованное исходное имя из AlbumArtistNames.
+        // Значение — точное имя уже существующего ArtistRecord.
+        //
+        // Исходное написание из тега сохраняется в SourceName.
+        // Новые ArtistRecord не создаются.
+        //
+        // Ключ МакSим задан через Unicode-коды, чтобы исключить
+        // путаницу между визуально похожими кириллическими
+        // и латинскими символами.
+        //
+        // Cut Chemist / Cut Chremist пока не добавлены:
+        // соответствие предварительное.
+        //
+        // Schokk является самостоятельным исполнителем.
+        //
+        // Pra(Killa'Gramm) и Pra(Killa’Gramm) сопоставляются
+        // с одним существующим исполнителем. Это подтверждено
+        // связью TrackArtists той же композиции.
 
         private static readonly IReadOnlyDictionary<string, string>
             ExplicitArtistAliases =
@@ -379,21 +404,8 @@ namespace playerr.Library
                 _trackRepository.GetTracksOrdered(
                     includeCopies: true);
 
-            IReadOnlyDictionary<Guid, IReadOnlyList<Guid>>
-                trackArtistIds =
-                    ReadTrackArtistIds();
-
-
-            // Существующие альбомы индексируются по содержательной
-            // идентичности, а не только по сгенерированному AlbumId.
-            //
-            // Благодаря этому ранее сохранённые AlbumId остаются
-            // неизменными, даже если исходный алгоритм генерации
-            // GUID отличался от текущего.
-
-            IReadOnlyDictionary<string, IReadOnlyList<AlbumRecord>>
-                existingAlbumsByIdentity =
-                    ReadExistingAlbumsByIdentity();
+            IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> trackArtistIds =
+                ReadTrackArtistIds();
 
 
             var artistLookupCache =
@@ -469,6 +481,15 @@ namespace playerr.Library
             }
 
 
+            // Читаем все альбомы, включая скрытые однокомпозиционные.
+            // Это необходимо для сохранения их прежних AlbumId.
+            HashSet<Guid> existingAlbumIds =
+                _albumRepository
+                    .GetAlbumsOrdered()
+                    .Select(album => album.AlbumId)
+                    .ToHashSet();
+
+
             int tracksWithUnresolvedAlbumArtists = 0;
             int tracksWithAmbiguousAlbumArtists = 0;
 
@@ -517,15 +538,14 @@ namespace playerr.Library
                 LibraryAlbumBuildCandidate candidate =
                     BuildCandidate(
                         group,
-                        existingAlbumsByIdentity);
+                        existingAlbumIds);
 
                 if (!generatedAlbumIds.Add(
                     candidate.Album.AlbumId))
                 {
                     throw new InvalidOperationException(
-                        "Обнаружено совпадение AlbumId у разных " +
-                        "кандидатов альбомов. Сохранение каталога " +
-                        "небезопасно до устранения неоднозначности.");
+                        "Обнаружено совпадение детерминированных " +
+                        "AlbumId у разных групп альбомов.");
                 }
 
                 candidates.Add(candidate);
@@ -677,157 +697,6 @@ namespace playerr.Library
 
 
         // ------------------------------------------------------------
-        // ЧТЕНИЕ ИСПОЛНИТЕЛЕЙ СОХРАНЁННЫХ АЛЬБОМОВ
-        // ------------------------------------------------------------
-
-        private IReadOnlyDictionary<Guid, IReadOnlyList<Guid>>
-            ReadAlbumArtistIds()
-        {
-            _database.Initialize();
-
-            var result =
-                new Dictionary<Guid, List<Guid>>();
-
-            using SqliteConnection connection =
-                _database.OpenConnection();
-
-            using SqliteCommand command =
-                connection.CreateCommand();
-
-            command.CommandText =
-                """
-                SELECT AlbumId, ArtistId
-                FROM AlbumArtists
-                ORDER BY AlbumId COLLATE NOCASE, Position, AlbumArtistId;
-                """;
-
-            using SqliteDataReader reader =
-                command.ExecuteReader();
-
-            while (reader.Read())
-            {
-                Guid albumId =
-                    Guid.Parse(reader.GetString(0));
-
-                Guid artistId =
-                    Guid.Parse(reader.GetString(1));
-
-                if (!result.TryGetValue(
-                    albumId,
-                    out List<Guid>? artistIds))
-                {
-                    artistIds = new List<Guid>();
-                    result.Add(albumId, artistIds);
-                }
-
-                if (!artistIds.Contains(artistId))
-                    artistIds.Add(artistId);
-            }
-
-            return result.ToDictionary(
-                pair => pair.Key,
-                pair => (IReadOnlyList<Guid>)pair.Value.ToArray());
-        }
-
-
-        // ------------------------------------------------------------
-        // ИНДЕКС СУЩЕСТВУЮЩИХ АЛЬБОМОВ ПО СОДЕРЖАТЕЛЬНОЙ ИДЕНТИЧНОСТИ
-        // ------------------------------------------------------------
-
-        private IReadOnlyDictionary<string, IReadOnlyList<AlbumRecord>>
-            ReadExistingAlbumsByIdentity()
-        {
-            IReadOnlyList<AlbumRecord> existingAlbums =
-                _albumRepository.GetAlbumsOrdered();
-
-            IReadOnlyDictionary<Guid, IReadOnlyList<Guid>>
-                existingArtistIds =
-                    ReadAlbumArtistIds();
-
-
-            var grouped =
-                new Dictionary<string, List<AlbumRecord>>(
-                    StringComparer.Ordinal);
-
-
-            foreach (AlbumRecord album in existingAlbums)
-            {
-                IReadOnlyList<Guid> artistIds =
-                    existingArtistIds.TryGetValue(
-                        album.AlbumId,
-                        out IReadOnlyList<Guid>? storedArtistIds)
-                            ? storedArtistIds
-                            : Array.Empty<Guid>();
-
-
-                var identityTokens =
-                    new List<string>(artistIds.Count + 1);
-
-                foreach (Guid artistId in artistIds)
-                {
-                    identityTokens.Add(
-                        "ID:" + artistId.ToString("D"));
-                }
-
-
-                // В сохранённой модели Various Artists может
-                // быть представлен сборником без AlbumArtist-связей.
-                // В этом случае используем специальный токен,
-                // соответствующий маркеру в AlbumArtistNames.
-                //
-                // Если у альбома есть реальные AlbumArtist-связи,
-                // они и определяют его идентичность. Один только
-                // IsCompilation не добавляет дополнительный токен:
-                // это важно для обычных альбомов, помеченных сборниками.
-
-                if (identityTokens.Count == 0 &&
-                    album.IsCompilation)
-                {
-                    identityTokens.Add("COMPILATION");
-                }
-
-
-                string normalizedTitle =
-                    NormalizeGroupingText(album.Title);
-
-                string baseKey =
-                    BuildBaseGroupKey(
-                        normalizedTitle,
-                        identityTokens);
-
-                string groupKey =
-                    BuildGroupKey(
-                        baseKey,
-                        album.Year);
-
-
-                if (!grouped.TryGetValue(
-                    groupKey,
-                    out List<AlbumRecord>? matches))
-                {
-                    matches =
-                        new List<AlbumRecord>();
-
-                    grouped.Add(
-                        groupKey,
-                        matches);
-                }
-
-                matches.Add(album);
-            }
-
-
-            return grouped.ToDictionary(
-                pair => pair.Key,
-                pair => (IReadOnlyList<AlbumRecord>)
-                    pair.Value
-                        .OrderBy(album => album.AlbumId)
-                        .ToArray(),
-                StringComparer.Ordinal);
-        }
-
-
-        // ------------------------------------------------------------
         // ИДЕНТИЧНОСТЬ КОМПОЗИЦИИ ВНУТРИ ОДНОГО АЛЬБОМА
         // ------------------------------------------------------------
 
@@ -884,8 +753,7 @@ namespace playerr.Library
 
         private static LibraryAlbumBuildCandidate BuildCandidate(
             AlbumGroup group,
-            IReadOnlyDictionary<string, IReadOnlyList<AlbumRecord>>
-                existingAlbumsByIdentity)
+            IReadOnlySet<Guid> existingAlbumIds)
         {
             TrackWithCredits firstTrack =
                 group.Tracks[0];
@@ -908,57 +776,27 @@ namespace playerr.Library
                     credit => credit.IsCompilationMarker);
 
 
-            // В первую очередь ищем существующую запись по полному
-            // ключу альбома: название + год + упорядоченные ArtistId.
-            //
-            // Это сохраняет прежний AlbumId даже тогда, когда GUID
-            // был создан старой версией алгоритма.
-            //
-            // Если найдено несколько старых записей с одинаковой
-            // идентичностью, не выбираем одну произвольно.
-
-            Guid albumId;
-            bool alreadyExists;
-
-            if (existingAlbumsByIdentity.TryGetValue(
-                group.Key,
-                out IReadOnlyList<AlbumRecord>? existingMatches))
-            {
-                if (existingMatches.Count != 1)
-                {
-                    string conflictingIds =
-                        string.Join(
-                            ", ",
-                            existingMatches.Select(
-                                album => album.AlbumId.ToString("D")));
-
-                    throw new InvalidOperationException(
-                        "В базе найдено несколько альбомов с одной " +
-                        "содержательной идентичностью. Автоматически " +
-                        "выбирать AlbumId небезопасно. " +
-                        $"Название: '{displayTitle}'. " +
-                        $"Год: {FormatYear(group.Year)}. " +
-                        $"AlbumId: {conflictingIds}");
-                }
-
-                albumId =
-                    existingMatches[0].AlbumId;
-
-                alreadyExists = true;
-            }
-            else
-            {
-                albumId =
-                    CreateDeterministicGuid(
-                        "PLAYERR|ALBUM|V1|" + group.Key);
-
-                alreadyExists = false;
-            }
-
+            Guid albumId =
+                CreateDeterministicGuid(
+                    "PLAYERR|ALBUM|V1|" + group.Key);
 
             DateTimeOffset addedUtc =
                 group.Tracks
                     .Min(item => item.Track.AddedUtc);
+
+
+            // ВАЖНО:
+            // Максимальный FileOrderNumber вычисляется по всем
+            // физическим файлам до объединения копий.
+            //
+            // Поэтому копия с большим номером влияет на позицию
+            // альбома в общем списке, даже если сама копия
+            // не будет представлена в AlbumTracks.
+            long? maxPhysicalFileOrderNumber =
+                group.Tracks
+                    .Select(item => item.Track.FileOrderNumber)
+                    .Max();
+
 
             var album =
                 new AlbumRecord
@@ -977,7 +815,9 @@ namespace playerr.Library
                     MusicBrainzReleaseGroupId = null,
                     Comment = null,
                     AddedUtc = addedUtc,
-                    LastUpdatedUtc = null
+                    LastUpdatedUtc = null,
+                    MaxPhysicalFileOrderNumber =
+                        maxPhysicalFileOrderNumber
                 };
 
 
@@ -1047,15 +887,15 @@ namespace playerr.Library
             }
 
 
-            // Копии определяются по полному названию композиции
-            // и полному набору TrackArtists.
+            // Каждой уникальной композиции соответствует один
+            // отображаемый TrackId.
             //
-            // SHA-256 файла здесь не используется.
+            // Представитель выбирается по наименьшему положительному
+            // FileOrderNumber. Отсутствующий или нулевой номер
+            // считается ненумерованным и располагается после
+            // всех файлов с положительным номером.
             //
-            // Представитель выбирается по минимальному числовому
-            // префиксу имени файла. Файлы без номера идут после
-            // всех файлов с числовым префиксом.
-
+            // При равенстве номера используются путь и TrackId.
             var representativesByComposition =
                 group.Tracks
                     .GroupBy(
@@ -1066,13 +906,16 @@ namespace playerr.Library
                             compositionGroup
                                 .OrderBy(
                                     item =>
-                                        item.Track.FileOrderNumber.HasValue
+                                        item.Track.FileOrderNumber.HasValue &&
+                                        item.Track.FileOrderNumber.Value > 0
                                             ? 0
                                             : 1)
                                 .ThenBy(
                                     item =>
-                                        item.Track.FileOrderNumber
-                                        ?? long.MaxValue)
+                                        item.Track.FileOrderNumber.HasValue &&
+                                        item.Track.FileOrderNumber.Value > 0
+                                            ? item.Track.FileOrderNumber.Value
+                                            : long.MaxValue)
                                 .ThenBy(
                                     item => item.Track.FilePath,
                                     StringComparer.OrdinalIgnoreCase)
@@ -1085,10 +928,6 @@ namespace playerr.Library
                 group.Tracks.Count -
                 representativesByComposition.Length;
 
-
-            // Существующий порядок альбома сохраняется:
-            // DiscNumber, TagTrackNumber, затем прежний порядок
-            // по FileOrderNumber по убыванию.
 
             TrackWithCredits[] orderedTracks =
                 representativesByComposition
@@ -1157,7 +996,7 @@ namespace playerr.Library
                 ambiguousNames.Values.ToArray(),
                 group.Tracks.Count,
                 excludedPhysicalCopies,
-                alreadyExists);
+                existingAlbumIds.Contains(albumId));
         }
 
 
@@ -1485,25 +1324,6 @@ namespace playerr.Library
             string normalizedTitle,
             IReadOnlyList<ResolvedArtistCredit> credits)
         {
-            string[] identityTokens =
-                credits
-                    .Select(credit => credit.IdentityToken)
-                    .ToArray();
-
-            return BuildBaseGroupKey(
-                normalizedTitle,
-                identityTokens);
-        }
-
-
-        // ------------------------------------------------------------
-        // КЛЮЧ ИЗ СОХРАНЁННОГО СПИСКА ARTIST ID
-        // ------------------------------------------------------------
-
-        private static string BuildBaseGroupKey(
-            string normalizedTitle,
-            IReadOnlyList<string> identityTokens)
-        {
             var key =
                 new StringBuilder();
 
@@ -1514,15 +1334,15 @@ namespace playerr.Library
 
             key.Append("|ARTISTS:")
                 .Append(
-                    identityTokens.Count.ToString(
+                    credits.Count.ToString(
                         CultureInfo.InvariantCulture));
 
-            foreach (string identityToken in identityTokens)
+            foreach (ResolvedArtistCredit credit in credits)
             {
                 AppendKeyPart(
                     key,
                     "ARTIST",
-                    identityToken);
+                    credit.IdentityToken);
             }
 
             return key.ToString();
@@ -1639,17 +1459,6 @@ namespace playerr.Library
                     StringComparer.Ordinal)
                 .First()
                 .Key;
-        }
-
-
-        // ------------------------------------------------------------
-        // ФОРМАТИРОВАНИЕ ГОДА ДЛЯ СООБЩЕНИЙ ОБ ОШИБКАХ
-        // ------------------------------------------------------------
-
-        private static string FormatYear(uint? year)
-        {
-            return year?.ToString(
-                CultureInfo.InvariantCulture) ?? "не указан";
         }
 
 

@@ -1,6 +1,4 @@
 ﻿
-// Файл: AlbumCatalogRepository.cs
-
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -41,9 +39,9 @@ namespace playerr.Library
     /// - полная замена AlbumArtists для затронутых альбомов;
     /// - полная замена AlbumTracks для затронутых альбомов.
     ///
-    /// Правила уникальности AlbumId, AlbumArtistId,
-    /// AlbumTrackId, позиций и SHA-256 физических копий
-    /// проверяются до начала изменения таблиц.
+    /// Физические копии не объединяются по SHA-256.
+    /// Идентичность композиции определяется построителем
+    /// по полному названию и набору ArtistId.
     /// </summary>
     public sealed class AlbumCatalogRepository
     {
@@ -64,9 +62,17 @@ namespace playerr.Library
         }
 
 
+        // ------------------------------------------------------------
+        // АТОМАРНОЕ СОХРАНЕНИЕ КАТАЛОГА
+        // ------------------------------------------------------------
+
         /// <summary>
         /// Атомарно сохраняет все готовые кандидаты из BuildPreview.
-        /// Если хотя бы один кандидат заблокирован, пакет не записывается.
+        ///
+        /// MaxPhysicalFileOrderNumber сохраняется вместе с AlbumRecord.
+        ///
+        /// Если хотя бы один кандидат заблокирован,
+        /// пакет не записывается.
         /// </summary>
         public AlbumCatalogSaveResult Save(
             LibraryAlbumBuildPreview preview)
@@ -130,7 +136,8 @@ namespace playerr.Library
                 using SqliteTransaction transaction =
                     connection.BeginTransaction();
 
-                // Проверяем внешние ссылки и SHA-256 до первых изменений.
+                // Проверяем существование внешних ссылок
+                // до первых изменений таблиц.
                 EnsureArtistsExist(
                     connection,
                     transaction,
@@ -138,20 +145,16 @@ namespace playerr.Library
                         .SelectMany(links => links)
                         .Select(link => link.ArtistId));
 
-                Dictionary<Guid, string?> trackHashes =
-                    LoadTrackHashes(
-                        connection,
-                        transaction,
-                        trackLinks.Values
-                            .SelectMany(links => links)
-                            .Select(link => link.TrackId));
-
-                ValidateNoDuplicateCopies(
-                    trackLinks,
-                    trackHashes);
+                EnsureTracksExist(
+                    connection,
+                    transaction,
+                    trackLinks.Values
+                        .SelectMany(links => links)
+                        .Select(link => link.TrackId));
 
 
-                // Все три этапа используют одну connection и transaction.
+                // Все три этапа используют одну connection
+                // и одну общую транзакцию.
                 UpsertAlbums(
                     connection,
                     transaction,
@@ -238,6 +241,13 @@ namespace playerr.Library
                     throw new InvalidOperationException(
                         "AddedUtc альбома не может быть пустым.");
                 }
+
+                if (album.MaxPhysicalFileOrderNumber < 0)
+                {
+                    throw new InvalidOperationException(
+                        "MaxPhysicalFileOrderNumber " +
+                        "не может быть отрицательным.");
+                }
             }
         }
 
@@ -261,7 +271,8 @@ namespace playerr.Library
                 if (albumId == Guid.Empty)
                 {
                     throw new InvalidOperationException(
-                        "AlbumId в пакете AlbumArtists не может быть пустым.");
+                        "AlbumId в пакете AlbumArtists " +
+                        "не может быть пустым.");
                 }
 
                 foreach (AlbumArtistRecord link in group.Value)
@@ -287,7 +298,8 @@ namespace playerr.Library
                     if (link.AlbumId != albumId)
                     {
                         throw new InvalidOperationException(
-                            "AlbumId связи AlbumArtists не совпадает с ключом пакета.");
+                            "AlbumId связи AlbumArtists " +
+                            "не совпадает с ключом пакета.");
                     }
 
                     if (link.ArtistId == Guid.Empty)
@@ -305,7 +317,8 @@ namespace playerr.Library
                     if (!positions.Add(link.Position))
                     {
                         throw new InvalidOperationException(
-                            "Позиции исполнителей одного альбома должны быть уникальными.");
+                            "Позиции исполнителей одного альбома " +
+                            "должны быть уникальными.");
                     }
 
                     totalLinks++;
@@ -335,7 +348,8 @@ namespace playerr.Library
                 if (albumId == Guid.Empty)
                 {
                     throw new InvalidOperationException(
-                        "AlbumId в пакете AlbumTracks не может быть пустым.");
+                        "AlbumId в пакете AlbumTracks " +
+                        "не может быть пустым.");
                 }
 
                 foreach (AlbumTrackRecord link in group.Value)
@@ -361,7 +375,8 @@ namespace playerr.Library
                     if (link.AlbumId != albumId)
                     {
                         throw new InvalidOperationException(
-                            "AlbumId связи AlbumTracks не совпадает с ключом пакета.");
+                            "AlbumId связи AlbumTracks " +
+                            "не совпадает с ключом пакета.");
                     }
 
                     if (link.TrackId == Guid.Empty)
@@ -373,13 +388,15 @@ namespace playerr.Library
                     if (link.Position < 1)
                     {
                         throw new InvalidOperationException(
-                            "Позиция композиции в альбоме начинается с 1.");
+                            "Позиция композиции в альбоме " +
+                            "начинается с 1.");
                     }
 
                     if (!positions.Add(link.Position))
                     {
                         throw new InvalidOperationException(
-                            "Позиции композиций одного альбома должны быть уникальными.");
+                            "Позиции композиций одного альбома " +
+                            "должны быть уникальными.");
                     }
 
                     if (link.AddedUtc == default)
@@ -448,10 +465,17 @@ namespace playerr.Library
 
 
         // ------------------------------------------------------------
-        // ПОЛУЧЕНИЕ ХЕШЕЙ ФИЗИЧЕСКИХ КОМПОЗИЦИЙ
+        // ПРОВЕРКА СУЩЕСТВОВАНИЯ ФИЗИЧЕСКИХ КОМПОЗИЦИЙ
         // ------------------------------------------------------------
 
-        private static Dictionary<Guid, string?> LoadTrackHashes(
+        /// <summary>
+        /// Проверяет, что каждый TrackId из AlbumTracks
+        /// существует в таблице Tracks.
+        ///
+        /// SHA-256 не используется для определения идентичности
+        /// композиции или запрета физических копий.
+        /// </summary>
+        private static void EnsureTracksExist(
             SqliteConnection connection,
             SqliteTransaction transaction,
             IEnumerable<Guid> trackIds)
@@ -460,7 +484,7 @@ namespace playerr.Library
                 .Distinct()
                 .ToArray();
 
-            var result = new Dictionary<Guid, string?>();
+            var existing = new HashSet<Guid>();
 
             for (int start = 0; start < ids.Length; start += QueryChunkSize)
             {
@@ -474,25 +498,19 @@ namespace playerr.Library
 
                 command.Transaction = transaction;
                 command.CommandText =
-                    "SELECT TrackId, ContentHashSha256 FROM Tracks WHERE TrackId IN (" +
+                    "SELECT TrackId FROM Tracks WHERE TrackId IN (" +
                     AddGuidParameters(command, chunk) + ");";
 
                 using SqliteDataReader reader = command.ExecuteReader();
 
                 while (reader.Read())
                 {
-                    Guid trackId = Guid.Parse(reader.GetString(0));
-
-                    string? hash = reader.IsDBNull(1)
-                        ? null
-                        : NormalizeStoredHash(reader.GetString(1));
-
-                    result[trackId] = hash;
+                    existing.Add(Guid.Parse(reader.GetString(0)));
                 }
             }
 
             Guid[] missing = ids
-                .Where(id => !result.ContainsKey(id))
+                .Where(id => !existing.Contains(id))
                 .ToArray();
 
             if (missing.Length > 0)
@@ -500,50 +518,6 @@ namespace playerr.Library
                 throw new InvalidOperationException(
                     "Не найдены TrackRecord для AlbumTracks: " +
                     string.Join(", ", missing));
-            }
-
-            return result;
-        }
-
-
-        // ------------------------------------------------------------
-        // ЗАПРЕТ РАЗНЫХ ФИЗИЧЕСКИХ КОПИЙ В ОДНОМ АЛЬБОМЕ
-        // ------------------------------------------------------------
-
-        private static void ValidateNoDuplicateCopies(
-            IReadOnlyDictionary<Guid, AlbumTrackRecord[]> replacements,
-            IReadOnlyDictionary<Guid, string?> trackHashes)
-        {
-            foreach (KeyValuePair<Guid, AlbumTrackRecord[]> album
-                in replacements)
-            {
-                var firstTrackByHash =
-                    new Dictionary<string, Guid>(StringComparer.Ordinal);
-
-                foreach (AlbumTrackRecord link in album.Value)
-                {
-                    string? hash = trackHashes[link.TrackId];
-
-                    if (string.IsNullOrEmpty(hash))
-                        continue;
-
-                    if (firstTrackByHash.TryGetValue(
-                        hash,
-                        out Guid existingTrackId))
-                    {
-                        if (existingTrackId != link.TrackId)
-                        {
-                            throw new InvalidOperationException(
-                                "В альбоме '" + album.Key +
-                                "' обнаружены разные физические файлы " +
-                                "с одинаковым SHA-256. Оставьте один TrackId.");
-                        }
-                    }
-                    else
-                    {
-                        firstTrackByHash.Add(hash, link.TrackId);
-                    }
-                }
             }
         }
 
@@ -558,6 +532,7 @@ namespace playerr.Library
             IReadOnlyList<AlbumRecord> albums)
         {
             using SqliteCommand command = connection.CreateCommand();
+
             command.Transaction = transaction;
             command.CommandText =
                 """
@@ -577,7 +552,8 @@ namespace playerr.Library
                     MusicBrainzReleaseGroupId,
                     Comment,
                     AddedUtc,
-                    LastUpdatedUtc
+                    LastUpdatedUtc,
+                    MaxPhysicalFileOrderNumber
                 )
                 VALUES
                 (
@@ -595,7 +571,8 @@ namespace playerr.Library
                     $MusicBrainzReleaseGroupId,
                     $Comment,
                     $AddedUtc,
-                    $LastUpdatedUtc
+                    $LastUpdatedUtc,
+                    $MaxPhysicalFileOrderNumber
                 )
                 ON CONFLICT(AlbumId)
                 DO UPDATE SET
@@ -609,9 +586,12 @@ namespace playerr.Library
                     Barcode = excluded.Barcode,
                     IsCompilation = excluded.IsCompilation,
                     MusicBrainzReleaseId = excluded.MusicBrainzReleaseId,
-                    MusicBrainzReleaseGroupId = excluded.MusicBrainzReleaseGroupId,
+                    MusicBrainzReleaseGroupId =
+                        excluded.MusicBrainzReleaseGroupId,
                     Comment = excluded.Comment,
-                    LastUpdatedUtc = excluded.LastUpdatedUtc;
+                    LastUpdatedUtc = excluded.LastUpdatedUtc,
+                    MaxPhysicalFileOrderNumber =
+                        excluded.MaxPhysicalFileOrderNumber;
                 """;
 
             AddParameter(command, "$AlbumId", SqliteType.Text);
@@ -629,25 +609,97 @@ namespace playerr.Library
             AddParameter(command, "$Comment", SqliteType.Text);
             AddParameter(command, "$AddedUtc", SqliteType.Text);
             AddParameter(command, "$LastUpdatedUtc", SqliteType.Text);
+            AddParameter(
+                command,
+                "$MaxPhysicalFileOrderNumber",
+                SqliteType.Integer);
+
             command.Prepare();
 
             foreach (AlbumRecord album in albums)
             {
-                SetParameter(command, "$AlbumId", album.AlbumId.ToString("D"));
-                SetParameter(command, "$Title", album.Title.Trim());
-                SetParameter(command, "$SortTitle", NormalizeOptionalText(album.SortTitle));
-                SetParameter(command, "$Year", album.Year.HasValue ? (long)album.Year.Value : null);
-                SetParameter(command, "$EditionDescription", NormalizeOptionalText(album.EditionDescription));
-                SetParameter(command, "$ReleaseCountry", NormalizeOptionalText(album.ReleaseCountry));
-                SetParameter(command, "$RecordLabel", NormalizeOptionalText(album.RecordLabel));
-                SetParameter(command, "$CatalogNumber", NormalizeOptionalText(album.CatalogNumber));
-                SetParameter(command, "$Barcode", NormalizeOptionalText(album.Barcode));
-                SetParameter(command, "$IsCompilation", album.IsCompilation ? 1 : 0);
-                SetParameter(command, "$MusicBrainzReleaseId", NormalizeOptionalText(album.MusicBrainzReleaseId));
-                SetParameter(command, "$MusicBrainzReleaseGroupId", NormalizeOptionalText(album.MusicBrainzReleaseGroupId));
-                SetParameter(command, "$Comment", NormalizeOptionalText(album.Comment));
-                SetParameter(command, "$AddedUtc", FormatDate(album.AddedUtc));
-                SetParameter(command, "$LastUpdatedUtc", FormatDate(album.LastUpdatedUtc));
+                SetParameter(
+                    command,
+                    "$AlbumId",
+                    album.AlbumId.ToString("D"));
+
+                SetParameter(
+                    command,
+                    "$Title",
+                    album.Title.Trim());
+
+                SetParameter(
+                    command,
+                    "$SortTitle",
+                    NormalizeOptionalText(album.SortTitle));
+
+                SetParameter(
+                    command,
+                    "$Year",
+                    album.Year.HasValue
+                        ? (long)album.Year.Value
+                        : null);
+
+                SetParameter(
+                    command,
+                    "$EditionDescription",
+                    NormalizeOptionalText(album.EditionDescription));
+
+                SetParameter(
+                    command,
+                    "$ReleaseCountry",
+                    NormalizeOptionalText(album.ReleaseCountry));
+
+                SetParameter(
+                    command,
+                    "$RecordLabel",
+                    NormalizeOptionalText(album.RecordLabel));
+
+                SetParameter(
+                    command,
+                    "$CatalogNumber",
+                    NormalizeOptionalText(album.CatalogNumber));
+
+                SetParameter(
+                    command,
+                    "$Barcode",
+                    NormalizeOptionalText(album.Barcode));
+
+                SetParameter(
+                    command,
+                    "$IsCompilation",
+                    album.IsCompilation ? 1 : 0);
+
+                SetParameter(
+                    command,
+                    "$MusicBrainzReleaseId",
+                    NormalizeOptionalText(album.MusicBrainzReleaseId));
+
+                SetParameter(
+                    command,
+                    "$MusicBrainzReleaseGroupId",
+                    NormalizeOptionalText(album.MusicBrainzReleaseGroupId));
+
+                SetParameter(
+                    command,
+                    "$Comment",
+                    NormalizeOptionalText(album.Comment));
+
+                SetParameter(
+                    command,
+                    "$AddedUtc",
+                    FormatDate(album.AddedUtc));
+
+                SetParameter(
+                    command,
+                    "$LastUpdatedUtc",
+                    FormatDate(album.LastUpdatedUtc));
+
+                SetParameter(
+                    command,
+                    "$MaxPhysicalFileOrderNumber",
+                    album.MaxPhysicalFileOrderNumber);
+
                 command.ExecuteNonQuery();
             }
         }
@@ -662,14 +714,23 @@ namespace playerr.Library
             SqliteTransaction transaction,
             IReadOnlyDictionary<Guid, AlbumArtistRecord[]> replacements)
         {
-            using SqliteCommand deleteCommand = connection.CreateCommand();
+            using SqliteCommand deleteCommand =
+                connection.CreateCommand();
+
             deleteCommand.Transaction = transaction;
             deleteCommand.CommandText =
                 "DELETE FROM AlbumArtists WHERE AlbumId = $AlbumId;";
-            deleteCommand.Parameters.Add("$AlbumId", SqliteType.Text);
+
+            deleteCommand.Parameters.Add(
+                "$AlbumId",
+                SqliteType.Text);
+
             deleteCommand.Prepare();
 
-            using SqliteCommand insertCommand = connection.CreateCommand();
+
+            using SqliteCommand insertCommand =
+                connection.CreateCommand();
+
             insertCommand.Transaction = transaction;
             insertCommand.CommandText =
                 """
@@ -696,21 +757,35 @@ namespace playerr.Library
             AddParameter(insertCommand, "$ArtistId", SqliteType.Text);
             AddParameter(insertCommand, "$Position", SqliteType.Integer);
             AddParameter(insertCommand, "$CreditName", SqliteType.Text);
+
             insertCommand.Prepare();
 
-            foreach (KeyValuePair<Guid, AlbumArtistRecord[]> group in replacements)
+
+            foreach (KeyValuePair<Guid, AlbumArtistRecord[]> group
+                in replacements)
             {
-                deleteCommand.Parameters["$AlbumId"].Value = group.Key.ToString("D");
+                deleteCommand.Parameters["$AlbumId"].Value =
+                    group.Key.ToString("D");
+
                 deleteCommand.ExecuteNonQuery();
 
                 foreach (AlbumArtistRecord link in group.Value)
                 {
-                    insertCommand.Parameters["$AlbumArtistId"].Value = link.AlbumArtistId.ToString("D");
-                    insertCommand.Parameters["$AlbumId"].Value = link.AlbumId.ToString("D");
-                    insertCommand.Parameters["$ArtistId"].Value = link.ArtistId.ToString("D");
-                    insertCommand.Parameters["$Position"].Value = link.Position;
+                    insertCommand.Parameters["$AlbumArtistId"].Value =
+                        link.AlbumArtistId.ToString("D");
+
+                    insertCommand.Parameters["$AlbumId"].Value =
+                        link.AlbumId.ToString("D");
+
+                    insertCommand.Parameters["$ArtistId"].Value =
+                        link.ArtistId.ToString("D");
+
+                    insertCommand.Parameters["$Position"].Value =
+                        link.Position;
+
                     insertCommand.Parameters["$CreditName"].Value =
-                        NormalizeOptionalText(link.CreditName) ?? (object)DBNull.Value;
+                        NormalizeOptionalText(link.CreditName) ??
+                        (object)DBNull.Value;
 
                     insertCommand.ExecuteNonQuery();
                 }
@@ -727,14 +802,23 @@ namespace playerr.Library
             SqliteTransaction transaction,
             IReadOnlyDictionary<Guid, AlbumTrackRecord[]> replacements)
         {
-            using SqliteCommand deleteCommand = connection.CreateCommand();
+            using SqliteCommand deleteCommand =
+                connection.CreateCommand();
+
             deleteCommand.Transaction = transaction;
             deleteCommand.CommandText =
                 "DELETE FROM AlbumTracks WHERE AlbumId = $AlbumId;";
-            deleteCommand.Parameters.Add("$AlbumId", SqliteType.Text);
+
+            deleteCommand.Parameters.Add(
+                "$AlbumId",
+                SqliteType.Text);
+
             deleteCommand.Prepare();
 
-            using SqliteCommand insertCommand = connection.CreateCommand();
+
+            using SqliteCommand insertCommand =
+                connection.CreateCommand();
+
             insertCommand.Transaction = transaction;
             insertCommand.CommandText =
                 """
@@ -767,22 +851,42 @@ namespace playerr.Library
             AddParameter(insertCommand, "$DiscNumber", SqliteType.Integer);
             AddParameter(insertCommand, "$TrackNumber", SqliteType.Integer);
             AddParameter(insertCommand, "$AddedUtc", SqliteType.Text);
+
             insertCommand.Prepare();
 
-            foreach (KeyValuePair<Guid, AlbumTrackRecord[]> group in replacements)
+
+            foreach (KeyValuePair<Guid, AlbumTrackRecord[]> group
+                in replacements)
             {
-                deleteCommand.Parameters["$AlbumId"].Value = group.Key.ToString("D");
+                deleteCommand.Parameters["$AlbumId"].Value =
+                    group.Key.ToString("D");
+
                 deleteCommand.ExecuteNonQuery();
 
                 foreach (AlbumTrackRecord link in group.Value)
                 {
-                    insertCommand.Parameters["$AlbumTrackId"].Value = link.AlbumTrackId.ToString("D");
-                    insertCommand.Parameters["$AlbumId"].Value = link.AlbumId.ToString("D");
-                    insertCommand.Parameters["$TrackId"].Value = link.TrackId.ToString("D");
-                    insertCommand.Parameters["$Position"].Value = link.Position;
-                    insertCommand.Parameters["$DiscNumber"].Value = ToNullableLong(link.DiscNumber) ?? (object)DBNull.Value;
-                    insertCommand.Parameters["$TrackNumber"].Value = ToNullableLong(link.TrackNumber) ?? (object)DBNull.Value;
-                    insertCommand.Parameters["$AddedUtc"].Value = FormatDate(link.AddedUtc);
+                    insertCommand.Parameters["$AlbumTrackId"].Value =
+                        link.AlbumTrackId.ToString("D");
+
+                    insertCommand.Parameters["$AlbumId"].Value =
+                        link.AlbumId.ToString("D");
+
+                    insertCommand.Parameters["$TrackId"].Value =
+                        link.TrackId.ToString("D");
+
+                    insertCommand.Parameters["$Position"].Value =
+                        link.Position;
+
+                    insertCommand.Parameters["$DiscNumber"].Value =
+                        ToNullableLong(link.DiscNumber) ??
+                        (object)DBNull.Value;
+
+                    insertCommand.Parameters["$TrackNumber"].Value =
+                        ToNullableLong(link.TrackNumber) ??
+                        (object)DBNull.Value;
+
+                    insertCommand.Parameters["$AddedUtc"].Value =
+                        FormatDate(link.AddedUtc);
 
                     insertCommand.ExecuteNonQuery();
                 }
@@ -799,7 +903,10 @@ namespace playerr.Library
             SqliteTransaction transaction,
             IEnumerable<Guid> albumIds)
         {
-            Guid[] ids = albumIds.Distinct().ToArray();
+            Guid[] ids = albumIds
+                .Distinct()
+                .ToArray();
+
             int found = CountRowsByAlbumIds(
                 connection,
                 transaction,
@@ -821,8 +928,11 @@ namespace playerr.Library
             IEnumerable<Guid> albumIds,
             int expectedCount)
         {
-            if (tableName != "AlbumArtists" && tableName != "AlbumTracks")
+            if (tableName != "AlbumArtists" &&
+                tableName != "AlbumTracks")
+            {
                 throw new ArgumentOutOfRangeException(nameof(tableName));
+            }
 
             int actualCount = CountRowsByAlbumIds(
                 connection,
@@ -854,23 +964,32 @@ namespace playerr.Library
 
             int total = 0;
 
-            for (int start = 0; start < albumIds.Count; start += QueryChunkSize)
+            for (int start = 0;
+                 start < albumIds.Count;
+                 start += QueryChunkSize)
             {
                 Guid[] chunk = albumIds
                     .Skip(start)
                     .Take(QueryChunkSize)
                     .ToArray();
 
-                using SqliteCommand command = connection.CreateCommand();
+                using SqliteCommand command =
+                    connection.CreateCommand();
+
                 command.Transaction = transaction;
 
-                string parameterNames = AddGuidParameters(command, chunk);
-                command.CommandText =
-                    $"SELECT COUNT(*) FROM {tableName} WHERE AlbumId IN ({parameterNames});";
+                string parameterNames =
+                    AddGuidParameters(command, chunk);
 
-                total = checked(total + Convert.ToInt32(
-                    command.ExecuteScalar(),
-                    CultureInfo.InvariantCulture));
+                command.CommandText =
+                    $"SELECT COUNT(*) FROM {tableName} " +
+                    $"WHERE AlbumId IN ({parameterNames});";
+
+                total = checked(
+                    total +
+                    Convert.ToInt32(
+                        command.ExecuteScalar(),
+                        CultureInfo.InvariantCulture));
             }
 
             return total;
@@ -889,9 +1008,15 @@ namespace playerr.Library
 
             for (int i = 0; i < ids.Count; i++)
             {
-                string name = "$Id" + i.ToString(CultureInfo.InvariantCulture);
+                string name =
+                    "$Id" +
+                    i.ToString(CultureInfo.InvariantCulture);
+
                 names.Add(name);
-                command.Parameters.AddWithValue(name, ids[i].ToString("D"));
+
+                command.Parameters.AddWithValue(
+                    name,
+                    ids[i].ToString("D"));
             }
 
             return string.Join(", ", names);
@@ -901,15 +1026,6 @@ namespace playerr.Library
         // ------------------------------------------------------------
         // SQLITE И ТЕКСТОВЫЕ ВСПОМОГАТЕЛЬНЫЕ МЕТОДЫ
         // ------------------------------------------------------------
-
-        private static string? NormalizeStoredHash(string? value)
-        {
-            if (string.IsNullOrWhiteSpace(value))
-                return null;
-
-            return value.Trim().ToUpperInvariant();
-        }
-
 
         private static object? ToNullableLong(uint? value)
         {
@@ -933,11 +1049,13 @@ namespace playerr.Library
             string name,
             object? value)
         {
-            command.Parameters[name].Value = value ?? DBNull.Value;
+            command.Parameters[name].Value =
+                value ?? DBNull.Value;
         }
 
 
-        private static string? NormalizeOptionalText(string? value)
+        private static string? NormalizeOptionalText(
+            string? value)
         {
             if (string.IsNullOrWhiteSpace(value))
                 return null;
@@ -946,7 +1064,8 @@ namespace playerr.Library
         }
 
 
-        private static string FormatDate(DateTimeOffset value)
+        private static string FormatDate(
+            DateTimeOffset value)
         {
             return value.ToUniversalTime().ToString(
                 "O",
@@ -954,7 +1073,8 @@ namespace playerr.Library
         }
 
 
-        private static string? FormatDate(DateTimeOffset? value)
+        private static string? FormatDate(
+            DateTimeOffset? value)
         {
             return value.HasValue
                 ? FormatDate(value.Value)

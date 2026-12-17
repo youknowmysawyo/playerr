@@ -1,9 +1,12 @@
 ﻿
 using playerr.Controls;
+using playerr.Library;
+using Microsoft.Data.Sqlite;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Reflection.PortableExecutable;
 using System.Text;
@@ -266,6 +269,11 @@ namespace playerr
 
         private ItemsControl ActiveList => TrackList;
 
+
+        // ------------------------------------------------------------
+        // КОНСТРУКТОР
+        // ------------------------------------------------------------
+
         public MainWindow()
         {
             InitializeComponent();
@@ -281,9 +289,14 @@ namespace playerr
             {
                 Interval = TimeSpan.FromMilliseconds(110)
             };
+
             _searchDebounceTimer.Tick += SearchDebounceTimer_Tick;
 
             Loaded += MainWindow_Loaded;
+
+            // Однократно обновляем каталог по текущим правилам
+            // до загрузки альбомов и композиций в интерфейс.
+            EnsureAlbumCatalogIsCurrent();
 
             LoadDemoData();
             BuildAlbumTrackCatalog();
@@ -291,5 +304,367 @@ namespace playerr
             TrackList.ItemsSource = _tracks;
         }
 
+
+        // ------------------------------------------------------------
+        // ОДНОКРАТНОЕ ОБНОВЛЕНИЕ КАТАЛОГА АЛЬБОМОВ
+        // ------------------------------------------------------------
+
+        private void EnsureAlbumCatalogIsCurrent()
+        {
+            try
+            {
+                string databasePath =
+                    LibraryDatabase.GetDefaultDatabasePath();
+
+                // Не создаём пустую базу, если рабочая библиотека
+                // отсутствует. Обычная загрузка покажет свою ошибку.
+                if (!File.Exists(databasePath))
+                    return;
+
+
+                int storedCatalogVersion =
+                    ReadStoredAlbumCatalogVersion(
+                        databasePath);
+
+
+                if (storedCatalogVersion >=
+                    LibraryMetadataRepository.CurrentAlbumCatalogVersion)
+                {
+                    return;
+                }
+
+
+                // Перед изменением схемы и перестроением каталога
+                // создаём согласованную SQLite-копию.
+                CreateAlbumCatalogBackup(databasePath);
+
+
+                var database =
+                    new LibraryDatabase(databasePath);
+
+                database.Initialize();
+
+
+                var metadataRepository =
+                    new LibraryMetadataRepository(database);
+
+
+                // Повторная проверка после инициализации базы.
+                // Она защищает от повторного построения,
+                // если другой экземпляр приложения уже завершил его.
+                storedCatalogVersion =
+                    metadataRepository.GetAlbumCatalogVersion();
+
+                if (storedCatalogVersion >=
+                    LibraryMetadataRepository.CurrentAlbumCatalogVersion)
+                {
+                    return;
+                }
+
+
+                var builder =
+                    new LibraryAlbumBuilder(database);
+
+                LibraryAlbumBuildPreview preview =
+                    builder.BuildPreview();
+
+
+                if (preview.SourceTrackCount > 0 &&
+                    preview.CandidateAlbumCount == 0)
+                {
+                    throw new InvalidOperationException(
+                        "Построитель не сформировал ни одного " +
+                        "кандидата альбома, хотя в библиотеке есть " +
+                        "композиции. Сохранение версии каталога отменено.");
+                }
+
+
+                if (preview.BlockedAlbumCount > 0 ||
+                    preview.BlockingIssueCount > 0)
+                {
+                    string blockingDetails =
+                        string.Join(
+                            Environment.NewLine,
+                            preview.Issues
+                                .Where(issue => issue.IsBlocking)
+                                .Take(5)
+                                .Select(issue =>
+                                    issue.Stage + ": " + issue.Message));
+
+
+                    throw new InvalidOperationException(
+                        "Перестроение каталога содержит " +
+                        preview.BlockedAlbumCount +
+                        " заблокированных альбомов и " +
+                        preview.BlockingIssueCount +
+                        " блокирующих сообщений." +
+                        Environment.NewLine +
+                        Environment.NewLine +
+                        blockingDetails);
+                }
+
+
+                var catalogRepository =
+                    new AlbumCatalogRepository(database);
+
+                AlbumCatalogSaveResult saveResult =
+                    catalogRepository.Save(preview);
+
+
+                if (saveResult.AlbumCount !=
+                    preview.CandidateAlbumCount)
+                {
+                    throw new InvalidOperationException(
+                        "Количество сохранённых альбомов " +
+                        "не совпадает с количеством кандидатов. " +
+                        "Версия каталога не обновлена.");
+                }
+
+
+                // Версия записывается только после успешного
+                // атомарного сохранения каталога.
+                metadataRepository.SetAlbumCatalogVersion(
+                    LibraryMetadataRepository.CurrentAlbumCatalogVersion);
+            }
+            catch (Exception exception)
+            {
+                MessageBox.Show(
+                    this,
+                    "Не удалось обновить каталог альбомов " +
+                    "по новым правилам.\n\n" +
+                    "Приложение продолжит загрузку ранее " +
+                    "сохранённой библиотеки. Обновление будет " +
+                    "повторено при следующем запуске.\n\n" +
+                    exception.Message,
+                    "Ошибка обновления каталога",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+            }
+        }
+
+
+        // ------------------------------------------------------------
+        // ЧТЕНИЕ ВЕРСИИ ДО ИНИЦИАЛИЗАЦИИ СХЕМЫ
+        // ------------------------------------------------------------
+
+        private static int ReadStoredAlbumCatalogVersion(
+            string databasePath)
+        {
+            var connectionStringBuilder =
+                new SqliteConnectionStringBuilder
+                {
+                    DataSource = databasePath,
+                    Mode = SqliteOpenMode.ReadWrite,
+                    Pooling = false
+                };
+
+            using SqliteConnection connection =
+                new SqliteConnection(
+                    connectionStringBuilder.ToString());
+
+            connection.Open();
+
+
+            int schemaVersion;
+
+            using (SqliteCommand command =
+                connection.CreateCommand())
+            {
+                command.CommandText =
+                    "PRAGMA user_version;";
+
+                schemaVersion =
+                    Convert.ToInt32(
+                        command.ExecuteScalar(),
+                        CultureInfo.InvariantCulture);
+            }
+
+
+            // До схемы v7 таблица LibraryMetadata отсутствует.
+            if (schemaVersion < 7)
+                return 0;
+
+
+            bool metadataTableExists;
+
+            using (SqliteCommand command =
+                connection.CreateCommand())
+            {
+                command.CommandText =
+                    """
+                    SELECT COUNT(*)
+                    FROM sqlite_master
+                    WHERE type = 'table'
+                      AND name = 'LibraryMetadata';
+                    """;
+
+                metadataTableExists =
+                    Convert.ToInt32(
+                        command.ExecuteScalar(),
+                        CultureInfo.InvariantCulture) > 0;
+            }
+
+
+            if (!metadataTableExists)
+                return 0;
+
+
+            object? result;
+
+            using (SqliteCommand command =
+                connection.CreateCommand())
+            {
+                command.CommandText =
+                    """
+                    SELECT MetadataValue
+                    FROM LibraryMetadata
+                    WHERE MetadataKey = 'AlbumCatalogVersion'
+                    LIMIT 1;
+                    """;
+
+                result =
+                    command.ExecuteScalar();
+            }
+
+
+            if (result == null || result == DBNull.Value)
+                return 0;
+
+
+            string value =
+                Convert.ToString(
+                    result,
+                    CultureInfo.InvariantCulture) ?? string.Empty;
+
+            if (!int.TryParse(
+                value,
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out int catalogVersion) ||
+                catalogVersion < 0)
+            {
+                throw new InvalidDataException(
+                    "В базе данных сохранена некорректная " +
+                    "версия каталога альбомов.");
+            }
+
+            return catalogVersion;
+        }
+
+
+        // ------------------------------------------------------------
+        // СОЗДАНИЕ РЕЗЕРВНОЙ КОПИИ SQLITE
+        // ------------------------------------------------------------
+
+        private static string CreateAlbumCatalogBackup(
+            string databasePath)
+        {
+            string localAppData =
+                Environment.GetFolderPath(
+                    Environment.SpecialFolder.LocalApplicationData);
+
+            if (string.IsNullOrWhiteSpace(localAppData))
+            {
+                throw new InvalidOperationException(
+                    "Не удалось определить папку LocalApplicationData " +
+                    "для создания резервной копии.");
+            }
+
+
+            string backupDirectory =
+                Path.Combine(
+                    localAppData,
+                    "playerr",
+                    "Backups");
+
+            Directory.CreateDirectory(backupDirectory);
+
+
+            string timestamp =
+                DateTime.UtcNow.ToString(
+                    "yyyyMMdd-HHmmss",
+                    CultureInfo.InvariantCulture);
+
+            string uniqueSuffix =
+                Guid.NewGuid().ToString("N").Substring(0, 8);
+
+            string backupFileName =
+                "playerr-library-before-album-catalog-" +
+                timestamp +
+                "-" +
+                uniqueSuffix +
+                ".sqlite3";
+
+
+            string backupPath =
+                Path.Combine(
+                    backupDirectory,
+                    backupFileName);
+
+            string temporaryBackupPath =
+                backupPath + ".tmp";
+
+
+            try
+            {
+                var sourceBuilder =
+                    new SqliteConnectionStringBuilder
+                    {
+                        DataSource = databasePath,
+                        Mode = SqliteOpenMode.ReadWrite,
+                        Pooling = false
+                    };
+
+                var destinationBuilder =
+                    new SqliteConnectionStringBuilder
+                    {
+                        DataSource = temporaryBackupPath,
+                        Mode = SqliteOpenMode.ReadWriteCreate,
+                        Pooling = false
+                    };
+
+
+                using SqliteConnection source =
+                    new SqliteConnection(
+                        sourceBuilder.ToString());
+
+                using SqliteConnection destination =
+                    new SqliteConnection(
+                        destinationBuilder.ToString());
+
+                source.Open();
+                destination.Open();
+
+                // SQLite Backup API создаёт согласованный снимок,
+                // учитывая активный журнал WAL.
+                source.BackupDatabase(destination);
+
+
+                destination.Close();
+                source.Close();
+
+
+                File.Move(
+                    temporaryBackupPath,
+                    backupPath);
+
+                return backupPath;
+            }
+            catch
+            {
+                try
+                {
+                    if (File.Exists(temporaryBackupPath))
+                        File.Delete(temporaryBackupPath);
+                }
+                catch
+                {
+                    // Первоначальная ошибка резервного копирования
+                    // важнее ошибки удаления временного файла.
+                }
+
+                throw;
+            }
+        }
     }
 }

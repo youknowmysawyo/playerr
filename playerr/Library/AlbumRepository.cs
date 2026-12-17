@@ -104,10 +104,17 @@ namespace playerr.Library
         // ------------------------------------------------------------
 
         /// <summary>
-        /// Возвращает альбомы в алфавитном порядке.
+        /// Возвращает полный каталог альбомов.
         ///
-        /// Для сортировки используется SortTitle,
-        /// если он задан. Иначе используется Title.
+        /// Альбомы с одной уникальной композицией также
+        /// возвращаются, поскольку они должны сохраняться
+        /// в каталоге и учитываться при повторном построении.
+        ///
+        /// Основной порядок:
+        /// 1. MaxPhysicalFileOrderNumber по убыванию;
+        /// 2. название с учётом SortTitle;
+        /// 3. Title;
+        /// 4. AlbumId.
         ///
         /// Пагинация позволяет получать большой каталог
         /// отдельными порциями.
@@ -131,6 +138,58 @@ namespace playerr.Library
 
             command.CommandText =
                 BuildAlbumSelectSql(limit, offset);
+
+            AddPaginationParameters(
+                command,
+                limit,
+                offset);
+
+            using SqliteDataReader reader =
+                command.ExecuteReader();
+
+            return ReadAlbums(reader);
+        }
+
+
+        // ------------------------------------------------------------
+        // ПОЛУЧЕНИЕ АЛЬБОМОВ ДЛЯ ОСНОВНОГО СПИСКА
+        // ------------------------------------------------------------
+
+        /// <summary>
+        /// Возвращает только альбомы, содержащие
+        /// не менее двух уникальных композиций.
+        ///
+        /// Уникальность здесь обеспечивается построителем:
+        /// каждая уникальная композиция представлена одной
+        /// записью AlbumTracks.
+        ///
+        /// Этот метод предназначен для интерфейса.
+        /// Для восстановления существующих AlbumId
+        /// необходимо использовать GetAlbumsOrdered().
+        /// </summary>
+        public IReadOnlyList<AlbumRecord>
+            GetAlbumsForDisplayOrdered(
+                int? limit = null,
+                int offset = 0)
+        {
+            ValidatePagination(limit, offset);
+
+            if (limit == 0)
+                return Array.Empty<AlbumRecord>();
+
+            _database.Initialize();
+
+            using SqliteConnection connection =
+                _database.OpenConnection();
+
+            using SqliteCommand command =
+                connection.CreateCommand();
+
+            command.CommandText =
+                BuildAlbumSelectSql(
+                    limit,
+                    offset,
+                    onlyAlbumsWithTwoTracks: true);
 
             AddPaginationParameters(
                 command,
@@ -313,7 +372,8 @@ namespace playerr.Library
                 MusicBrainzReleaseGroupId,
                 Comment,
                 AddedUtc,
-                LastUpdatedUtc
+                LastUpdatedUtc,
+                MaxPhysicalFileOrderNumber
             )
             VALUES
             (
@@ -331,7 +391,8 @@ namespace playerr.Library
                 $MusicBrainzReleaseGroupId,
                 $Comment,
                 $AddedUtc,
-                $LastUpdatedUtc
+                $LastUpdatedUtc,
+                $MaxPhysicalFileOrderNumber
             )
             ON CONFLICT(AlbumId)
             DO UPDATE SET
@@ -348,7 +409,9 @@ namespace playerr.Library
                 MusicBrainzReleaseGroupId =
                     excluded.MusicBrainzReleaseGroupId,
                 Comment = excluded.Comment,
-                LastUpdatedUtc = excluded.LastUpdatedUtc;
+                LastUpdatedUtc = excluded.LastUpdatedUtc,
+                MaxPhysicalFileOrderNumber =
+                    excluded.MaxPhysicalFileOrderNumber;
             """;
 
 
@@ -370,6 +433,10 @@ namespace playerr.Library
             AddParameter(command, "$Comment", SqliteType.Text);
             AddParameter(command, "$AddedUtc", SqliteType.Text);
             AddParameter(command, "$LastUpdatedUtc", SqliteType.Text);
+            AddParameter(
+                command,
+                "$MaxPhysicalFileOrderNumber",
+                SqliteType.Integer);
         }
 
 
@@ -453,6 +520,11 @@ namespace playerr.Library
                 command,
                 "$LastUpdatedUtc",
                 FormatDate(album.LastUpdatedUtc));
+
+            SetParameter(
+                command,
+                "$MaxPhysicalFileOrderNumber",
+                album.MaxPhysicalFileOrderNumber);
         }
 
 
@@ -515,14 +587,30 @@ namespace playerr.Library
 
         private static string BuildAlbumSelectSql(
             int? limit,
-            int offset)
+            int offset,
+            bool onlyAlbumsWithTwoTracks = false)
         {
             // Отдельный перевод строки предотвращает склеивание
             // последней строки SELECT с ORDER BY.
             string sql =
                 AlbumSelectSql
-                + "\n"
-                + AlbumOrderSql;
+                + "\n";
+
+            if (onlyAlbumsWithTwoTracks)
+            {
+                sql +=
+                    """
+                    WHERE
+                    (
+                        SELECT COUNT(*)
+                        FROM AlbumTracks AS AlbumLink
+                        WHERE AlbumLink.AlbumId = Albums.AlbumId
+                    ) >= 2
+
+                    """;
+            }
+
+            sql += AlbumOrderSql;
 
             if (limit.HasValue)
             {
@@ -562,7 +650,8 @@ namespace playerr.Library
                 MusicBrainzReleaseGroupId,
                 Comment,
                 AddedUtc,
-                LastUpdatedUtc
+                LastUpdatedUtc,
+                MaxPhysicalFileOrderNumber
             FROM Albums
             """;
 
@@ -570,6 +659,7 @@ namespace playerr.Library
         private const string AlbumOrderSql =
             """
             ORDER BY
+                MaxPhysicalFileOrderNumber DESC,
                 COALESCE(
                     NULLIF(TRIM(SortTitle), ''),
                     Title
@@ -645,7 +735,10 @@ namespace playerr.Library
                     ReadRequiredDate(reader, 13),
 
                 LastUpdatedUtc =
-                    ReadNullableDate(reader, 14)
+                    ReadNullableDate(reader, 14),
+
+                MaxPhysicalFileOrderNumber =
+                    ReadNullableInt64(reader, 15)
             };
         }
 
@@ -689,6 +782,12 @@ namespace playerr.Library
                 {
                     throw new InvalidOperationException(
                         "AddedUtc альбома не может быть пустым.");
+                }
+
+                if (album.MaxPhysicalFileOrderNumber < 0)
+                {
+                    throw new InvalidOperationException(
+                        "MaxPhysicalFileOrderNumber не может быть отрицательным.");
                 }
             }
         }
@@ -798,6 +897,16 @@ namespace playerr.Library
             return reader.IsDBNull(index)
                 ? null
                 : reader.GetString(index);
+        }
+
+
+        private static long? ReadNullableInt64(
+            SqliteDataReader reader,
+            int index)
+        {
+            return reader.IsDBNull(index)
+                ? null
+                : reader.GetInt64(index);
         }
 
 
