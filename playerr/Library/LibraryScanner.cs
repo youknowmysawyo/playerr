@@ -114,6 +114,19 @@ namespace playerr.Library
 
         public int ScannedCount => Tracks.Count;
 
+        /// <summary>
+        /// Показывает, завершено ли сканирование полностью.
+        ///
+        /// Очистка отсутствующих записей SQLite разрешена
+        /// только при IsComplete == true.
+        ///
+        /// Любая ошибка обнаружения или обработки файлов
+        /// делает результат неполным.
+        /// </summary>
+        public bool IsComplete =>
+            Issues.Count == 0 &&
+            ScannedCount == DiscoveredCount;
+
         public int NewTrackCount =>
             Tracks.Count(track => track.IsNew);
 
@@ -275,6 +288,18 @@ namespace playerr.Library
 
             string normalizedRoot =
                 Path.GetFullPath(rootDirectory);
+
+            // Корневая папка должна существовать.
+            // Если она недоступна или отсутствует,
+            // сканирование не должно возвращать пустой результат.
+
+            if (!Directory.Exists(normalizedRoot))
+            {
+                throw new DirectoryNotFoundException(
+                    "Папка музыкальной библиотеки не найдена " +
+                    "или недоступна:\n" +
+                    normalizedRoot);
+            }
 
             DateTimeOffset startedUtc =
                 DateTimeOffset.UtcNow;
