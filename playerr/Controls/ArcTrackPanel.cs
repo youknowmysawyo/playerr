@@ -1,9 +1,15 @@
 ﻿
 using System;
 using System.Collections.Specialized;
+using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 namespace playerr.Controls
 {
@@ -16,11 +22,40 @@ namespace playerr.Controls
         private const double FadeStart = 350.0;
         private const double FadeEnd = 500.0;
 
-        // Дополнительный запас в одну строку за пределами затухания.
         private const double CacheRows = 1.0;
+        private const double DiscRadius = 750.0;
+
+        private const double TitleEdgeClearance = 20.0;
+        private const double TitleFadeWidth = 40.0;
+        private const double OriginalTextColumnWidth = 350.0;
+
+        private const double TitleWidthTolerance = 1.5;
 
         private int _realizedFirstIndex = -1;
         private int _realizedLastIndex = -1;
+
+        private bool _titleLayoutRetryQueued;
+
+        private readonly ConditionalWeakTable<TextBlock, TitleWidthCache>
+            _titleWidthCache = new();
+
+
+        private sealed class TitleWidthCache
+        {
+            public bool IsInitialized { get; set; }
+            public string Text { get; set; } = string.Empty;
+            public double FontSize { get; set; }
+            public FontFamily? FontFamily { get; set; }
+            public FontWeight FontWeight { get; set; }
+            public FontStyle FontStyle { get; set; }
+            public FontStretch FontStretch { get; set; }
+            public FlowDirection FlowDirection { get; set; }
+            public double PixelsPerDip { get; set; }
+            public double Width { get; set; }
+
+            public int RetryCount { get; set; }
+        }
+
 
         public static readonly DependencyProperty CenterXProperty =
             DependencyProperty.Register(
@@ -80,6 +115,7 @@ namespace playerr.Controls
                     FrameworkPropertyMetadataOptions.AffectsArrange,
                     OnVerticalOffsetChanged));
 
+
         public double CenterX
         {
             get => (double)GetValue(CenterXProperty);
@@ -116,6 +152,7 @@ namespace playerr.Controls
             set => SetValue(VerticalOffsetProperty, value);
         }
 
+
         private static void OnRealizationGeometryChanged(
             DependencyObject d,
             DependencyPropertyChangedEventArgs e)
@@ -124,6 +161,7 @@ namespace playerr.Controls
                 panel.InvalidateMeasure();
         }
 
+
         private static void OnVerticalOffsetChanged(
             DependencyObject d,
             DependencyPropertyChangedEventArgs e)
@@ -131,6 +169,7 @@ namespace playerr.Controls
             if (d is ArcTrackPanel panel)
                 panel.InvalidateMeasureIfRangeChanged();
         }
+
 
         private void InvalidateMeasureIfRangeChanged()
         {
@@ -152,8 +191,6 @@ namespace playerr.Controls
                 return;
             }
 
-            // Пока новый диапазон помещается в уже созданные контейнеры,
-            // достаточно обычного Arrange.
             if (_realizedFirstIndex < 0 ||
                 _realizedLastIndex < 0 ||
                 firstIndex < _realizedFirstIndex ||
@@ -162,6 +199,7 @@ namespace playerr.Controls
                 InvalidateMeasure();
             }
         }
+
 
         private void GetRealizedRange(
             int itemCount,
@@ -228,6 +266,7 @@ namespace playerr.Controls
             }
         }
 
+
         protected override Size MeasureOverride(Size availableSize)
         {
             ItemsControl? owner = ItemsControl.GetItemsOwner(this);
@@ -250,8 +289,6 @@ namespace playerr.Controls
                 out int firstIndex,
                 out int lastIndex);
 
-            // Сначала освобождаем контейнеры, которые больше
-            // не нужны текущей видимой области.
             RemoveChildrenOutsideRange(
                 generator,
                 firstIndex,
@@ -297,6 +334,14 @@ namespace playerr.Controls
 
                         child.Measure(childSize);
 
+                        // ПОДГОТОВКА ДО ПЕРВОГО ОТОБРАЖЕНИЯ:
+                        // сначала задаём TextBlock полную ширину,
+                        // затем повторно измеряем элемент.
+                        // Поэтому первый ArrangeOverride уже получает
+                        // готовую разметку названия.
+                        if (PrepareTitleTextBlocks(child))
+                            child.Measure(childSize);
+
                         childIndex++;
                     }
                 }
@@ -307,6 +352,7 @@ namespace playerr.Controls
             return CreatePanelSize(availableSize);
         }
 
+
         private void EnsureChildAtIndex(
             IItemContainerGenerator generator,
             UIElement child,
@@ -316,8 +362,6 @@ namespace playerr.Controls
             int existingIndex =
                 InternalChildren.IndexOf(child);
 
-            // Контейнер уже находится на правильном месте.
-            // Это обычная ситуация для ранее реализованного элемента.
             if (existingIndex == childIndex)
             {
                 if (newlyRealized)
@@ -326,8 +370,6 @@ namespace playerr.Controls
                 return;
             }
 
-            // Контейнер мог быть возвращён генератором из очереди
-            // повторного использования либо находиться в другом месте.
             if (existingIndex >= 0)
             {
                 RemoveInternalChildRange(existingIndex, 1);
@@ -345,10 +387,9 @@ namespace playerr.Controls
             else
                 InsertInternalChild(insertionIndex, child);
 
-            // Подготавливаем как новый, так и повторно использованный
-            // контейнер после его добавления в визуальное дерево.
             generator.PrepareItemContainer(child);
         }
+
 
         private void RemoveChildrenOutsideRange(
             IItemContainerGenerator generator,
@@ -358,8 +399,6 @@ namespace playerr.Controls
             IRecyclingItemContainerGenerator? recyclingGenerator =
                 generator as IRecyclingItemContainerGenerator;
 
-            // Удаляем с конца, чтобы индексы оставшихся контейнеров
-            // при последовательной очистке не смещались.
             for (int childIndex = InternalChildren.Count - 1;
                  childIndex >= 0;
                  childIndex--)
@@ -376,8 +415,6 @@ namespace playerr.Controls
                     continue;
                 }
 
-                // Если генератор уже не связывает этот элемент
-                // с индексом, удаляем только визуальный контейнер.
                 if (itemIndex < 0)
                 {
                     RemoveInternalChildRange(childIndex, 1);
@@ -386,20 +423,17 @@ namespace playerr.Controls
 
                 if (recyclingGenerator != null)
                 {
-                    // Сначала сообщаем генератору о переработке.
                     recyclingGenerator.Recycle(position, 1);
-
-                    // Затем отсоединяем контейнер от панели.
                     RemoveInternalChildRange(childIndex, 1);
                 }
                 else
                 {
                     RemoveInternalChildRange(childIndex, 1);
-
                     generator.Remove(position, 1);
                 }
             }
         }
+
 
         private void UpdateRealizedRange(
             IItemContainerGenerator generator)
@@ -427,11 +461,13 @@ namespace playerr.Controls
             }
         }
 
+
         private void ResetRealizedRange()
         {
             _realizedFirstIndex = -1;
             _realizedLastIndex = -1;
         }
+
 
         private static Size CreatePanelSize(Size availableSize)
         {
@@ -444,6 +480,7 @@ namespace playerr.Controls
                     ? 1500
                     : availableSize.Height);
         }
+
 
         private static double CalculateHorizontalDistance(
             double absoluteDistance,
@@ -489,6 +526,7 @@ namespace playerr.Controls
             return continuationCenterX +
                 Math.Sqrt(remainingRadiusSquared);
         }
+
 
         protected override Size ArrangeOverride(Size finalSize)
         {
@@ -575,7 +613,6 @@ namespace playerr.Controls
                 if (absoluteDistance >= FadeEnd)
                     opacity = 0;
 
-                // Дополнительное затемнение крайних строк.
                 double edgeProgress =
                     (absoluteDistance - 220.0) / 80.0;
 
@@ -599,10 +636,726 @@ namespace playerr.Controls
                         y,
                         ItemWidth,
                         ItemHeight));
+
+                UpdateTitleTextBlocks(child);
             }
 
             return finalSize;
         }
+
+
+        // ------------------------------------------------------------
+        // ПОДГОТОВКА НАЗВАНИЙ ДО ПЕРВОГО ОТОБРАЖЕНИЯ
+        // ------------------------------------------------------------
+
+        private bool PrepareTitleTextBlocks(
+            DependencyObject root)
+        {
+            bool layoutChanged = false;
+
+            if (root is TextBlock textBlock &&
+                IsTrackTitleTextBlock(textBlock))
+            {
+                TitleWidthCache cache =
+                    _titleWidthCache.GetValue(
+                        textBlock,
+                        static _ => new TitleWidthCache());
+
+                if (PrepareTrackTitleLayout(
+                    textBlock,
+                    cache))
+                {
+                    layoutChanged = true;
+                }
+            }
+
+            int childCount =
+                VisualTreeHelper.GetChildrenCount(root);
+
+            for (int i = 0; i < childCount; i++)
+            {
+                if (PrepareTitleTextBlocks(
+                    VisualTreeHelper.GetChild(root, i)))
+                {
+                    layoutChanged = true;
+                }
+            }
+
+            return layoutChanged;
+        }
+
+
+        // ------------------------------------------------------------
+        // ОБНОВЛЕНИЕ МАСКИ ПОСЛЕ ARRANGE
+        // ------------------------------------------------------------
+
+        private void UpdateTitleTextBlocks(
+            DependencyObject root)
+        {
+            if (root is TextBlock textBlock &&
+                IsTrackTitleTextBlock(textBlock))
+            {
+                UpdateTrackTitle(textBlock);
+            }
+
+            int childCount =
+                VisualTreeHelper.GetChildrenCount(root);
+
+            for (int i = 0; i < childCount; i++)
+            {
+                UpdateTitleTextBlocks(
+                    VisualTreeHelper.GetChild(root, i));
+            }
+        }
+
+
+        private static bool IsTrackTitleTextBlock(
+            TextBlock textBlock)
+        {
+            BindingExpression? binding =
+                BindingOperations.GetBindingExpression(
+                    textBlock,
+                    TextBlock.TextProperty);
+
+            string? bindingPath =
+                binding?.ParentBinding.Path?.Path;
+
+            return string.Equals(
+                bindingPath,
+                "Title",
+                StringComparison.Ordinal);
+        }
+
+
+        // ------------------------------------------------------------
+        // ВЫРАВНИВАНИЕ НАЗВАНИЯ И ИСПОЛНИТЕЛЯ
+        // ------------------------------------------------------------
+
+        private static StackPanel? FindTextStack(
+            TextBlock title)
+        {
+            DependencyObject? current =
+                VisualTreeHelper.GetParent(title);
+
+            while (current != null)
+            {
+                if (current is StackPanel stack)
+                    return stack;
+
+                current =
+                    VisualTreeHelper.GetParent(current);
+            }
+
+            return null;
+        }
+
+
+        private static bool PreserveTitleAndArtistAlignment(
+            TextBlock title)
+        {
+            bool changed = false;
+
+            StackPanel? textStack =
+                FindTextStack(title);
+
+            if (textStack == null)
+                return false;
+
+            if (!double.IsFinite(textStack.Width) ||
+                Math.Abs(
+                    textStack.Width - OriginalTextColumnWidth) > 0.1)
+            {
+                textStack.SetCurrentValue(
+                    FrameworkElement.WidthProperty,
+                    OriginalTextColumnWidth);
+
+                changed = true;
+            }
+
+            if (textStack.HorizontalAlignment != HorizontalAlignment.Left)
+            {
+                textStack.SetCurrentValue(
+                    FrameworkElement.HorizontalAlignmentProperty,
+                    HorizontalAlignment.Left);
+
+                changed = true;
+            }
+
+            if (textStack.ClipToBounds)
+            {
+                textStack.ClipToBounds = false;
+                changed = true;
+            }
+
+            foreach (UIElement child in textStack.Children)
+            {
+                if (child is TextBlock line)
+                {
+                    if (line.HorizontalAlignment != HorizontalAlignment.Left)
+                    {
+                        line.SetCurrentValue(
+                            FrameworkElement.HorizontalAlignmentProperty,
+                            HorizontalAlignment.Left);
+
+                        changed = true;
+                    }
+                }
+
+                if (child is Canvas canvas)
+                {
+                    if (canvas.ClipToBounds)
+                    {
+                        canvas.ClipToBounds = false;
+                        changed = true;
+                    }
+
+                    if (canvas.HorizontalAlignment != HorizontalAlignment.Left)
+                    {
+                        canvas.SetCurrentValue(
+                            FrameworkElement.HorizontalAlignmentProperty,
+                            HorizontalAlignment.Left);
+
+                        changed = true;
+                    }
+                }
+            }
+
+            return changed;
+        }
+
+
+        // ------------------------------------------------------------
+        // ИЗМЕРЕНИЕ ПОЛНОЙ ШИРИНЫ НАЗВАНИЯ
+        // ------------------------------------------------------------
+
+        private bool PrepareTrackTitleLayout(
+            TextBlock title,
+            TitleWidthCache cache)
+        {
+            bool layoutChanged =
+                PreserveTitleAndArtistAlignment(title);
+
+            if (title.TextTrimming != TextTrimming.None)
+            {
+                title.SetCurrentValue(
+                    TextBlock.TextTrimmingProperty,
+                    TextTrimming.None);
+
+                layoutChanged = true;
+            }
+
+            if (title.TextWrapping != TextWrapping.NoWrap)
+            {
+                title.SetCurrentValue(
+                    TextBlock.TextWrappingProperty,
+                    TextWrapping.NoWrap);
+
+                layoutChanged = true;
+            }
+
+            if (!double.IsPositiveInfinity(title.MaxWidth))
+            {
+                title.SetCurrentValue(
+                    FrameworkElement.MaxWidthProperty,
+                    double.PositiveInfinity);
+
+                layoutChanged = true;
+            }
+
+            if (title.HorizontalAlignment != HorizontalAlignment.Left)
+            {
+                title.SetCurrentValue(
+                    FrameworkElement.HorizontalAlignmentProperty,
+                    HorizontalAlignment.Left);
+
+                layoutChanged = true;
+            }
+
+            if (title.ClipToBounds)
+            {
+                title.ClipToBounds = false;
+                layoutChanged = true;
+            }
+
+
+            double pixelsPerDip =
+                VisualTreeHelper.GetDpi(title).PixelsPerDip;
+
+            bool cacheChanged =
+                !cache.IsInitialized ||
+                !string.Equals(
+                    cache.Text,
+                    title.Text,
+                    StringComparison.Ordinal) ||
+                cache.FontSize != title.FontSize ||
+                !Equals(cache.FontFamily, title.FontFamily) ||
+                cache.FontWeight != title.FontWeight ||
+                cache.FontStyle != title.FontStyle ||
+                cache.FontStretch != title.FontStretch ||
+                cache.FlowDirection != title.FlowDirection ||
+                cache.PixelsPerDip != pixelsPerDip;
+
+            if (cacheChanged)
+            {
+                cache.RetryCount = 0;
+
+                cache.Text = title.Text ?? string.Empty;
+                cache.FontSize = title.FontSize;
+                cache.FontFamily = title.FontFamily;
+                cache.FontWeight = title.FontWeight;
+                cache.FontStyle = title.FontStyle;
+                cache.FontStretch = title.FontStretch;
+                cache.FlowDirection = title.FlowDirection;
+                cache.PixelsPerDip = pixelsPerDip;
+
+                cache.Width =
+                    MeasureFullTitleWidth(
+                        title,
+                        pixelsPerDip);
+
+                cache.IsInitialized = true;
+            }
+
+
+            if (!double.IsFinite(title.Width) ||
+                Math.Abs(title.Width - cache.Width) > 0.1)
+            {
+                title.SetCurrentValue(
+                    FrameworkElement.WidthProperty,
+                    cache.Width);
+
+                layoutChanged = true;
+            }
+
+            return layoutChanged;
+        }
+
+
+        private static double MeasureFullTitleWidth(
+            TextBlock title,
+            double pixelsPerDip)
+        {
+            string text =
+                title.Text ?? string.Empty;
+
+            if (text.Length == 0)
+                return 1.0;
+
+            var typeface =
+                new Typeface(
+                    title.FontFamily,
+                    title.FontStyle,
+                    title.FontWeight,
+                    title.FontStretch);
+
+            var formattedText =
+                new FormattedText(
+                    text,
+                    CultureInfo.CurrentUICulture,
+                    title.FlowDirection,
+                    typeface,
+                    title.FontSize,
+                    title.Foreground ?? Brushes.White,
+                    pixelsPerDip);
+
+            return Math.Max(
+                1.0,
+                Math.Ceiling(
+                    formattedText.WidthIncludingTrailingWhitespace + 1.0));
+        }
+
+
+        // ------------------------------------------------------------
+        // ОБНОВЛЕНИЕ НАЗВАНИЯ И МАСКИ
+        // ------------------------------------------------------------
+
+        private void UpdateTrackTitle(
+            TextBlock title)
+        {
+            TitleWidthCache cache =
+                _titleWidthCache.GetValue(
+                    title,
+                    static _ => new TitleWidthCache());
+
+            // Если после изменения данных разметка ещё не готова,
+            // не снимаем существующую маску.
+            if (PrepareTrackTitleLayout(title, cache))
+            {
+                QueueTitleLayoutRetry(cache);
+                return;
+            }
+
+            double actualWidth =
+                title.ActualWidth;
+
+            if (!double.IsFinite(actualWidth) ||
+                actualWidth <= 0 ||
+                Math.Abs(actualWidth - cache.Width) >
+                    TitleWidthTolerance)
+            {
+                // Раньше здесь маска сбрасывалась в null.
+                // Из-за этого длинный текст успевал показаться целиком.
+                // Теперь оставляем прежнее состояние до готовности разметки.
+                QueueTitleLayoutRetry(cache);
+                return;
+            }
+
+
+            Brush? opacityMask =
+                CreateTitleOpacityMask(
+                    title,
+                    actualWidth,
+                    out bool maskIsReady);
+
+            if (!maskIsReady)
+            {
+                // Временная невозможность вычислить координаты
+                // не должна превращать текст в полностью видимый.
+                QueueTitleLayoutRetry(cache);
+                return;
+            }
+
+            cache.RetryCount = 0;
+
+            title.SetCurrentValue(
+                UIElement.OpacityMaskProperty,
+                opacityMask);
+        }
+
+
+        // ------------------------------------------------------------
+        // ПОВТОР ПОСЛЕ НЕГОТОВНОЙ РАЗМЕТКИ
+        // ------------------------------------------------------------
+
+        private void QueueTitleLayoutRetry(
+            TitleWidthCache cache)
+        {
+            // Ограничиваем число автоматических повторов,
+            // чтобы не создавать бесконечный цикл разметки.
+            if (cache.RetryCount >= 2)
+                return;
+
+            cache.RetryCount++;
+
+            if (_titleLayoutRetryQueued)
+                return;
+
+            _titleLayoutRetryQueued = true;
+
+            Dispatcher.BeginInvoke(
+                DispatcherPriority.Render,
+                new Action(() =>
+                {
+                    _titleLayoutRetryQueued = false;
+
+                    InvalidateMeasure();
+                    InvalidateArrange();
+                }));
+        }
+
+
+        // ------------------------------------------------------------
+        // НЕПРЕРЫВНАЯ ПОПИКСЕЛЬНАЯ МАСКА ПРОЗРАЧНОСТИ
+        // ------------------------------------------------------------
+
+        private Brush? CreateTitleOpacityMask(
+            TextBlock title,
+            double actualWidth,
+            out bool isReady)
+        {
+            isReady = false;
+
+            double width =
+                Math.Max(1.0, actualWidth);
+
+            double height =
+                title.ActualHeight;
+
+            if (!double.IsFinite(width) ||
+                !double.IsFinite(height) ||
+                height <= 0)
+            {
+                return null;
+            }
+
+
+            GeneralTransform localToPanel;
+
+            try
+            {
+                localToPanel =
+                    title.TransformToAncestor(this);
+            }
+            catch (InvalidOperationException)
+            {
+                return null;
+            }
+
+            GeneralTransform? panelToLocal =
+                localToPanel.Inverse;
+
+            if (panelToLocal == null)
+                return null;
+
+
+            DpiScale dpi =
+                VisualTreeHelper.GetDpi(title);
+
+            double scaleX =
+                Math.Max(1.0, dpi.DpiScaleX);
+
+            double scaleY =
+                Math.Max(1.0, dpi.DpiScaleY);
+
+
+            int pixelWidth =
+                Math.Max(
+                    1,
+                    (int)Math.Ceiling(width * scaleX));
+
+            int pixelHeight =
+                Math.Max(
+                    1,
+                    (int)Math.Ceiling(height * scaleY));
+
+            int stride =
+                checked(pixelWidth * 4);
+
+            byte[] pixels =
+                new byte[checked(stride * pixelHeight)];
+
+            bool maskIsRequired = false;
+
+
+            for (int pixelY = 0;
+                 pixelY < pixelHeight;
+                 pixelY++)
+            {
+                double localY =
+                    (pixelY + 0.5) *
+                    height /
+                    pixelHeight;
+
+                Point panelRowPoint =
+                    localToPanel.Transform(
+                        new Point(0, localY));
+
+                double distanceY =
+                    panelRowPoint.Y - CenterY;
+
+                double remainingRadiusSquared =
+                    DiscRadius * DiscRadius -
+                    distanceY * distanceY;
+
+                int rowOffset =
+                    pixelY * stride;
+
+
+                if (remainingRadiusSquared <= 0)
+                {
+                    maskIsRequired = true;
+                    continue;
+                }
+
+
+                double discRightEdge =
+                    CenterX +
+                    Math.Sqrt(remainingRadiusSquared);
+
+                double fadeEndPanelX =
+                    discRightEdge -
+                    TitleEdgeClearance;
+
+                double fadeStartPanelX =
+                    fadeEndPanelX -
+                    TitleFadeWidth;
+
+
+                if (!panelToLocal.TryTransform(
+                    new Point(
+                        fadeStartPanelX,
+                        panelRowPoint.Y),
+                    out Point localFadeStart))
+                {
+                    return null;
+                }
+
+                if (!panelToLocal.TryTransform(
+                    new Point(
+                        fadeEndPanelX,
+                        panelRowPoint.Y),
+                    out Point localFadeEnd))
+                {
+                    return null;
+                }
+
+
+                double startX =
+                    localFadeStart.X;
+
+                double endX =
+                    localFadeEnd.X;
+
+                if (!double.IsFinite(startX) ||
+                    !double.IsFinite(endX) ||
+                    endX <= startX)
+                {
+                    return null;
+                }
+
+
+                for (int pixelX = 0;
+                     pixelX < pixelWidth;
+                     pixelX++)
+                {
+                    double localX =
+                        (pixelX + 0.5) *
+                        width /
+                        pixelWidth;
+
+                    byte alpha;
+
+                    if (localX <= startX)
+                    {
+                        alpha = 255;
+                    }
+                    else if (localX >= endX)
+                    {
+                        alpha = 0;
+                    }
+                    else
+                    {
+                        double progress =
+                            (localX - startX) /
+                            (endX - startX);
+
+                        alpha =
+                            GetFadeAlpha(progress);
+                    }
+
+                    if (alpha < 255)
+                        maskIsRequired = true;
+
+
+                    int pixelOffset =
+                        rowOffset + pixelX * 4;
+
+                    pixels[pixelOffset] = alpha;
+                    pixels[pixelOffset + 1] = alpha;
+                    pixels[pixelOffset + 2] = alpha;
+                    pixels[pixelOffset + 3] = alpha;
+                }
+            }
+
+
+            // Маска вычислена корректно, но этому названию
+            // затухание в текущем положении не требуется.
+            if (!maskIsRequired)
+            {
+                isReady = true;
+                return null;
+            }
+
+
+            var bitmap =
+                new WriteableBitmap(
+                    pixelWidth,
+                    pixelHeight,
+                    96.0 * scaleX,
+                    96.0 * scaleY,
+                    PixelFormats.Pbgra32,
+                    null);
+
+            bitmap.WritePixels(
+                new Int32Rect(
+                    0,
+                    0,
+                    pixelWidth,
+                    pixelHeight),
+                pixels,
+                stride,
+                0);
+
+            if (bitmap.CanFreeze)
+                bitmap.Freeze();
+
+
+            var opacityMask =
+                new ImageBrush(bitmap)
+                {
+                    Stretch = Stretch.Fill,
+                    TileMode = TileMode.None,
+                    AlignmentX = AlignmentX.Left,
+                    AlignmentY = AlignmentY.Top
+                };
+
+            if (opacityMask.CanFreeze)
+                opacityMask.Freeze();
+
+            isReady = true;
+
+            return opacityMask;
+        }
+
+
+        private static byte GetFadeAlpha(
+            double progress)
+        {
+            progress =
+                Math.Max(
+                    0,
+                    Math.Min(1, progress));
+
+            double alpha;
+
+            if (progress <= 0.25)
+            {
+                double localProgress =
+                    progress / 0.25;
+
+                alpha =
+                    255.0 +
+                    (215.0 - 255.0) * localProgress;
+            }
+            else if (progress <= 0.50)
+            {
+                double localProgress =
+                    (progress - 0.25) / 0.25;
+
+                alpha =
+                    215.0 +
+                    (128.0 - 215.0) * localProgress;
+            }
+            else if (progress <= 0.75)
+            {
+                double localProgress =
+                    (progress - 0.50) / 0.25;
+
+                alpha =
+                    128.0 +
+                    (40.0 - 128.0) * localProgress;
+            }
+            else
+            {
+                double localProgress =
+                    (progress - 0.75) / 0.25;
+
+                alpha =
+                    40.0 +
+                    (0.0 - 40.0) * localProgress;
+            }
+
+            return (byte)Math.Max(
+                0,
+                Math.Min(
+                    255,
+                    Math.Round(alpha)));
+        }
+
+
+        // ------------------------------------------------------------
+        // ИЗМЕНЕНИЕ СПИСКА
+        // ------------------------------------------------------------
 
         protected override void OnItemsChanged(
             object sender,
@@ -614,10 +1367,6 @@ namespace playerr.Controls
             {
                 case NotifyCollectionChangedAction.Reset:
 
-                    // При Reset ItemContainerGenerator уже сбросил
-                    // свои связи через RemoveAll.
-                    // Поэтому старые контейнеры здесь только
-                    // отсоединяются от визуального дерева.
                     if (InternalChildren.Count > 0)
                     {
                         RemoveInternalChildRange(
@@ -628,6 +1377,7 @@ namespace playerr.Controls
                     ResetRealizedRange();
                     break;
 
+
                 case NotifyCollectionChangedAction.Remove:
 
                     RemoveChildRange(
@@ -636,6 +1386,7 @@ namespace playerr.Controls
 
                     ResetRealizedRange();
                     break;
+
 
                 case NotifyCollectionChangedAction.Move:
 
@@ -646,12 +1397,14 @@ namespace playerr.Controls
                     ResetRealizedRange();
                     break;
 
+
                 case NotifyCollectionChangedAction.Replace:
 
                     ReplaceRealizedChildren(args);
 
                     ResetRealizedRange();
                     break;
+
 
                 default:
 
@@ -661,6 +1414,7 @@ namespace playerr.Controls
 
             InvalidateMeasure();
         }
+
 
         private void RemoveChildRange(
             GeneratorPosition position,
@@ -691,6 +1445,7 @@ namespace playerr.Controls
                     removeCount);
             }
         }
+
 
         private void ReplaceRealizedChildren(
             ItemsChangedEventArgs args)
@@ -750,7 +1505,7 @@ namespace playerr.Controls
                             AddInternalChild(child);
                         else
                             InsertInternalChild(
-                                insertionIndex,
+                                childIndex,
                                 child);
                     }
 
@@ -760,6 +1515,7 @@ namespace playerr.Controls
                 }
             }
         }
+
 
         protected override void OnClearChildren()
         {

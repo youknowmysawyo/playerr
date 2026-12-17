@@ -93,20 +93,42 @@
                     </Border>
 
                     <StackPanel Grid.Column="1"
+                                Width="350"
+                                HorizontalAlignment="Left"
                                 VerticalAlignment="Center"
-                                Margin="10,0,0,0">
+                                Margin="10,0,0,0"
+                                ClipToBounds="False">
 
-                        <TextBlock Text="{Binding Title}"
-                                   FontSize="27"
-                                   FontWeight="Light"
-                                   Foreground="#EEEEEE"
-                                   TextTrimming="CharacterEllipsis"
-                                   MaxWidth="350"/>
+                        <!--
+                            Canvas сохраняет исходную ширину колонки
+                            и начало текста, но измеряет сам TextBlock
+                            без ограничения ширины.
+
+                            Поэтому длинное название не обрезается
+                            родительским StackPanel или Grid.
+                        -->
+                        <Canvas Width="350"
+                                Height="34"
+                                HorizontalAlignment="Left"
+                                ClipToBounds="False">
+
+                            <TextBlock Canvas.Left="0"
+                                       Canvas.Top="0"
+                                       Text="{Binding Title}"
+                                       FontSize="27"
+                                       FontWeight="Light"
+                                       Foreground="#EEEEEE"
+                                       TextTrimming="None"
+                                       TextWrapping="NoWrap"
+                                       HorizontalAlignment="Left"/>
+
+                        </Canvas>
 
                         <TextBlock Text="{Binding Subtitle}"
                                    FontSize="17"
                                    Foreground="#858589"
                                    Margin="0,4,0,0"
+                                   HorizontalAlignment="Left"
                                    TextTrimming="CharacterEllipsis"
                                    MaxWidth="350"/>
 
@@ -395,8 +417,6 @@
                     BorderThickness="1"
                     Padding="20,0">
 
-                <!-- Мягкое свечение является частью рамки и появляется
-                     одновременно с самой плашкой. -->
                 <Border.Effect>
                     <DropShadowEffect Color="#8D8D98"
                                       BlurRadius="9"
@@ -470,8 +490,7 @@
             </Border>
         </Grid>
 
-        <!-- Компактный ряд: информация, меню, закрытие. Все три
-             круглые плашки одинакового размера и выровнены по одной оси. -->
+        <!-- Компактный ряд: информация, меню, закрытие. -->
         <Grid x:Name="WindowMenuHost"
               Width="124"
               Height="124"
@@ -493,7 +512,6 @@
                 <ColumnDefinition Width="58"/>
             </Grid.ColumnDefinitions>
 
-            <!-- Информация слева от меню. -->
             <Border x:Name="InfoIconButton"
                     Grid.Row="0"
                     Grid.Column="0"
@@ -528,7 +546,6 @@
                 </Grid>
             </Border>
 
-            <!-- Меню занимает прежнюю правую позицию крестика. -->
             <Border x:Name="WindowMenuIconButton"
                     Grid.Row="0"
                     Grid.Column="2"
@@ -582,7 +599,6 @@
                 </Grid>
             </Border>
 
-            <!-- Закрытие расположено прямо под меню, на той же оси. -->
             <Border x:Name="WindowMenuDropDown"
                     Grid.Row="2"
                     Grid.Column="2"
