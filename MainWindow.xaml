@@ -1,0 +1,660 @@
+﻿<Window x:Class="playerr.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:playerr.Controls"
+        Title="playerr"
+        Width="1200"
+        Height="760"
+        MinWidth="900"
+        MinHeight="600"
+        WindowStartupLocation="CenterScreen"
+        WindowState="Maximized"
+        WindowStyle="None"
+        ResizeMode="CanResize"
+        Background="#171719"
+        PreviewMouseMove="MainWindow_PreviewMouseMove"
+        PreviewTextInput="MainWindow_PreviewTextInput"
+        PreviewKeyDown="MainWindow_PreviewKeyDown"
+        MouseLeave="MainWindow_MouseLeave">
+
+    <Window.Resources>
+
+        <LinearGradientBrush x:Key="BackgroundBrush"
+                             StartPoint="0,0"
+                             EndPoint="1,1">
+            <GradientStop Color="#242426" Offset="0"/>
+            <GradientStop Color="#171719" Offset="0.5"/>
+            <GradientStop Color="#101012" Offset="1"/>
+        </LinearGradientBrush>
+
+        <Style x:Key="TrackButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                CornerRadius="8"
+                                Padding="4">
+                            <ContentPresenter/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <DataTemplate x:Key="LibraryItemTemplate">
+            <Button Style="{StaticResource TrackButtonStyle}"
+                    Width="470"
+                    Height="96"
+                    IsEnabled="{Binding IsActive}"
+                    Opacity="{Binding ItemOpacity}"
+                    Cursor="{Binding ItemCursor}"
+                    Click="LibraryItem_Click"
+                    RenderTransformOrigin="0.5,0.5"
+                    RenderTransform="{Binding EntryTransform}">
+
+                <Grid Width="462"
+                      Height="88">
+
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="84"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0"
+                            Width="76"
+                            Height="76"
+                            CornerRadius="4"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Center"
+                            ClipToBounds="True">
+
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0"
+                                                 EndPoint="1,1">
+                                <GradientStop Color="#52647D" Offset="0"/>
+                                <GradientStop Color="#28303D" Offset="0.5"/>
+                                <GradientStop Color="#A34B3D" Offset="1"/>
+                            </LinearGradientBrush>
+                        </Border.Background>
+
+                        <TextBlock Text="♪"
+                                   FontSize="36"
+                                   Foreground="#DADADA"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"/>
+
+                    </Border>
+
+                    <StackPanel Grid.Column="1"
+                                Width="350"
+                                HorizontalAlignment="Left"
+                                VerticalAlignment="Center"
+                                Margin="10,0,0,0"
+                                ClipToBounds="False">
+
+                        <!--
+                            Canvas сохраняет исходную ширину колонки
+                            и начало текста, но измеряет сам TextBlock
+                            без ограничения ширины.
+
+                            Поэтому длинное название не обрезается
+                            родительским StackPanel или Grid.
+                        -->
+                        <Canvas Width="350"
+                                Height="34"
+                                HorizontalAlignment="Left"
+                                ClipToBounds="False">
+
+                            <TextBlock Canvas.Left="0"
+                                       Canvas.Top="0"
+                                       Text="{Binding Title}"
+                                       FontSize="27"
+                                       FontWeight="Light"
+                                       Foreground="#EEEEEE"
+                                       TextTrimming="None"
+                                       TextWrapping="NoWrap"
+                                       HorizontalAlignment="Left"/>
+
+                        </Canvas>
+
+                        <TextBlock Text="{Binding Subtitle}"
+                                   FontSize="17"
+                                   Foreground="#858589"
+                                   Margin="0,4,0,0"
+                                   HorizontalAlignment="Left"
+                                   TextTrimming="CharacterEllipsis"
+                                   MaxWidth="350"/>
+
+                    </StackPanel>
+
+                </Grid>
+
+            </Button>
+        </DataTemplate>
+
+    </Window.Resources>
+
+    <Grid x:Name="MainRootGrid"
+          Background="{StaticResource BackgroundBrush}"
+          ClipToBounds="True"
+          Focusable="True"
+          MouseLeftButtonDown="MainRootGrid_MouseLeftButtonDown">
+
+        <Ellipse Width="700"
+                 Height="700"
+                 HorizontalAlignment="Center"
+                 VerticalAlignment="Center"
+                 IsHitTestVisible="False"
+                 Fill="#171D2A"
+                 Opacity="0.12"/>
+
+        <Grid HorizontalAlignment="Left"
+              VerticalAlignment="Center"
+              Margin="180,0,0,0"
+              Panel.ZIndex="1">
+
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="490"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <Border x:Name="AlbumCover"
+                    Grid.Column="0"
+                    Width="460"
+                    Height="460"
+                    CornerRadius="11"
+                    ClipToBounds="True"
+                    VerticalAlignment="Center"
+                    Cursor="Hand"
+                    MouseLeftButtonUp="AlbumCover_Click">
+
+                <Border.RenderTransform>
+                    <TranslateTransform x:Name="CoverTransform"/>
+                </Border.RenderTransform>
+
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0"
+                                         EndPoint="1,1">
+                        <GradientStop Color="#52647D" Offset="0"/>
+                        <GradientStop Color="#28303D" Offset="0.5"/>
+                        <GradientStop Color="#A34B3D" Offset="1"/>
+                    </LinearGradientBrush>
+                </Border.Background>
+
+                <Grid>
+                    <TextBlock Text="PLAYERR"
+                               FontSize="32"
+                               FontWeight="Light"
+                               Foreground="#E8E8E8"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               Opacity="0.8"/>
+                </Grid>
+
+            </Border>
+
+            <Grid Grid.Column="1"
+                  Height="460"
+                  VerticalAlignment="Center"
+                  Margin="30,0,0,0">
+
+                <StackPanel VerticalAlignment="Bottom">
+
+                    <TextBlock Text="Going Shopping"
+                               FontSize="38"
+                               FontWeight="Light"
+                               Foreground="#F1F1F1"
+                               Margin="0,0,0,8"/>
+
+                    <Button Style="{StaticResource TrackButtonStyle}"
+                            Padding="0"
+                            Click="Artist_Click">
+
+                        <TextBlock Text="The Strokes"
+                                   FontSize="25"
+                                   FontWeight="Light"
+                                   Foreground="#858589"/>
+
+                    </Button>
+
+                </StackPanel>
+
+            </Grid>
+
+        </Grid>
+
+        <Grid x:Name="VinylPanel"
+              Width="1500"
+              Height="1500"
+              Margin="-850,0,0,0"
+              HorizontalAlignment="Left"
+              VerticalAlignment="Center"
+              Panel.ZIndex="10"
+              MouseEnter="VinylPanel_MouseEnter"
+              MouseLeave="VinylPanel_MouseLeave">
+
+            <Grid.RenderTransform>
+                <TranslateTransform x:Name="VinylTransform"
+                                    X="-900"/>
+            </Grid.RenderTransform>
+
+            <Grid.Clip>
+                <EllipseGeometry Center="750,750"
+                                 RadiusX="750"
+                                 RadiusY="750"/>
+            </Grid.Clip>
+
+            <Grid x:Name="VinylSurface"
+                  RenderTransformOrigin="0.5,0.5">
+
+                <Grid.RenderTransform>
+                    <RotateTransform x:Name="VinylRotation"
+                                     Angle="0"/>
+                </Grid.RenderTransform>
+
+                <Grid x:Name="VinylDisc"
+                      Panel.ZIndex="0">
+
+                    <Ellipse>
+                        <Ellipse.Fill>
+                            <RadialGradientBrush Center="0.5,0.5"
+                                                 RadiusX="0.75"
+                                                 RadiusY="0.75">
+                                <GradientStop Color="#34343A" Offset="0"/>
+                                <GradientStop Color="#25252B" Offset="0.48"/>
+                                <GradientStop Color="#17171C" Offset="0.82"/>
+                                <GradientStop Color="#0D0D10" Offset="1"/>
+                            </RadialGradientBrush>
+                        </Ellipse.Fill>
+                    </Ellipse>
+
+                    <Ellipse Margin="25" Stroke="#77777D" StrokeThickness="1" Opacity="0.17"/>
+                    <Ellipse Margin="45" Stroke="#77777D" StrokeThickness="1" Opacity="0.13"/>
+                    <Ellipse Margin="70" Stroke="#77777D" StrokeThickness="1" Opacity="0.12"/>
+                    <Ellipse Margin="100" Stroke="#77777D" StrokeThickness="1" Opacity="0.11"/>
+                    <Ellipse Margin="135" Stroke="#77777D" StrokeThickness="1" Opacity="0.10"/>
+                    <Ellipse Margin="175" Stroke="#77777D" StrokeThickness="1" Opacity="0.09"/>
+                    <Ellipse Margin="220" Stroke="#77777D" StrokeThickness="1" Opacity="0.08"/>
+                    <Ellipse Margin="270" Stroke="#77777D" StrokeThickness="1" Opacity="0.08"/>
+                    <Ellipse Margin="330" Stroke="#77777D" StrokeThickness="1" Opacity="0.07"/>
+                    <Ellipse Margin="400" Stroke="#77777D" StrokeThickness="1" Opacity="0.06"/>
+                    <Ellipse Margin="480" Stroke="#77777D" StrokeThickness="1" Opacity="0.06"/>
+
+                </Grid>
+
+                <ItemsControl x:Name="TrackList"
+                              Width="1500"
+                              Height="1500"
+                              Background="Transparent"
+                              BorderThickness="0"
+                              Panel.ZIndex="2"
+                              Opacity="1"
+                              IsHitTestVisible="True"
+                              PreviewMouseWheel="TrackList_PreviewMouseWheel"
+                              ItemTemplate="{StaticResource LibraryItemTemplate}">
+
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <controls:ArcTrackPanel
+                                CenterX="750"
+                                CenterY="750"
+                                Radius="310"
+                                StartY="402"
+                                EndY="1002"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+
+                    <ItemsControl.ItemContainerStyle>
+                        <Style TargetType="ContentPresenter">
+                            <Setter Property="Width" Value="470"/>
+                            <Setter Property="Height" Value="96"/>
+                        </Style>
+                    </ItemsControl.ItemContainerStyle>
+
+                </ItemsControl>
+
+                <Button Width="410"
+                        Height="410"
+                        Panel.ZIndex="10"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Click="VinylCenter_Click"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Cursor="Hand"
+                        RenderTransformOrigin="0.5,0.5">
+
+                    <Button.RenderTransform>
+                        <RotateTransform x:Name="CenterRotation"
+                                         Angle="0"/>
+                    </Button.RenderTransform>
+
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Grid>
+                                <Ellipse>
+                                    <Ellipse.Fill>
+                                        <RadialGradientBrush>
+                                            <GradientStop Color="#A34B3D" Offset="0"/>
+                                            <GradientStop Color="#52647D" Offset="0.72"/>
+                                            <GradientStop Color="#25252B" Offset="1"/>
+                                        </RadialGradientBrush>
+                                    </Ellipse.Fill>
+                                </Ellipse>
+
+                                <Ellipse Margin="12"
+                                         Stroke="#D5D5D5"
+                                         StrokeThickness="1"
+                                         Opacity="0.18"/>
+
+                                <ContentPresenter
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"/>
+
+                                <Ellipse Width="20"
+                                         Height="20"
+                                         Fill="#111114"
+                                         Stroke="#77777D"
+                                         StrokeThickness="1"
+                                         HorizontalAlignment="Center"
+                                         VerticalAlignment="Center"/>
+                            </Grid>
+                        </ControlTemplate>
+                    </Button.Template>
+
+                    <TextBlock x:Name="CenterButtonText"
+                               Text="THE STROKES"
+                               FontSize="16"
+                               FontWeight="Light"
+                               Foreground="#EEEEEE"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"/>
+
+                </Button>
+
+            </Grid>
+
+        </Grid>
+
+        <!-- Поисковая строка. Область появления невидима и обрабатывается
+             через MainWindow_PreviewMouseMove. -->
+        <Grid x:Name="SearchPanel"
+              Width="460"
+              Height="58"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Top"
+              Margin="0,24,0,0"
+              Panel.ZIndex="200"
+              Opacity="0"
+              Visibility="Collapsed"
+              IsHitTestVisible="False"
+              RenderTransformOrigin="0.5,0">
+
+            <Grid.RenderTransform>
+                <TransformGroup>
+                    <ScaleTransform x:Name="SearchPanelScaleTransform"
+                                    ScaleX="0.72"
+                                    ScaleY="0.70"/>
+                    <TranslateTransform x:Name="SearchPanelTranslateTransform"
+                                        Y="-78"/>
+                </TransformGroup>
+            </Grid.RenderTransform>
+
+            <Border CornerRadius="29"
+                    Background="#29292F"
+                    BorderBrush="#45454D"
+                    BorderThickness="1"
+                    Padding="20,0">
+
+                <Border.Effect>
+                    <DropShadowEffect Color="#8D8D98"
+                                      BlurRadius="9"
+                                      ShadowDepth="0"
+                                      Opacity="0.16"/>
+                </Border.Effect>
+
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="34"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Grid Grid.Column="0"
+                          Width="25"
+                          Height="25"
+                          VerticalAlignment="Center"
+                          HorizontalAlignment="Left"
+                          Background="Transparent"
+                          IsHitTestVisible="True"
+                          Focusable="True"
+                          MouseLeftButtonDown="SearchIcon_MouseLeftButtonDown">
+                        <Grid.RenderTransform>
+                            <ScaleTransform ScaleX="-1"
+                                            CenterX="12.5"
+                                            CenterY="12.5"/>
+                        </Grid.RenderTransform>
+                        <Ellipse Width="15"
+                                 Height="15"
+                                 Stroke="#BFC0C8"
+                                 StrokeThickness="1.7"
+                                 HorizontalAlignment="Left"
+                                 VerticalAlignment="Top"
+                                 Margin="1,1,0,0"/>
+                        <Line X1="13"
+                              Y1="13"
+                              X2="22"
+                              Y2="22"
+                              Stroke="#BFC0C8"
+                              StrokeThickness="1.7"
+                              StrokeStartLineCap="Round"
+                              StrokeEndLineCap="Round"/>
+                    </Grid>
+
+                    <Grid Grid.Column="1">
+                        <TextBox x:Name="SearchTextBox"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 Padding="0"
+                                 Foreground="#F0F0F2"
+                                 CaretBrush="#F0F0F2"
+                                 FontSize="19"
+                                 FontWeight="Light"
+                                 TextOptions.TextHintingMode="Animated"
+                                 VerticalContentAlignment="Center"
+                                 HorizontalContentAlignment="Stretch"
+                                 TextChanged="SearchTextBox_TextChanged"
+                                 GotKeyboardFocus="SearchTextBox_GotKeyboardFocus"/>
+
+                        <TextBlock x:Name="SearchPlaceholder"
+                                   Text="Search tracks, albums or artists"
+                                   Foreground="#85858D"
+                                   FontSize="17"
+                                   FontWeight="Light"
+                                   TextOptions.TextHintingMode="Animated"
+                                   VerticalAlignment="Center"
+                                   IsHitTestVisible="False"
+                                   Visibility="Visible"/>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- Компактный ряд: информация, меню, закрытие. -->
+        <Grid x:Name="WindowMenuHost"
+              Width="124"
+              Height="124"
+              HorizontalAlignment="Right"
+              VerticalAlignment="Top"
+              Margin="0,24,32,0"
+              Panel.ZIndex="100"
+              Background="Transparent">
+
+            <Grid.RowDefinitions>
+                <RowDefinition Height="58"/>
+                <RowDefinition Height="8"/>
+                <RowDefinition Height="58"/>
+            </Grid.RowDefinitions>
+
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="58"/>
+                <ColumnDefinition Width="8"/>
+                <ColumnDefinition Width="58"/>
+            </Grid.ColumnDefinitions>
+
+            <Border x:Name="InfoIconButton"
+                    Grid.Row="0"
+                    Grid.Column="0"
+                    Width="58"
+                    Height="58"
+                    CornerRadius="29"
+                    Background="#29292F"
+                    BorderBrush="#45454D"
+                    BorderThickness="1"
+                    Opacity="0"
+                    IsHitTestVisible="False"
+                    ToolTip="Информация о треке"
+                    RenderTransformOrigin="0.5,0.5">
+
+                <Border.RenderTransform>
+                    <ScaleTransform x:Name="InfoIconScaleTransform"
+                                    ScaleX="0.97"
+                                    ScaleY="0.97"/>
+                </Border.RenderTransform>
+
+                <Grid Width="24"
+                      Height="24"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center">
+                    <TextBlock Text="i"
+                               FontSize="25"
+                               FontWeight="Light"
+                               Foreground="#E8E8EC"
+                               TextAlignment="Center"
+                               VerticalAlignment="Center"
+                               HorizontalAlignment="Center"/>
+                </Grid>
+            </Border>
+
+            <Border x:Name="WindowMenuIconButton"
+                    Grid.Row="0"
+                    Grid.Column="2"
+                    Width="58"
+                    Height="58"
+                    CornerRadius="29"
+                    Background="#29292F"
+                    BorderBrush="#45454D"
+                    BorderThickness="1"
+                    Opacity="0"
+                    IsHitTestVisible="False"
+                    RenderTransformOrigin="0.5,0.5">
+
+                <Border.RenderTransform>
+                    <ScaleTransform x:Name="WindowMenuIconScaleTransform"
+                                    ScaleX="0.97"
+                                    ScaleY="0.97"/>
+                </Border.RenderTransform>
+
+                <Grid Width="24"
+                      Height="22"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0"
+                            Width="23"
+                            Height="2"
+                            CornerRadius="1"
+                            Background="#E8E8EC"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"/>
+                    <Border Grid.Row="1"
+                            Width="23"
+                            Height="2"
+                            CornerRadius="1"
+                            Background="#E8E8EC"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"/>
+                    <Border Grid.Row="2"
+                            Width="23"
+                            Height="2"
+                            CornerRadius="1"
+                            Background="#E8E8EC"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"/>
+                </Grid>
+            </Border>
+
+            <Border x:Name="WindowMenuDropDown"
+                    Grid.Row="2"
+                    Grid.Column="2"
+                    Width="58"
+                    Height="58"
+                    CornerRadius="29"
+                    Background="#29292F"
+                    BorderBrush="#45454D"
+                    BorderThickness="1"
+                    Visibility="Collapsed"
+                    Opacity="0"
+                    RenderTransformOrigin="0.5,0.5">
+
+                <Border.RenderTransform>
+                    <TranslateTransform x:Name="WindowMenuDropDownTransform"
+                                        Y="-6"/>
+                </Border.RenderTransform>
+
+                <Button Width="58"
+                        Height="58"
+                        Padding="0"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Cursor="Hand"
+                        FocusVisualStyle="{x:Null}"
+                        Click="CloseApplication_Click">
+
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border Background="{TemplateBinding Background}"
+                                    CornerRadius="29">
+                                <ContentPresenter
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"/>
+                            </Border>
+                        </ControlTemplate>
+                    </Button.Template>
+
+                    <Canvas Width="22"
+                            Height="22">
+                        <Line X1="4"
+                              Y1="4"
+                              X2="18"
+                              Y2="18"
+                              Stroke="#E8E8EC"
+                              StrokeThickness="2.1"
+                              StrokeStartLineCap="Round"
+                              StrokeEndLineCap="Round"/>
+                        <Line X1="18"
+                              Y1="4"
+                              X2="4"
+                              Y2="18"
+                              Stroke="#E8E8EC"
+                              StrokeThickness="2.1"
+                              StrokeStartLineCap="Round"
+                              StrokeEndLineCap="Round"/>
+                    </Canvas>
+                </Button>
+            </Border>
+        </Grid>
+    </Grid>
+
+</Window>

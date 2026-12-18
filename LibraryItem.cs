@@ -1,0 +1,105 @@
+﻿
+using System;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+
+namespace playerr
+{
+    public class LibraryItem : Animatable
+    {
+        public static readonly DependencyProperty ItemOpacityProperty =
+            DependencyProperty.Register(
+                nameof(ItemOpacity),
+                typeof(double),
+                typeof(LibraryItem),
+                new PropertyMetadata(1.0));
+
+        public string Title { get; set; } = string.Empty;
+
+        public string Subtitle { get; set; } = string.Empty;
+
+        // Идентификаторы сохраняются из SQLite.
+        public Guid? TrackId { get; set; }
+
+        public Guid? AlbumTrackId { get; set; }
+
+        // Старые одиночные свойства оставлены для совместимости
+        // с существующей логикой интерфейса и поиска.
+        public string? AlbumId { get; set; }
+
+        public string? ArtistId { get; set; }
+
+        // Полные наборы связей. Один трек может принадлежать
+        // нескольким альбомам и иметь нескольких исполнителей.
+        public IReadOnlyList<string> AlbumIds { get; set; }
+            = Array.Empty<string>();
+
+        public IReadOnlyList<string> ArtistIds { get; set; }
+            = Array.Empty<string>();
+
+        public bool IsAlbumEntry { get; set; } = false;
+
+        public bool IsActive { get; set; } = true;
+
+        public TranslateTransform EntryTransform { get; } =
+            new TranslateTransform();
+
+        public double ItemOpacity
+        {
+            get => (double)GetValue(ItemOpacityProperty);
+            set => SetValue(ItemOpacityProperty, value);
+        }
+
+        public Cursor ItemCursor =>
+            IsActive ? Cursors.Hand : Cursors.Arrow;
+
+        public LibraryItem()
+        {
+        }
+
+        public LibraryItem(
+            string title,
+            string subtitle,
+            bool isActive = true,
+            double itemOpacity = 1.0,
+            string? albumId = null,
+            string? artistId = null,
+            bool isAlbumEntry = false,
+            Guid? trackId = null,
+            IReadOnlyList<string>? artistIds = null,
+            IReadOnlyList<string>? albumIds = null,
+            Guid? albumTrackId = null)
+        {
+            Title = title;
+            Subtitle = subtitle;
+            IsActive = isActive;
+            ItemOpacity = itemOpacity;
+
+            AlbumId = albumId;
+            ArtistId = artistId;
+            IsAlbumEntry = isAlbumEntry;
+
+            TrackId = trackId;
+            AlbumTrackId = albumTrackId;
+
+            ArtistIds = artistIds ??
+                (string.IsNullOrWhiteSpace(artistId)
+                    ? Array.Empty<string>()
+                    : new[] { artistId });
+
+            AlbumIds = albumIds ??
+                (string.IsNullOrWhiteSpace(albumId)
+                    ? Array.Empty<string>()
+                    : new[] { albumId });
+        }
+
+        protected override Freezable CreateInstanceCore()
+        {
+            return new LibraryItem();
+        }
+    }
+}

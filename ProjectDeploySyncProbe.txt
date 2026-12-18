@@ -1,0 +1,3 @@
+PLAYERR PROJECT DEPLOY TEST
+This temporary file was created in Dropbox to verify automatic delivery into the Visual Studio working folder.
+Marker: PLAYERR-DEPLOY-2026-12-18-1501
