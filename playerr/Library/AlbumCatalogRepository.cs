@@ -132,6 +132,8 @@ namespace playerr.Library
 
             _database.Initialize();
 
+            int removedDuplicateAlbumCount = 0;
+
             lock (_writeLock)
             {
                 using SqliteConnection connection =
@@ -178,7 +180,7 @@ namespace playerr.Library
                 // идентичности могут остаться рядом с актуальными строками.
                 // Удаляем только записи без признаков отдельного издания,
                 // чья идентичность совпадает с текущим кандидатом.
-                int removedDuplicateAlbumCount =
+                removedDuplicateAlbumCount =
                     AlbumCatalogDuplicateCleanup.RemoveSupersededDuplicates(
                         connection,
                         transaction,
