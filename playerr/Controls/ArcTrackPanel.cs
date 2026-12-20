@@ -546,6 +546,7 @@ namespace playerr.Controls
 
             double pathRadius =
                 Radius +
+                ThumbnailRadius +
                 pathRadiusAddition;
 
             for (int i = 0; i < count; i++)
