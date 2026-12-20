@@ -491,6 +491,18 @@ namespace playerr
 
                 if (targetSearchMode && expectedSearchQuery != null)
                     _lastAppliedSearchQuery = expectedSearchQuery;
+
+                if (targetSearchMode &&
+                    targetSearchAlbumsMode &&
+                    string.Equals(
+                        _currentSearchQuery.Trim(),
+                        "слава кпсс",
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    ShowArtistAlbumsDiagnostic(
+                        targetItems,
+                        finalSequence);
+                }
             }
             finally
             {
