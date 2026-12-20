@@ -19,8 +19,8 @@ namespace playerr.Controls
         private const double ItemHeight = 96.0;
         private const double ThumbnailRadius = 42.0;
 
-        private const double FadeStart = 350.0;
-        private const double FadeEnd = 500.0;
+        private const double FadeStart = 288.0;
+        private const double FadeEnd = 332.0;
 
         private const double CacheRows = 1.0;
         private const double DiscRadius = 750.0;
@@ -486,7 +486,7 @@ namespace playerr.Controls
             double absoluteDistance,
             double pathRadius)
         {
-            const double joinDistance = 300.0;
+            const double joinDistance = 332.0;
             const double continuationRadius = 1500.0;
 
             if (absoluteDistance <= joinDistance)
