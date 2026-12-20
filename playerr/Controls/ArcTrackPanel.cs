@@ -546,7 +546,6 @@ namespace playerr.Controls
 
             double pathRadius =
                 Radius +
-                ThumbnailRadius +
                 pathRadiusAddition;
 
             for (int i = 0; i < count; i++)
@@ -584,7 +583,6 @@ namespace playerr.Controls
                 double x =
                     CenterX +
                     horizontalDistance -
-                    ThumbnailRadius -
                     42.0;
 
                 double y =
