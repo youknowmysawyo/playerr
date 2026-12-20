@@ -334,6 +334,17 @@ namespace playerr
         {
             var result = new List<LibraryItem>();
 
+            // Альбомы из активного списка не должны повторяться
+            // в хвосте, который переносится из предыдущего списка.
+            // Проверяем AlbumId, чтобы не скрывать разные издания
+            // с одинаковым отображаемым названием.
+            var usedAlbumIds = activeItems
+                .Where(item =>
+                    item.IsAlbumEntry &&
+                    !string.IsNullOrWhiteSpace(item.AlbumId))
+                .Select(item => item.AlbumId!)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
             foreach (LibraryItem item in activeItems)
             {
                 result.Add(
@@ -365,6 +376,15 @@ namespace playerr
                  i++)
             {
                 LibraryItem item = previousSequence[i];
+
+                // Старый альбом, который уже есть в целевом списке,
+                // нельзя повторно добавлять как продолжение перехода.
+                if (item.IsAlbumEntry &&
+                    !string.IsNullOrWhiteSpace(item.AlbumId) &&
+                    !usedAlbumIds.Add(item.AlbumId))
+                {
+                    continue;
+                }
 
                 result.Add(
                     CopyLibraryItem(
