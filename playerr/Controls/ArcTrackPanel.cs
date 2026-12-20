@@ -486,7 +486,7 @@ namespace playerr.Controls
             double absoluteDistance,
             double pathRadius)
         {
-            const double joinDistance = 280.0;
+            const double joinDistance = 300.0;
             const double continuationRadius = 1500.0;
 
             if (absoluteDistance <= joinDistance)
@@ -584,7 +584,6 @@ namespace playerr.Controls
                 double x =
                     CenterX +
                     horizontalDistance -
-                    ThumbnailRadius -
                     42.0;
 
                 double y =
