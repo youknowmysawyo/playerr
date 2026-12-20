@@ -17,7 +17,7 @@ namespace playerr.Controls
     {
         private const double ItemWidth = 470.0;
         private const double ItemHeight = 96.0;
-        private const double ThumbnailRadius = 38.0;
+        private const double ThumbnailRadius = 42.0;
 
         private const double FadeStart = 350.0;
         private const double FadeEnd = 500.0;
@@ -82,7 +82,7 @@ namespace playerr.Controls
                 typeof(double),
                 typeof(ArcTrackPanel),
                 new FrameworkPropertyMetadata(
-                    310.0,
+                    332.0,
                     FrameworkPropertyMetadataOptions.AffectsArrange));
 
         public static readonly DependencyProperty StartYProperty =
@@ -91,7 +91,7 @@ namespace playerr.Controls
                 typeof(double),
                 typeof(ArcTrackPanel),
                 new FrameworkPropertyMetadata(
-                    402.0,
+                    414.0,
                     FrameworkPropertyMetadataOptions.AffectsArrange,
                     OnRealizationGeometryChanged));
 
@@ -101,7 +101,7 @@ namespace playerr.Controls
                 typeof(double),
                 typeof(ArcTrackPanel),
                 new FrameworkPropertyMetadata(
-                    1002.0,
+                    990.0,
                     FrameworkPropertyMetadataOptions.AffectsArrange,
                     OnRealizationGeometryChanged));
 
@@ -486,7 +486,7 @@ namespace playerr.Controls
             double absoluteDistance,
             double pathRadius)
         {
-            const double joinDistance = 280.0;
+            const double joinDistance = 300.0;
             const double continuationRadius = 1500.0;
 
             if (absoluteDistance <= joinDistance)
@@ -540,14 +540,10 @@ namespace playerr.Controls
             if (generator == null)
                 return finalSize;
 
-            const double pathRadiusAddition = 14.0;
-
             double spacing = (EndY - StartY) / 6.0;
 
-            double pathRadius =
-                Radius +
-                ThumbnailRadius +
-                pathRadiusAddition;
+            // Radius задаёт радиус окружности именно для центров обложек.
+            double pathRadius = Radius;
 
             for (int i = 0; i < count; i++)
             {
@@ -581,11 +577,13 @@ namespace playerr.Controls
                         absoluteDistance,
                         pathRadius);
 
+                // Учитываем внутренний отступ шаблона кнопки (4 px),
+                // чтобы центр квадратной обложки лежал на окружности.
                 double x =
                     CenterX +
                     horizontalDistance -
                     ThumbnailRadius -
-                    42.0;
+                    4.0;
 
                 double y =
                     rowCenterY -
