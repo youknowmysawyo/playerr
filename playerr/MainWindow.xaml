@@ -68,8 +68,8 @@
                     </Grid.ColumnDefinitions>
 
                     <Border Grid.Column="0"
-                            Width="76"
-                            Height="76"
+                            Width="84"
+                            Height="84"
                             CornerRadius="4"
                             HorizontalAlignment="Left"
                             VerticalAlignment="Center"
@@ -305,9 +305,9 @@
                             <controls:ArcTrackPanel
                                 CenterX="750"
                                 CenterY="750"
-                                Radius="310"
-                                StartY="402"
-                                EndY="1002"/>
+                                Radius="332"
+                                StartY="414"
+                                EndY="990"/>
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
 
