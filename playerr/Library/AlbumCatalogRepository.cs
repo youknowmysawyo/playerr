@@ -18,14 +18,18 @@ namespace playerr.Library
 
         public int AlbumTrackLinkCount { get; }
 
+        public int RemovedDuplicateAlbumCount { get; }
+
         internal AlbumCatalogSaveResult(
             int albumCount,
             int albumArtistLinkCount,
-            int albumTrackLinkCount)
+            int albumTrackLinkCount,
+            int removedDuplicateAlbumCount = 0)
         {
             AlbumCount = albumCount;
             AlbumArtistLinkCount = albumArtistLinkCount;
             AlbumTrackLinkCount = albumTrackLinkCount;
+            RemovedDuplicateAlbumCount = removedDuplicateAlbumCount;
         }
     }
 
@@ -128,6 +132,8 @@ namespace playerr.Library
 
             _database.Initialize();
 
+            int removedDuplicateAlbumCount = 0;
+
             lock (_writeLock)
             {
                 using SqliteConnection connection =
@@ -170,6 +176,16 @@ namespace playerr.Library
                     transaction,
                     trackLinks);
 
+                // После пересборки старые AlbumId от прежних правил
+                // идентичности могут остаться рядом с актуальными строками.
+                // Удаляем только записи без признаков отдельного издания,
+                // чья идентичность совпадает с текущим кандидатом.
+                removedDuplicateAlbumCount =
+                    AlbumCatalogDuplicateCleanup.RemoveSupersededDuplicates(
+                        connection,
+                        transaction,
+                        candidates);
+
 
                 // Контроль результата выполняется до COMMIT.
                 EnsureAlbumRowsExist(
@@ -197,7 +213,8 @@ namespace playerr.Library
             return new AlbumCatalogSaveResult(
                 albums.Length,
                 artistLinkCount,
-                trackLinkCount);
+                trackLinkCount,
+                removedDuplicateAlbumCount);
         }
 
 
