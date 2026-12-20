@@ -11,7 +11,7 @@ namespace playerr.Library
     /// </summary>
     public sealed class LibraryMetadataRepository
     {
-        public const int CurrentAlbumCatalogVersion = 2;
+        public const int CurrentAlbumCatalogVersion = 3;
 
         private const string AlbumCatalogVersionKey =
             "AlbumCatalogVersion";
