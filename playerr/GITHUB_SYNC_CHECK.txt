@@ -1,0 +1,5 @@
+GITHUB SYNC CHECK
+
+This temporary file verifies that commits made in GitHub are received by the local Visual Studio project through Fetch and Pull.
+
+It contains no application code and is safe to remove after the test.
