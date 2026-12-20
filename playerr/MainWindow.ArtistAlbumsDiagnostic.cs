@@ -20,11 +20,14 @@ namespace playerr
             report.AppendLine(
                 $"Исходная выдача: {sourceItems.Count} строк.");
 
+            int distinctSourceAlbumIds = sourceItems
+                .Where(item => !string.IsNullOrWhiteSpace(item.AlbumId))
+                .Select(item => item.AlbumId)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Count();
+
             report.AppendLine(
-                $"Различных AlbumId: {sourceItems" +
-                ".Where(item => !string.IsNullOrWhiteSpace(item.AlbumId))" +
-                ".Select(item => item.AlbumId)" +
-                ".Distinct(StringComparer.OrdinalIgnoreCase).Count()}");
+                $"Различных AlbumId: {distinctSourceAlbumIds}.");
 
             AppendDuplicateGroups(
                 report,
