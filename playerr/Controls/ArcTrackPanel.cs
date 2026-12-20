@@ -585,7 +585,7 @@ namespace playerr.Controls
                     CenterX +
                     horizontalDistance -
                     ThumbnailRadius -
-                    42.0;
+                    60.0;
 
                 double y =
                     rowCenterY -
