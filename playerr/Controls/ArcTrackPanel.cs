@@ -482,6 +482,100 @@ namespace playerr.Controls
         }
 
 
+        private const double OuterVerticalSpacingRatio = 0.85;
+
+        private const double RowHitTestHeight = 80.0;
+
+        private static readonly Geometry RowHitTestClip =
+            CreateRowHitTestClip();
+
+        private static Geometry CreateRowHitTestClip()
+        {
+            double top =
+                (ItemHeight - RowHitTestHeight) / 2.0;
+
+            var geometry =
+                new RectangleGeometry(
+                    new Rect(
+                        -100000.0,
+                        top,
+                        200000.0,
+                        RowHitTestHeight));
+
+            geometry.Freeze();
+
+            return geometry;
+        }
+
+        private static double CompressOuterVerticalDistance(
+            double distance,
+            double spacing)
+        {
+            if (!double.IsFinite(distance) ||
+                !double.IsFinite(spacing) ||
+                spacing <= 0)
+            {
+                return distance;
+            }
+
+            double absoluteDistance = Math.Abs(distance);
+
+            // Три центральные позиции 3-4-5 сохраняют исходный шаг.
+            if (absoluteDistance <= spacing)
+                return distance;
+
+            double rowDistance = absoluteDistance / spacing;
+            double compressedRowDistance;
+
+            if (rowDistance <= 2.0)
+            {
+                // Плавно переходим от исходного шага к 85%,
+                // не создавая скачка скорости при прокрутке.
+                double progress = rowDistance - 1.0;
+                double progressSquared = progress * progress;
+                double progressCubed = progressSquared * progress;
+
+                double h00 =
+                    2.0 * progressCubed -
+                    3.0 * progressSquared +
+                    1.0;
+
+                double h10 =
+                    progressCubed -
+                    2.0 * progressSquared +
+                    progress;
+
+                double h01 =
+                    -2.0 * progressCubed +
+                    3.0 * progressSquared;
+
+                double h11 =
+                    progressCubed -
+                    progressSquared;
+
+                compressedRowDistance =
+                    h00 +
+                    h10 +
+                    h01 * (1.0 + OuterVerticalSpacingRatio) +
+                    h11 * OuterVerticalSpacingRatio;
+            }
+            else
+            {
+                compressedRowDistance =
+                    1.0 +
+                    OuterVerticalSpacingRatio +
+                    (rowDistance - 2.0) * OuterVerticalSpacingRatio;
+            }
+
+            double compressedDistance =
+                compressedRowDistance * spacing;
+
+            return distance < 0
+                ? -compressedDistance
+                : compressedDistance;
+        }
+
+
         private static double CalculateHorizontalDistance(
             double absoluteDistance,
             double pathRadius)
@@ -587,8 +681,16 @@ namespace playerr.Controls
                     ThumbnailRadius -
                     42.0;
 
+                // Меняем только вертикальную координату.
+                // Горизонтальная координата выше рассчитывается по исходной дуге.
+                double visualDistanceY =
+                    CompressOuterVerticalDistance(
+                        distanceY,
+                        spacing);
+
                 double y =
-                    rowCenterY -
+                    CenterY +
+                    visualDistanceY -
                     ItemHeight / 2.0;
 
                 double opacity = 1.0;
@@ -629,6 +731,11 @@ namespace playerr.Controls
                 opacity *= edgeOpacity;
 
                 child.Opacity = opacity;
+
+                // Визуальный контент помещается в центральные 80 px строки.
+                // Обрезка также не даёт областям нажатия соседних строк
+                // перекрываться после вертикального сжатия.
+                child.Clip = RowHitTestClip;
 
                 child.Arrange(
                     new Rect(
