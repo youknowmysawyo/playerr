@@ -482,7 +482,30 @@ namespace playerr.Controls
         }
 
 
-        private const double OuterVerticalSpacingRatio = 0.8;
+        private const double OuterVerticalSpacingRatio = 0.85;
+
+        private const double RowHitTestHeight = 80.0;
+
+        private static readonly Geometry RowHitTestClip =
+            CreateRowHitTestClip();
+
+        private static Geometry CreateRowHitTestClip()
+        {
+            double top =
+                (ItemHeight - RowHitTestHeight) / 2.0;
+
+            var geometry =
+                new RectangleGeometry(
+                    new Rect(
+                        -100000.0,
+                        top,
+                        200000.0,
+                        RowHitTestHeight));
+
+            geometry.Freeze();
+
+            return geometry;
+        }
 
         private static double CompressOuterVerticalDistance(
             double distance,
@@ -506,7 +529,7 @@ namespace playerr.Controls
 
             if (rowDistance <= 2.0)
             {
-                // Плавно переходим от исходного шага к 80%,
+                // Плавно переходим от исходного шага к 85%,
                 // не создавая скачка скорости при прокрутке.
                 double progress = rowDistance - 1.0;
                 double progressSquared = progress * progress;
@@ -708,6 +731,11 @@ namespace playerr.Controls
                 opacity *= edgeOpacity;
 
                 child.Opacity = opacity;
+
+                // Визуальный контент помещается в центральные 80 px строки.
+                // Обрезка также не даёт областям нажатия соседних строк
+                // перекрываться после вертикального сжатия.
+                child.Clip = RowHitTestClip;
 
                 child.Arrange(
                     new Rect(
