@@ -482,6 +482,65 @@ namespace playerr.Controls
         }
 
 
+        private const double OuterSpacingEndRatio = 0.70;
+        private const double OuterSpacingTransitionRows = 3.0;
+
+
+        private static double CompressOuterVerticalDistance(
+            double distance,
+            double spacing)
+        {
+            if (!double.IsFinite(distance) ||
+                !double.IsFinite(spacing) ||
+                spacing <= 0)
+            {
+                return distance;
+            }
+
+            double absoluteDistance = Math.Abs(distance);
+
+            // Центральные строки 3-4-5 сохраняют исходное положение.
+            if (absoluteDistance <= spacing)
+                return distance;
+
+            double rowDistance = absoluteDistance / spacing;
+
+            // По мере удаления от центра шаг плавно уменьшается:
+            // 100%, 95%, 85%, 75%, затем стабилизируется на 70%.
+            double transitionProgress = Math.Min(
+                rowDistance - 1.0,
+                OuterSpacingTransitionRows);
+
+            double ratioDrop =
+                (1.0 - OuterSpacingEndRatio) /
+                OuterSpacingTransitionRows;
+
+            double compressedRowDistance =
+                1.0 +
+                transitionProgress -
+                0.5 * ratioDrop *
+                transitionProgress *
+                transitionProgress;
+
+            double transitionEndRow =
+                1.0 + OuterSpacingTransitionRows;
+
+            if (rowDistance > transitionEndRow)
+            {
+                compressedRowDistance +=
+                    OuterSpacingEndRatio *
+                    (rowDistance - transitionEndRow);
+            }
+
+            double compressedDistance =
+                compressedRowDistance * spacing;
+
+            return distance < 0
+                ? -compressedDistance
+                : compressedDistance;
+        }
+
+
         private static double CalculateHorizontalDistance(
             double absoluteDistance,
             double pathRadius)
@@ -587,8 +646,16 @@ namespace playerr.Controls
                     ThumbnailRadius -
                     42.0;
 
+                // Горизонтальная координата выше остаётся исходной.
+                // Сжимаем только вертикальное расстояние от центра пластинки.
+                double visualDistanceY =
+                    CompressOuterVerticalDistance(
+                        distanceY,
+                        spacing);
+
                 double y =
-                    rowCenterY -
+                    CenterY +
+                    visualDistanceY -
                     ItemHeight / 2.0;
 
                 double opacity = 1.0;
