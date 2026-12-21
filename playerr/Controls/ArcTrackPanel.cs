@@ -16,7 +16,7 @@ namespace playerr.Controls
     public class ArcTrackPanel : VirtualizingPanel
     {
         private const double ItemWidth = 470.0;
-        private const double ItemHeight = 96.0;
+        private const double ItemHeight = 84.0;
         private const double ThumbnailRadius = 38.0;
 
         private const double FadeStart = 350.0;
@@ -91,7 +91,7 @@ namespace playerr.Controls
                 typeof(double),
                 typeof(ArcTrackPanel),
                 new FrameworkPropertyMetadata(
-                    402.0,
+                    456.0,
                     FrameworkPropertyMetadataOptions.AffectsArrange,
                     OnRealizationGeometryChanged));
 
@@ -101,7 +101,7 @@ namespace playerr.Controls
                 typeof(double),
                 typeof(ArcTrackPanel),
                 new FrameworkPropertyMetadata(
-                    1002.0,
+                    960.0,
                     FrameworkPropertyMetadataOptions.AffectsArrange,
                     OnRealizationGeometryChanged));
 

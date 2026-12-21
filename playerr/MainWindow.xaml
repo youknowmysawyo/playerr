@@ -51,7 +51,7 @@
         <DataTemplate x:Key="LibraryItemTemplate">
             <Button Style="{StaticResource TrackButtonStyle}"
                     Width="470"
-                    Height="96"
+                    Height="84"
                     IsEnabled="{Binding IsActive}"
                     Opacity="{Binding ItemOpacity}"
                     Cursor="{Binding ItemCursor}"
@@ -60,7 +60,7 @@
                     RenderTransform="{Binding EntryTransform}">
 
                 <Grid Width="462"
-                      Height="88">
+                      Height="76">
 
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="84"/>
@@ -306,15 +306,15 @@
                                 CenterX="750"
                                 CenterY="750"
                                 Radius="310"
-                                StartY="402"
-                                EndY="1002"/>
+                                StartY="456"
+                                EndY="960"/>
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
 
                     <ItemsControl.ItemContainerStyle>
                         <Style TargetType="ContentPresenter">
                             <Setter Property="Width" Value="470"/>
-                            <Setter Property="Height" Value="96"/>
+                            <Setter Property="Height" Value="84"/>
                         </Style>
                     </ItemsControl.ItemContainerStyle>
 
