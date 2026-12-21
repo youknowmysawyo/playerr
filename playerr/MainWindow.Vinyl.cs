@@ -308,7 +308,7 @@ namespace playerr
             coverProgress = Math.Max(0, Math.Min(1, coverProgress));
 
             double coverEaseDerivative = _vinylMotionOpening
-                ? 3.0 * Math.Pow(1.0 - coverProgress, 2.0)
+                ? 6.0 * coverProgress * (1.0 - coverProgress)
                 : 4.0 * Math.Pow(1.0 - coverProgress, 3.0);
 
             coverVelocity =
@@ -382,9 +382,11 @@ namespace playerr
             // При развороте обложка тоже участвует в фазе торможения
             // с её собственной фактической скоростью.
             _coverStartProgress =
-                opening || reverseFromActiveMotion
+                reverseFromActiveMotion
                     ? 0
-                    : CoverMotionDelayRatio;
+                    : opening
+                        ? CoverMotionOpenDelayRatio
+                        : CoverMotionCloseDelayRatio;
 
             _vinylReverseBrakePhase = reverseFromActiveMotion;
             _vinylReverseReturnPhase = false;
@@ -587,7 +589,8 @@ namespace playerr
 
             double coverEased =
                 _vinylMotionOpening
-                    ? 1.0 - Math.Pow(1.0 - coverProgress, 3.0)
+                    ? coverProgress * coverProgress *
+                      (3.0 - 2.0 * coverProgress)
                     : 1.0 - Math.Pow(1.0 - coverProgress, 4.0);
 
             CoverTransform.X =
