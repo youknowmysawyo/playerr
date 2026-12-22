@@ -360,7 +360,9 @@ namespace playerr
                 SyncProgressText.Visibility = Visibility.Visible;
                 SyncProgressText.Text = "Подготовка";
 
-                SyncCurrentFileText.Visibility = Visibility.Collapsed;
+                // Во время синхронизации строка текущего файла всегда
+                // занимает фиксированное место, даже между этапами сканирования.
+                SyncCurrentFileText.Visibility = Visibility.Visible;
                 SyncCurrentFileText.Text = string.Empty;
 
                 SyncNowButton.IsEnabled = false;
@@ -511,7 +513,9 @@ namespace playerr
             }
             else
             {
-                SyncProgressBar.Visibility = Visibility.Collapsed;
+                // Не схлопываем строку индикатора на этапах без счётчика:
+                // высота окна остаётся неизменной на протяжении синхронизации.
+                SyncProgressBar.Visibility = Visibility.Hidden;
                 SyncProgressText.Visibility = Visibility.Visible;
                 SyncProgressText.Text = progress.Stage;
             }
@@ -529,8 +533,11 @@ namespace playerr
             }
             else
             {
+                // Оставляем фиксированную двухстрочную область на месте,
+                // чтобы окно не меняло высоту между файлами и этапами.
+                SyncCurrentFileText.Text = string.Empty;
                 SyncCurrentFileText.Visibility =
-                    Visibility.Collapsed;
+                    Visibility.Visible;
             }
         }
 

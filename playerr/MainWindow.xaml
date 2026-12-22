@@ -784,7 +784,8 @@
                                Foreground="#92929B"
                                FontSize="10"
                                TextWrapping="Wrap"
-                               MaxHeight="36"
+                               TextTrimming="CharacterEllipsis"
+                               Height="24"
                                Margin="0,4,0,0"
                                Visibility="Collapsed"/>
 
