@@ -272,7 +272,14 @@
                 </Border.Background>
 
                 <Grid>
-                    <TextBlock Text="PLAYERR"
+                    <Image x:Name="AlbumCoverImage"
+                           Stretch="UniformToFill"
+                           Visibility="Collapsed"
+                           IsHitTestVisible="False"
+                           SnapsToDevicePixels="True"/>
+
+                    <TextBlock x:Name="AlbumCoverPlaceholder"
+                               Text="PLAYERR"
                                FontSize="32"
                                FontWeight="Light"
                                Foreground="#E8E8E8"
@@ -290,7 +297,8 @@
 
                 <StackPanel VerticalAlignment="Bottom">
 
-                    <TextBlock Text="Going Shopping"
+                    <TextBlock x:Name="CurrentTrackTitleText"
+                               Text="Going Shopping"
                                FontSize="38"
                                FontWeight="Light"
                                Foreground="#F1F1F1"
@@ -300,7 +308,8 @@
                             Padding="0"
                             Click="Artist_Click">
 
-                        <TextBlock Text="The Strokes"
+                        <TextBlock x:Name="CurrentTrackArtistText"
+                                   Text="The Strokes"
                                    FontSize="25"
                                    FontWeight="Light"
                                    Foreground="#858589"/>
