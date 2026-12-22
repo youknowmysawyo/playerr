@@ -864,7 +864,7 @@ namespace playerr
             int animationVersion =
                 ++_syncIconAnimationVersion;
 
-            AnimateMenuBranchIconOut(
+            AnimateTopIconOut(
                 SyncIconButton,
                 SyncIconScaleTransform,
                 () =>
@@ -952,6 +952,55 @@ namespace playerr
         }
 
 
+        private static void AnimateSyncPopupOut(
+            FrameworkElement element,
+            ScaleTransform scale,
+            Action? completed = null)
+        {
+            // Сохраняем прежнюю анимацию самого окна синхронизации:
+            // её скорость и характер пользователь уже одобрил.
+            var fade = new DoubleAnimation
+            {
+                From = element.Opacity,
+                To = 0.0,
+                Duration = TimeSpan.FromMilliseconds(220),
+                EasingFunction = new CubicEase
+                {
+                    EasingMode = EasingMode.EaseInOut
+                }
+            };
+
+            var scaleX = new DoubleAnimation
+            {
+                From = scale.ScaleX,
+                To = 0.94,
+                Duration = TimeSpan.FromMilliseconds(220),
+                EasingFunction = new CubicEase
+                {
+                    EasingMode = EasingMode.EaseInOut
+                }
+            };
+
+            var scaleY = new DoubleAnimation
+            {
+                From = scale.ScaleY,
+                To = 0.94,
+                Duration = TimeSpan.FromMilliseconds(220),
+                EasingFunction = new CubicEase
+                {
+                    EasingMode = EasingMode.EaseInOut
+                }
+            };
+
+            if (completed != null)
+                scaleY.Completed += (_, _) => completed();
+
+            element.BeginAnimation(UIElement.OpacityProperty, fade);
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleX);
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleY);
+        }
+
+
         private void HideSyncPopup()
         {
             if (!_syncPopupVisible ||
@@ -964,7 +1013,7 @@ namespace playerr
             int animationVersion =
                 ++_syncPopupAnimationVersion;
 
-            AnimateTopIconOut(
+            AnimateSyncPopupOut(
                 SyncPopupPanel,
                 SyncPopupScaleTransform,
                 () =>
