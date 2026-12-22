@@ -782,6 +782,10 @@ namespace playerr
                     }
                     else
                     {
+                        // Ручной ввод поискового запроса снова делает список
+                        // временной поисковой выдачей, а не сохранённым просмотром артиста.
+                        _isArtistBrowseMode = false;
+
                         if (_searchOriginSnapshot == null && !_isSearchMode)
                             CaptureSearchOrigin();
 
@@ -935,6 +939,7 @@ namespace playerr
                 snapshot?.SearchAlbumReturnAlbumResults.ToList() ?? new List<LibraryItem>();
             _searchOriginSnapshot = null;
             _isSearchMode = false;
+            _isArtistBrowseMode = false;
             _searchArtistId = null;
             _searchArtistName = string.Empty;
             _searchShowsAlbums = false;
@@ -997,6 +1002,7 @@ namespace playerr
             _searchAlbumReturnAlbumResults = snapshot.SearchAlbumReturnAlbumResults.ToList();
             _searchOriginSnapshot = null;
             _isSearchMode = false;
+            _isArtistBrowseMode = false;
             _searchArtistId = null;
             _searchArtistName = string.Empty;
             _searchShowsAlbums = false;
