@@ -133,6 +133,7 @@ namespace playerr
             StopScrolling();
 
             _isVinylOpen = true;
+            SetPlaybackTimelineVisible(false);
             _isVinylClosing = false;
             _isVinylAnimating = true;
             _hasDisplayedVinylList = true;
@@ -218,6 +219,7 @@ namespace playerr
             _isBrakingBeforeVinylClose = false;
             _closeAfterScrollBrake = false;
             _isVinylOpen = false;
+            SetPlaybackTimelineVisible(true);
             _isVinylClosing = true;
             _isVinylAnimating = true;
 
