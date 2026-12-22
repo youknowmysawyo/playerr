@@ -946,8 +946,7 @@ namespace playerr
             _pendingSearchQuery = string.Empty;
             _lastAppliedSearchQuery = string.Empty;
             _searchClosingWithVinyl = false;
-            CenterButtonText.Text =
-                _isAlbumsMode ? "ALBUMS" : "THE STROKES";
+            CenterButtonText.Text = GetCenterButtonLabel();
         }
 
         private async Task RestoreSearchOriginAsync()
@@ -1005,8 +1004,7 @@ namespace playerr
             _searchAlbumResults.Clear();
             _searchTrackListOffset = 0;
             _searchAlbumListOffset = 0;
-            CenterButtonText.Text =
-                _isAlbumsMode ? "ALBUMS" : "THE STROKES";
+            CenterButtonText.Text = GetCenterButtonLabel();
         }
 
         private static bool AreSearchItemListsEquivalent(
@@ -1281,17 +1279,27 @@ namespace playerr
                 ArtistId = artistId,
                 ArtistName = artistName,
                 TrackResults = _tracks
-                    .Where(item => string.Equals(
-                        item.ArtistId,
-                        artistId,
-                        StringComparison.OrdinalIgnoreCase))
+                    .Where(item =>
+                        string.Equals(
+                            item.ArtistId,
+                            artistId,
+                            StringComparison.OrdinalIgnoreCase) ||
+                        item.ArtistIds.Any(id => string.Equals(
+                            id,
+                            artistId,
+                            StringComparison.OrdinalIgnoreCase)))
                     .Select(item => CopyLibraryItem(item, true, 1.0))
                     .ToList(),
                 AlbumResults = _albums
-                    .Where(item => string.Equals(
-                        item.ArtistId,
-                        artistId,
-                        StringComparison.OrdinalIgnoreCase))
+                    .Where(item =>
+                        string.Equals(
+                            item.ArtistId,
+                            artistId,
+                            StringComparison.OrdinalIgnoreCase) ||
+                        item.ArtistIds.Any(id => string.Equals(
+                            id,
+                            artistId,
+                            StringComparison.OrdinalIgnoreCase)))
                     .Select(item => CopyLibraryItem(item, true, 1.0))
                     .ToList(),
                 InitialViewIsAlbums = false
