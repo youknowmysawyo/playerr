@@ -67,6 +67,45 @@ namespace LibrarySyncDiagnostics
 
             var frame = new DispatcherFrame();
             bool allowWindowClose = false;
+            object progressLock = new();
+
+            ProgressSnapshot latestProgress =
+                new(
+                    "Подготовка изолированной проверки…",
+                    null);
+
+            var timer = new DispatcherTimer(
+                DispatcherPriority.Background,
+                window.Dispatcher)
+            {
+                Interval = TimeSpan.FromMilliseconds(250)
+            };
+
+            timer.Tick += (_, _) =>
+            {
+                ProgressSnapshot snapshot;
+
+                lock (progressLock)
+                {
+                    snapshot = latestProgress;
+                }
+
+                statusText.Text = snapshot.Message;
+
+                if (snapshot.Percentage.HasValue)
+                {
+                    progressBar.IsIndeterminate = false;
+                    progressBar.Value =
+                        Math.Clamp(
+                            snapshot.Percentage.Value,
+                            0.0,
+                            100.0);
+                }
+                else
+                {
+                    progressBar.IsIndeterminate = true;
+                }
+            };
 
             window.Closing += (_, eventArgs) =>
             {
@@ -75,35 +114,25 @@ namespace LibrarySyncDiagnostics
             };
 
             window.Show();
+            timer.Start();
 
             Task<string> operation = Task.Run(
                 () => Execute((message, percentage) =>
                 {
-                    window.Dispatcher.BeginInvoke(
-                        new Action(() =>
-                        {
-                            statusText.Text = message;
-
-                            if (percentage.HasValue)
-                            {
-                                progressBar.IsIndeterminate = false;
-                                progressBar.Value =
-                                    Math.Clamp(
-                                        percentage.Value,
-                                        0.0,
-                                        100.0);
-                            }
-                            else
-                            {
-                                progressBar.IsIndeterminate = true;
-                            }
-                        }));
+                    lock (progressLock)
+                    {
+                        latestProgress =
+                            new ProgressSnapshot(
+                                message,
+                                percentage);
+                    }
                 }));
 
             _ = operation.ContinueWith(
                 _ => window.Dispatcher.BeginInvoke(
                     new Action(() =>
                     {
+                        timer.Stop();
                         allowWindowClose = true;
                         window.Close();
                         frame.Continue = false;
@@ -141,6 +170,8 @@ namespace LibrarySyncDiagnostics
                 sourceDatabasePath);
 
             EnsurePlayerIsClosed();
+            EnsureNoOtherDiagnosticsRunning();
+            CleanupAbandonedTemporaryDirectories();
 
             reportProgress(
                 "Проверка исходной папки и оценка необходимого места…",
@@ -237,7 +268,7 @@ namespace LibrarySyncDiagnostics
                 var scanner = new LibraryScanner(copiedDatabase);
 
                 var sourceScanProgress =
-                    new Progress<LibraryScanProgress>(value =>
+                    new InlineProgress<LibraryScanProgress>(value =>
                     {
                         double percentage =
                             value.TotalFiles <= 0
@@ -477,7 +508,7 @@ namespace LibrarySyncDiagnostics
                 int synchronizationPass = 1;
 
                 var synchronizationProgress =
-                    new Progress<LibrarySynchronizationProgress>(value =>
+                    new InlineProgress<LibrarySynchronizationProgress>(value =>
                     {
                         int currentPass =
                             Volatile.Read(ref synchronizationPass);
@@ -875,6 +906,71 @@ namespace LibrarySyncDiagnostics
                     Color.FromRgb(32, 32, 35)),
                 Content = panel
             };
+        }
+
+
+        private static void EnsureNoOtherDiagnosticsRunning()
+        {
+            Process[] processes =
+                Process.GetProcessesByName("LibrarySyncDiagnostics");
+
+            try
+            {
+                int activeCount =
+                    processes.Count(process =>
+                    {
+                        try
+                        {
+                            return !process.HasExited;
+                        }
+                        catch
+                        {
+                            return false;
+                        }
+                    });
+
+                Ensure(
+                    activeCount <= 1,
+                    "Уже запущен другой экземпляр LibrarySyncDiagnostics. " +
+                    "Закрой его перед повторной проверкой.");
+            }
+            finally
+            {
+                foreach (Process process in processes)
+                    process.Dispose();
+            }
+        }
+
+
+        private static void CleanupAbandonedTemporaryDirectories()
+        {
+            string temporaryRoot = Path.GetTempPath();
+
+            string[] abandonedDirectories =
+                Directory.GetDirectories(
+                    temporaryRoot,
+                    "playerr-real-library-sync-*",
+                    SearchOption.TopDirectoryOnly);
+
+            foreach (string directory in abandonedDirectories)
+            {
+                try
+                {
+                    SqliteConnection.ClearAllPools();
+                    DeleteTemporaryDirectory(directory);
+                }
+                catch (Exception exception)
+                {
+                    throw new IOException(
+                        "Не удалось очистить временные данные " +
+                        "предыдущего прерванного запуска диагностики:" +
+                        Environment.NewLine +
+                        directory +
+                        Environment.NewLine +
+                        exception.Message,
+                        exception);
+                }
+            }
         }
 
 
@@ -2042,6 +2138,28 @@ namespace LibrarySyncDiagnostics
             }
 
             Directory.Delete(path, recursive: true);
+        }
+
+
+        private sealed record ProgressSnapshot(
+            string Message,
+            double? Percentage);
+
+
+        private sealed class InlineProgress<T> : IProgress<T>
+        {
+            private readonly Action<T> _report;
+
+            public InlineProgress(Action<T> report)
+            {
+                _report = report ??
+                    throw new ArgumentNullException(nameof(report));
+            }
+
+            public void Report(T value)
+            {
+                _report(value);
+            }
         }
 
 
