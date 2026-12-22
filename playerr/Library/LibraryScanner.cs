@@ -351,6 +351,14 @@ namespace playerr.Library
                 new Dictionary<string, TrackRecord>(
                     StringComparer.OrdinalIgnoreCase);
 
+            // До схемы v8 у старых записей ещё нет физического ID.
+            // Их прежний SHA-256 позволяет восстановить TrackId после
+            // массового сдвига имён файлов, но только при единственном
+            // совпадении во всей старой библиотеке.
+            var existingLegacyByHash =
+                new Dictionary<string, List<TrackRecord>>(
+                    StringComparer.OrdinalIgnoreCase);
+
             foreach (TrackRecord existingTrack in existingTracks)
             {
                 string key =
@@ -361,6 +369,25 @@ namespace playerr.Library
                 if (string.IsNullOrWhiteSpace(
                     existingTrack.PhysicalFileIdentity))
                 {
+                    if (!string.IsNullOrWhiteSpace(
+                        existingTrack.ContentHashSha256))
+                    {
+                        string legacyHash =
+                            existingTrack.ContentHashSha256.Trim();
+
+                        if (!existingLegacyByHash.TryGetValue(
+                            legacyHash,
+                            out List<TrackRecord>? legacyMatches))
+                        {
+                            legacyMatches = new List<TrackRecord>();
+                            existingLegacyByHash.Add(
+                                legacyHash,
+                                legacyMatches);
+                        }
+
+                        legacyMatches.Add(existingTrack);
+                    }
+
                     continue;
                 }
 
@@ -470,29 +497,13 @@ namespace playerr.Library
                     existingTrack = pathMatch;
                 }
 
-                if (existingTrack != null &&
-                    !matchedTrackIds.Add(existingTrack.TrackId))
-                {
-                    AddIssue(
-                        issues,
-                        fileIssues,
-                        filePath,
-                        "Сопоставление физических файлов",
-                        "Одна запись TrackId сопоставлена нескольким файлам.");
-
-                    completedFiles++;
-
-                    progress?.Report(
-                        new LibraryScanProgress(
-                            completedFiles,
-                            totalFiles,
-                            filePath));
-
-                    continue;
-                }
-
                 bool isNew =
                     existingTrack == null;
+
+                bool hasLegacyPathMatch =
+                    existingTrack != null &&
+                    string.IsNullOrWhiteSpace(
+                        existingTrack.PhysicalFileIdentity);
 
 
                 // ----------------------------------------------------
@@ -688,34 +699,105 @@ namespace playerr.Library
                     continue;
                 }
 
-                // При первом обновлении старой базы поле PhysicalFileIdentity
-                // ещё пустое. Сохраняем старый TrackId только если совпали
-                // путь, размер, время изменения и заново вычисленный SHA-256.
-                // Если отпечаток отличается, считаем файл новым: его связи
-                // не должны перейти к другой композиции, занявшей тот же путь.
-                if (existingTrack != null &&
+                // Для старой базы без физических ID сопоставляем файлы
+                // по прежнему SHA-256, а не по занятому сейчас пути.
+                // Это сохраняет TrackId при перенумерации всей очереди.
+                // Совпадение должно быть строго единственным: одинаковые
+                // физические копии без старых ID нельзя различить безопасно.
+                if (existingTrack == null ||
                     string.IsNullOrWhiteSpace(
                         existingTrack.PhysicalFileIdentity))
                 {
-                    bool legacyFingerprintMatches =
-                        existingTrack.FileSizeBytes ==
-                            discovered.FileSizeBytes &&
-                        existingTrack.FileLastWriteTimeUtc?.UtcDateTime ==
-                            discovered.FileLastWriteTimeUtc.UtcDateTime &&
-                        !string.IsNullOrWhiteSpace(
-                            existingTrack.ContentHashSha256) &&
-                        !string.IsNullOrWhiteSpace(contentHash) &&
-                        string.Equals(
-                            existingTrack.ContentHashSha256,
-                            contentHash,
-                            StringComparison.OrdinalIgnoreCase);
+                    List<TrackRecord>? legacyMatches = null;
 
-                    if (!legacyFingerprintMatches)
+                    if (!string.IsNullOrWhiteSpace(contentHash))
                     {
-                        existingTrack = null;
-                        isNew = true;
+                        existingLegacyByHash.TryGetValue(
+                            contentHash,
+                            out legacyMatches);
+                    }
+
+                    if (legacyMatches != null &&
+                        legacyMatches.Count == 1)
+                    {
+                        existingTrack = legacyMatches[0];
+                        isNew = false;
+                    }
+                    else if (legacyMatches != null &&
+                             legacyMatches.Count > 1)
+                    {
+                        AddIssue(
+                            issues,
+                            fileIssues,
+                            filePath,
+                            "Сопоставление старых записей",
+                            "Несколько старых физических композиций имеют " +
+                            "одинаковый SHA-256. До появления физических " +
+                            "идентификаторов невозможно доказать, какой " +
+                            "TrackId принадлежит этому файлу. Синхронизация " +
+                            "будет отменена.");
+
+                        completedFiles++;
+
+                        progress?.Report(
+                            new LibraryScanProgress(
+                                completedFiles,
+                                totalFiles,
+                                filePath));
+
+                        continue;
+                    }
+                    else if (hasLegacyPathMatch)
+                    {
+                        AddIssue(
+                            issues,
+                            fileIssues,
+                            filePath,
+                            "Сопоставление старых записей",
+                            "Содержимое файла не совпадает с сохранённым " +
+                            "SHA-256 старой записи по этому пути, а точное " +
+                            "соответствие другой композиции не найдено. " +
+                            "Нельзя безопасно сохранить или перенести связи. " +
+                            "Синхронизация будет отменена.");
+
+                        completedFiles++;
+
+                        progress?.Report(
+                            new LibraryScanProgress(
+                                completedFiles,
+                                totalFiles,
+                                filePath));
+
+                        continue;
                     }
                 }
+
+                // Теперь TrackId уже определён физическим ID либо
+                // единственным совпадением SHA-256 старой библиотеки.
+                if (existingTrack != null &&
+                    !matchedTrackIds.Add(existingTrack.TrackId))
+                {
+                    AddIssue(
+                        issues,
+                        fileIssues,
+                        filePath,
+                        "Сопоставление физических файлов",
+                        "Одна старая запись TrackId соответствует нескольким " +
+                        "обнаруженным файлам. Нельзя безопасно выбрать копию.");
+
+                    completedFiles++;
+
+                    progress?.Report(
+                        new LibraryScanProgress(
+                            completedFiles,
+                            totalFiles,
+                            filePath));
+
+                    continue;
+                }
+
+                isNew =
+                    existingTrack == null;
 
 
                 // ----------------------------------------------------
