@@ -933,6 +933,7 @@ namespace playerr
             if (PlaybackTimelineHitArea.IsMouseCaptured)
                 PlaybackTimelineHitArea.ReleaseMouseCapture();
 
+            UpdatePlaybackTimelineReveal(Mouse.GetPosition(this));
             _isPlaybackTimelineHovered = PlaybackTimelineHitArea.IsMouseOver;
             AnimatePlaybackTimelineThickness(
                 _isPlaybackTimelineHovered ? 4.0 : 2.0);
