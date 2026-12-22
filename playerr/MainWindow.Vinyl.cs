@@ -96,6 +96,18 @@ namespace playerr
         {
             _closeTimer.Stop();
 
+            if (!string.IsNullOrWhiteSpace(_currentPlaybackArtistId))
+            {
+                if (!_isSwitchingList)
+                    CancelPendingVinylClose();
+
+                await OpenArtistAsync(
+                    _currentPlaybackArtistId,
+                    _currentPlaybackArtistName,
+                    showAlbums: false);
+                return;
+            }
+
             if (_isAlbumTracksMode && _hasArtistReturnContext)
             {
                 if (!_isSwitchingList)
