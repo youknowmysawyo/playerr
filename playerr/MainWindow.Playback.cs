@@ -233,6 +233,7 @@ namespace playerr
             }
 
             Guid trackId = _playbackQueue[queueIndex];
+            int previousQueueIndex = _playbackQueueIndex;
             int requestVersion = ++_playbackRequestVersion;
 
             _playbackQueueIndex = queueIndex;
@@ -285,7 +286,18 @@ namespace playerr
                 if (requestVersion == _playbackRequestVersion)
                 {
                     _playbackEndTransitionPending = false;
-                    _playbackMonitorTimer?.Stop();
+
+                    if (_audioPlaybackService.HasCurrentTrack)
+                    {
+                        // Ошибка загрузки следующего файла не должна
+                        // лишать уже звучащую композицию контроля.
+                        _playbackQueueIndex = previousQueueIndex;
+                        _playbackMonitorTimer?.Start();
+                    }
+                    else
+                    {
+                        _playbackMonitorTimer?.Stop();
+                    }
 
                     if (showError)
                     {
@@ -310,8 +322,11 @@ namespace playerr
 
         private void TogglePlaybackPause()
         {
-            if (!_audioPlaybackService.HasCurrentTrack)
+            if (_playbackEndTransitionPending ||
+                !_audioPlaybackService.HasCurrentTrack)
+            {
                 return;
+            }
 
             bool wasPlaying =
                 _audioPlaybackService.State ==
@@ -325,8 +340,11 @@ namespace playerr
 
         private async Task HandlePreviousZoneAsync()
         {
-            if (!_audioPlaybackService.HasCurrentTrack)
+            if (_playbackEndTransitionPending ||
+                !_audioPlaybackService.HasCurrentTrack)
+            {
                 return;
+            }
 
             // После двух секунд левая зона возвращает текущую композицию
             // в начало. В первые две секунды она переключает назад.
@@ -353,8 +371,11 @@ namespace playerr
 
         private async Task HandleNextZoneAsync()
         {
-            if (!_audioPlaybackService.HasCurrentTrack)
+            if (_playbackEndTransitionPending ||
+                !_audioPlaybackService.HasCurrentTrack)
+            {
                 return;
+            }
 
             await PlayQueueItemAsync(
                 _playbackQueueIndex + 1,
@@ -394,13 +415,26 @@ namespace playerr
                 return;
             }
 
+            int nextQueueIndex = _playbackQueueIndex + 1;
+            bool nextItemExists =
+                nextQueueIndex >= 0 &&
+                nextQueueIndex < _playbackQueue.Count;
+
+            int expectedRequestVersion =
+                _playbackRequestVersion +
+                (nextItemExists ? 1 : 0);
+
             _playbackEndTransitionPending = true;
 
             bool nextStarted = await PlayQueueItemAsync(
-                _playbackQueueIndex + 1,
+                nextQueueIndex,
                 showError: false);
 
-            if (!nextStarted)
+            // Пользователь мог выбрать другую композицию, пока база
+            // разрешала TrackId в путь. В таком случае не останавливаем
+            // уже запрошенное им воспроизведение.
+            if (!nextStarted &&
+                _playbackRequestVersion == expectedRequestVersion)
             {
                 _playbackMonitorTimer?.Stop();
 
