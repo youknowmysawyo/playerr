@@ -22,6 +22,11 @@ namespace playerr.Audio
         private string? _currentFilePath;
         private bool _disposed;
 
+        public const int TrackFadeInDurationMilliseconds = 300;
+        public const int PauseFadeDurationMilliseconds = 280;
+        public const int ResumeFadeDurationMilliseconds = 300;
+        public const int TrackSwitchFadeOutDurationMilliseconds = 400;
+
 
         /// <summary>
         /// Текущее состояние аудиоустройства.
@@ -65,7 +70,9 @@ namespace playerr.Audio
         /// </summary>
         public async Task PlayAsync(
             string filePath,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            Action? onFadeOutStarted = null,
+            Action? onFadeInStarted = null)
         {
             if (string.IsNullOrWhiteSpace(filePath))
             {
@@ -89,7 +96,7 @@ namespace playerr.Audio
             {
                 ThrowIfDisposed();
 
-                await ReleaseCurrentPlaybackAsync();
+                await ReleaseCurrentPlaybackAsync(onFadeOutStarted);
 
                 AudioFileReader? newAudioFile = null;
                 WasapiPlayer? newOutputDevice = null;
@@ -125,11 +132,13 @@ namespace playerr.Audio
                     newAudioFile = null;
                     newOutputDevice = null;
 
+                    onFadeInStarted?.Invoke();
+
                     await FadeVolumeAsync(
                         _audioFile!,
                         startVolume: 0.0f,
                         targetVolume: 1.0f,
-                        durationMilliseconds: 360);
+                        durationMilliseconds: TrackFadeInDurationMilliseconds);
                 }
                 catch
                 {
@@ -155,7 +164,7 @@ namespace playerr.Audio
         /// Если композиция уже закончилась, повторный запуск начинается
         /// с её начала.
         /// </summary>
-        public async Task PauseAsync()
+        public async Task PauseAsync(Action? onFadeStarted = null)
         {
             await _operationGate.WaitAsync();
 
@@ -172,11 +181,13 @@ namespace playerr.Audio
 
                 // Сначала плавно убираем звук, пока поток ещё играет,
                 // и только затем ставим устройство на паузу.
+                onFadeStarted?.Invoke();
+
                 await FadeVolumeAsync(
                     _audioFile,
                     _audioFile.Volume,
                     targetVolume: 0.0f,
-                    durationMilliseconds: 320);
+                    durationMilliseconds: PauseFadeDurationMilliseconds);
 
                 _outputDevice.Pause();
             }
@@ -187,7 +198,7 @@ namespace playerr.Audio
         }
 
 
-        public async Task ResumeAsync()
+        public async Task ResumeAsync(Action? onFadeStarted = null)
         {
             await _operationGate.WaitAsync();
 
@@ -211,11 +222,13 @@ namespace playerr.Audio
                 _audioFile.Volume = 0.0f;
                 _outputDevice.Play();
 
+                onFadeStarted?.Invoke();
+
                 await FadeVolumeAsync(
                     _audioFile,
                     startVolume: 0.0f,
                     targetVolume: 1.0f,
-                    durationMilliseconds: 360);
+                    durationMilliseconds: ResumeFadeDurationMilliseconds);
             }
             finally
             {
@@ -317,7 +330,8 @@ namespace playerr.Audio
         }
 
 
-        private async Task ReleaseCurrentPlaybackAsync()
+        private async Task ReleaseCurrentPlaybackAsync(
+            Action? onFadeOutStarted = null)
         {
             WasapiPlayer? outputDevice = _outputDevice;
             AudioFileReader? audioFile = _audioFile;
@@ -333,11 +347,13 @@ namespace playerr.Audio
                 if (audioFile != null &&
                     outputDevice?.PlaybackState == PlaybackState.Playing)
                 {
+                    onFadeOutStarted?.Invoke();
+
                     await FadeVolumeAsync(
                         audioFile,
                         audioFile.Volume,
                         targetVolume: 0.0f,
-                        durationMilliseconds: 480);
+                        durationMilliseconds: TrackSwitchFadeOutDurationMilliseconds);
                 }
             }
             finally
