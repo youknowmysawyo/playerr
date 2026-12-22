@@ -340,6 +340,71 @@ namespace playerr.Library
         }
 
 
+        /// <summary>
+        /// Создаёт согласованную SQLite-копию текущей базы.
+        /// Операция не меняет исходную базу.
+        /// </summary>
+        internal void BackupTo(string destinationPath)
+        {
+            if (string.IsNullOrWhiteSpace(destinationPath))
+            {
+                throw new ArgumentException(
+                    "Путь резервной копии не может быть пустым.",
+                    nameof(destinationPath));
+            }
+
+            string normalizedDestination =
+                Path.GetFullPath(destinationPath);
+
+            if (string.Equals(
+                normalizedDestination,
+                DatabasePath,
+                StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ArgumentException(
+                    "Резервная копия не может совпадать с рабочей базой.",
+                    nameof(destinationPath));
+            }
+
+            string? directory =
+                Path.GetDirectoryName(normalizedDestination);
+
+            if (string.IsNullOrWhiteSpace(directory))
+            {
+                throw new InvalidOperationException(
+                    "Не удалось определить папку резервной копии.");
+            }
+
+            Directory.CreateDirectory(directory);
+
+            if (File.Exists(normalizedDestination))
+            {
+                throw new IOException(
+                    "Файл резервной копии уже существует.");
+            }
+
+            var destinationBuilder =
+                new SqliteConnectionStringBuilder
+                {
+                    DataSource = normalizedDestination,
+                    Mode = SqliteOpenMode.ReadWriteCreate,
+                    Cache = SqliteCacheMode.Private,
+                    Pooling = false
+                };
+
+            using SqliteConnection source =
+                OpenConnectionCore();
+
+            using SqliteConnection destination =
+                new SqliteConnection(
+                    destinationBuilder.ToString());
+
+            destination.Open();
+
+            source.BackupDatabase(destination);
+        }
+
+
         private void ReleaseActiveConnection()
         {
             lock (_connectionAccessLock)
