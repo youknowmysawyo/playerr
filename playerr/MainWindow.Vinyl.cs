@@ -133,7 +133,7 @@ namespace playerr
             StopScrolling();
 
             _isVinylOpen = true;
-            SetPlaybackTimelineVisible(false);
+            SetPlaybackTimelineVisible(false, force: true);
             _isVinylClosing = false;
             _isVinylAnimating = true;
             _hasDisplayedVinylList = true;
@@ -664,9 +664,9 @@ namespace playerr
             }
             else
             {
-                // Полоса возвращается только после того, как винил
-                // полностью скрылся за левым краем экрана.
-                SetPlaybackTimelineVisible(true);
+                // После закрытия винила линия показывается только в том
+                // случае, если курсор действительно находится у нижнего края.
+                UpdatePlaybackTimelineReveal(Mouse.GetPosition(this));
 
                 if (_restoreSearchOriginAfterVinylClose)
                 {
