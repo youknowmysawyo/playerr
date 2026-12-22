@@ -115,9 +115,10 @@ namespace playerr.Library
                     // нумерацию целой последовательности файлов:
                     // 2001 -> 2000, 2002 -> 2001 и так далее.
                     //
-                    // Временные значения содержат NUL и никогда не могут
-                    // быть настоящим путём Windows. Они не видны другим
-                    // подключениям и не переживают COMMIT: ниже каждая
+                    // Временные значения не являются абсолютными путями
+                    // Windows и не могут совпасть с нормализованным FilePath.
+                    // Они не видны другим подключениям и не переживают COMMIT:
+                    // ниже каждая
                     // запись получает окончательный проверенный FilePath.
                     using (SqliteCommand stagePathsCommand =
                         connection.CreateCommand())
@@ -150,7 +151,7 @@ namespace playerr.Library
                             SetParameter(
                                 stagePathsCommand,
                                 "$TemporaryPath",
-                                "\\0playerr-sync-temp:" +
+                                "playerr-internal-sync-temp://" +
                                 batchToken +
                                 ":" +
                                 track.TrackId.ToString("N"));
