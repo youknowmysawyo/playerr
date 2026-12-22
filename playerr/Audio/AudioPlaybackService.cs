@@ -128,7 +128,8 @@ namespace playerr.Audio
                     await FadeVolumeAsync(
                         _audioFile!,
                         startVolume: 0.0f,
-                        targetVolume: 1.0f);
+                        targetVolume: 1.0f,
+                        durationMilliseconds: 360);
                 }
                 catch
                 {
@@ -154,25 +155,72 @@ namespace playerr.Audio
         /// Если композиция уже закончилась, повторный запуск начинается
         /// с её начала.
         /// </summary>
-        public void TogglePlayPause()
+        public async Task PauseAsync()
         {
-            ThrowIfDisposed();
+            await _operationGate.WaitAsync();
 
-            if (_audioFile == null || _outputDevice == null)
-                return;
-
-            if (_outputDevice.PlaybackState == PlaybackState.Playing)
+            try
             {
+                ThrowIfDisposed();
+
+                if (_audioFile == null ||
+                    _outputDevice == null ||
+                    _outputDevice.PlaybackState != PlaybackState.Playing)
+                {
+                    return;
+                }
+
+                // Сначала плавно убираем звук, пока поток ещё играет,
+                // и только затем ставим устройство на паузу.
+                await FadeVolumeAsync(
+                    _audioFile,
+                    _audioFile.Volume,
+                    targetVolume: 0.0f,
+                    durationMilliseconds: 320);
+
                 _outputDevice.Pause();
-                return;
             }
-
-            if (_audioFile.CurrentTime >= _audioFile.TotalTime)
+            finally
             {
-                _audioFile.CurrentTime = TimeSpan.Zero;
+                _operationGate.Release();
             }
+        }
 
-            _outputDevice.Play();
+
+        public async Task ResumeAsync()
+        {
+            await _operationGate.WaitAsync();
+
+            try
+            {
+                ThrowIfDisposed();
+
+                if (_audioFile == null || _outputDevice == null)
+                    return;
+
+                if (_audioFile.CurrentTime >= _audioFile.TotalTime)
+                {
+                    _audioFile.CurrentTime = TimeSpan.Zero;
+                }
+
+                if (_outputDevice.PlaybackState == PlaybackState.Playing)
+                    return;
+
+                // Возобновляем с нулевой громкости, чтобы звук
+                // не появлялся скачком в первом же аудиобуфере.
+                _audioFile.Volume = 0.0f;
+                _outputDevice.Play();
+
+                await FadeVolumeAsync(
+                    _audioFile,
+                    startVolume: 0.0f,
+                    targetVolume: 1.0f,
+                    durationMilliseconds: 360);
+            }
+            finally
+            {
+                _operationGate.Release();
+            }
         }
 
 
@@ -288,7 +336,8 @@ namespace playerr.Audio
                     await FadeVolumeAsync(
                         audioFile,
                         audioFile.Volume,
-                        targetVolume: 0.0f);
+                        targetVolume: 0.0f,
+                        durationMilliseconds: 480);
                 }
             }
             finally
@@ -335,25 +384,34 @@ namespace playerr.Audio
         private static async Task FadeVolumeAsync(
             AudioFileReader audioFile,
             float startVolume,
-            float targetVolume)
+            float targetVolume,
+            int durationMilliseconds)
         {
-            const int steps = 8;
-            const int delayMilliseconds = 15;
+            const int intervalMilliseconds = 10;
 
+            int steps = Math.Max(
+                1,
+                durationMilliseconds / intervalMilliseconds);
+
+            // Плавная S-кривая: звук мягче начинает движение и мягче
+            // подходит к конечной громкости, без линейного скачка темпа.
             for (int step = 1; step <= steps; step++)
             {
-                await Task.Delay(delayMilliseconds);
+                await Task.Delay(intervalMilliseconds)
+                    .ConfigureAwait(false);
 
-                float progress = (float)step / steps;
+                float linearProgress = (float)step / steps;
+                float easedProgress =
+                    linearProgress * linearProgress *
+                    (3.0f - 2.0f * linearProgress);
+
                 float volume =
                     startVolume +
-                    (targetVolume - startVolume) * progress;
+                    (targetVolume - startVolume) * easedProgress;
 
                 audioFile.Volume = Math.Clamp(volume, 0.0f, 1.0f);
             }
 
-            // Фиксируем точное конечное значение, чтобы погрешность
-            // вычислений не оставляла тихий остаточный звук.
             audioFile.Volume = targetVolume;
         }
 
