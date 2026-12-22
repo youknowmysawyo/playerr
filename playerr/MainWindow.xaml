@@ -897,6 +897,40 @@
                 </StackPanel>
             </Border>
         </Popup>
+
+        <!-- Короткое уведомление появляется только при реальном обновлении. -->
+        <Border x:Name="SyncToastPanel"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Bottom"
+                Margin="0,0,0,34"
+                Padding="18,12"
+                CornerRadius="16"
+                Background="#29292F"
+                BorderBrush="#45454D"
+                BorderThickness="1"
+                Opacity="0"
+                Visibility="Collapsed"
+                IsHitTestVisible="False"
+                Panel.ZIndex="500">
+            <Border.Effect>
+                <DropShadowEffect Color="#000000"
+                                  BlurRadius="20"
+                                  ShadowDepth="3"
+                                  Opacity="0.35"/>
+            </Border.Effect>
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="✓"
+                           Foreground="#8DC9A8"
+                           FontSize="15"
+                           FontWeight="SemiBold"
+                           Margin="0,0,10,0"
+                           VerticalAlignment="Center"/>
+                <TextBlock x:Name="SyncToastText"
+                           Foreground="#F0F0F2"
+                           FontSize="12"
+                           VerticalAlignment="Center"/>
+            </StackPanel>
+        </Border>
     </Grid>
 
 </Window>
