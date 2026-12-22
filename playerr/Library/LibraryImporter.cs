@@ -1977,6 +1977,62 @@ namespace playerr.Library
             var result =
                 new List<PreparedTrack>(scannedTracks.Count);
 
+            var legacyHashCounts =
+                existingById.Values
+                    .Where(track =>
+                        string.IsNullOrWhiteSpace(
+                            track.PhysicalFileIdentity) &&
+                        !string.IsNullOrWhiteSpace(
+                            track.ContentHashSha256))
+                    .GroupBy(
+                        track => track.ContentHashSha256!.Trim(),
+                        StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(
+                        group => group.Key,
+                        group => group.Count(),
+                        StringComparer.OrdinalIgnoreCase);
+
+            bool HasConfirmedIdentity(
+                TrackRecord oldTrack,
+                TrackRecord scannedTrack)
+            {
+                if (!string.IsNullOrWhiteSpace(
+                    oldTrack.PhysicalFileIdentity))
+                {
+                    return
+                        !string.IsNullOrWhiteSpace(
+                            scannedTrack.PhysicalFileIdentity) &&
+                        string.Equals(
+                            oldTrack.PhysicalFileIdentity,
+                            scannedTrack.PhysicalFileIdentity,
+                            StringComparison.OrdinalIgnoreCase);
+                }
+
+                // Однократный переход старой БД без File ID:
+                // SHA разрешён только при единственной старой записи
+                // с таким содержимым. Повторяющиеся копии не угадываем.
+                if (string.IsNullOrWhiteSpace(
+                        oldTrack.ContentHashSha256) ||
+                    string.IsNullOrWhiteSpace(
+                        scannedTrack.ContentHashSha256))
+                {
+                    return false;
+                }
+
+                string hash =
+                    oldTrack.ContentHashSha256.Trim();
+
+                return
+                    string.Equals(
+                        hash,
+                        scannedTrack.ContentHashSha256.Trim(),
+                        StringComparison.OrdinalIgnoreCase) &&
+                    legacyHashCounts.TryGetValue(
+                        hash,
+                        out int count) &&
+                    count == 1;
+            }
+
             foreach (LibraryScannedTrack scanned in scannedTracks)
             {
                 TrackRecord scannedRecord =
@@ -1993,15 +2049,13 @@ namespace playerr.Library
                 {
                     if (scannedRecord.TrackId == pathMatch.TrackId)
                     {
-                        if (!string.IsNullOrWhiteSpace(
-                                pathMatch.PhysicalFileIdentity) &&
-                            !string.Equals(
-                                pathMatch.PhysicalFileIdentity,
-                                scannedRecord.PhysicalFileIdentity,
-                                StringComparison.OrdinalIgnoreCase))
+                        if (!HasConfirmedIdentity(
+                            pathMatch,
+                            scannedRecord))
                         {
                             throw new InvalidOperationException(
-                                "Физический файл по прежнему пути был заменён. " +
+                                "Не удалось подтвердить, что физический файл " +
+                                "по прежнему пути принадлежит этой записи. " +
                                 "Сопоставление с прежним TrackId запрещено:\n" +
                                 scannedRecord.FilePath);
                         }
@@ -2022,23 +2076,16 @@ namespace playerr.Library
                     }
                     else
                     {
-                        // При перенумерации пути нескольких композиций могут
-                        // сдвинуться одновременно. Текущий путь тогда может
-                        // временно принадлежать другой старой записи.
-                        // Разрешаем такое смещение только если TrackId из
-                        // сканирования однозначно указывает на ту же физическую
-                        // запись по устойчивому Windows File ID.
+                        // При перенумерации путь может временно принадлежать
+                        // другой старой записи. Для новых баз требуется
+                        // совпадение Windows File ID; для первой миграции
+                        // старых записей допускается только уникальный SHA-256.
                         if (!existingById.TryGetValue(
                             scannedRecord.TrackId,
                             out TrackRecord? identityMatch) ||
-                            string.IsNullOrWhiteSpace(
-                                identityMatch.PhysicalFileIdentity) ||
-                            string.IsNullOrWhiteSpace(
-                                scannedRecord.PhysicalFileIdentity) ||
-                            !string.Equals(
-                                identityMatch.PhysicalFileIdentity,
-                                scannedRecord.PhysicalFileIdentity,
-                                StringComparison.OrdinalIgnoreCase))
+                            !HasConfirmedIdentity(
+                                identityMatch,
+                                scannedRecord))
                         {
                             throw new InvalidOperationException(
                                 "Путь композиции занят другой записью, а " +
@@ -2062,23 +2109,17 @@ namespace playerr.Library
                     }
                 }
 
-                // Если путь изменился и не занят другим старым файлом,
-                // сохраняем TrackId только при совпадении физической
-                // идентичности. Само совпадение SHA-256 недостаточно:
-                // независимые физические копии должны оставаться разными.
+                // Если путь изменился и не занят другой старой записью,
+                // сверяем физический ID. У старой базы без File ID разрешён
+                // только уникальный SHA-256 в качестве одноразового перехода.
                 if (existing == null && !scanned.IsNew)
                 {
                     if (!existingById.TryGetValue(
                         scannedRecord.TrackId,
                         out TrackRecord? identityMatch) ||
-                        string.IsNullOrWhiteSpace(
-                            identityMatch.PhysicalFileIdentity) ||
-                        string.IsNullOrWhiteSpace(
-                            scannedRecord.PhysicalFileIdentity) ||
-                        !string.Equals(
-                            identityMatch.PhysicalFileIdentity,
-                            scannedRecord.PhysicalFileIdentity,
-                            StringComparison.OrdinalIgnoreCase))
+                        !HasConfirmedIdentity(
+                            identityMatch,
+                            scannedRecord))
                     {
                         throw new InvalidOperationException(
                             "Не удалось доказать, что файл с новым путём " +
