@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Threading;
+using Microsoft.Data.Sqlite;
 using playerr.Library;
 using System.Windows;
 
@@ -509,7 +511,7 @@ namespace LibrarySyncDiagnostics
                 initialScan.Tracks.Select(item => item.Track));
 
             string[] before =
-                CreateDatabaseSnapshot(repository);
+                CreateDatabaseSnapshot(database);
 
             // Файл имеет поддерживаемое расширение, но повреждённое
             // содержимое. Проверка должна завершиться ошибкой и не
@@ -591,18 +593,129 @@ namespace LibrarySyncDiagnostics
 
 
         private static string[] CreateDatabaseSnapshot(
-            TrackRepository repository)
+            LibraryDatabase database)
         {
-            return repository.GetTracksOrdered(includeCopies: true)
-                .OrderBy(track => track.TrackId)
-                .Select(track =>
-                    track.TrackId.ToString("D") + "|" +
-                    track.FilePath + "|" +
-                    (track.FileOrderNumber?.ToString() ?? "<null>") + "|" +
-                    (track.PhysicalFileIdentity ?? "<null>") + "|" +
-                    (track.ContentHashSha256 ?? "<null>") + "|" +
-                    track.Title)
-                .ToArray();
+            database.Initialize();
+
+            var snapshots = new List<string>();
+
+            using SqliteConnection connection =
+                database.OpenConnection();
+
+            var tableNames = new List<string>();
+
+            using (SqliteCommand tablesCommand =
+                connection.CreateCommand())
+            {
+                tablesCommand.CommandText =
+                    """
+                    SELECT name
+                    FROM sqlite_master
+                    WHERE type = 'table'
+                      AND name NOT LIKE 'sqlite_%'
+                    ORDER BY name;
+                    """;
+
+                using SqliteDataReader tablesReader =
+                    tablesCommand.ExecuteReader();
+
+                while (tablesReader.Read())
+                {
+                    tableNames.Add(tablesReader.GetString(0));
+                }
+            }
+
+            foreach (string tableName in tableNames)
+            {
+                string quotedTable =
+                    QuoteSqliteIdentifier(tableName);
+
+                var columns = new List<string>();
+
+                using (SqliteCommand columnsCommand =
+                    connection.CreateCommand())
+                {
+                    columnsCommand.CommandText =
+                        "PRAGMA table_info(" +
+                        quotedTable +
+                        ");";
+
+                    using SqliteDataReader columnsReader =
+                        columnsCommand.ExecuteReader();
+
+                    while (columnsReader.Read())
+                    {
+                        columns.Add(columnsReader.GetString(1));
+                    }
+                }
+
+                string orderBy =
+                    columns.Count == 0
+                        ? string.Empty
+                        : " ORDER BY " +
+                          string.Join(
+                              ", ",
+                              columns.Select(QuoteSqliteIdentifier));
+
+                using SqliteCommand rowsCommand =
+                    connection.CreateCommand();
+
+                rowsCommand.CommandText =
+                    "SELECT * FROM " +
+                    quotedTable +
+                    orderBy +
+                    ";";
+
+                using SqliteDataReader rowsReader =
+                    rowsCommand.ExecuteReader();
+
+                var tableSnapshot = new StringBuilder();
+                tableSnapshot.Append(tableName.Length)
+                    .Append(':')
+                    .Append(tableName)
+                    .Append('|');
+
+                while (rowsReader.Read())
+                {
+                    for (int i = 0; i < rowsReader.FieldCount; i++)
+                    {
+                        object value = rowsReader.GetValue(i);
+
+                        string serialized =
+                            value switch
+                            {
+                                DBNull => "<NULL>",
+                                byte[] bytes =>
+                                    Convert.ToBase64String(bytes),
+                                _ =>
+                                    Convert.ToString(
+                                        value,
+                                        CultureInfo.InvariantCulture) ??
+                                    string.Empty
+                            };
+
+                        tableSnapshot
+                            .Append(serialized.Length)
+                            .Append(':')
+                            .Append(serialized)
+                            .Append('|');
+                    }
+
+                    tableSnapshot.AppendLine();
+                }
+
+                snapshots.Add(tableSnapshot.ToString());
+            }
+
+            return snapshots.ToArray();
+        }
+
+
+        private static string QuoteSqliteIdentifier(string identifier)
+        {
+            return "\"" +
+                identifier.Replace("\"", "\"\"") +
+                "\"";
         }
 
 
