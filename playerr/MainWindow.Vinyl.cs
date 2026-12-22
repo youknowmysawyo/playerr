@@ -308,8 +308,10 @@ namespace playerr
             coverProgress = Math.Max(0, Math.Min(1, coverProgress));
 
             double coverEaseDerivative = _vinylMotionOpening
-                ? 140.0 *
-                  coverProgress * coverProgress * coverProgress *
+                ? 630.0 *
+                  coverProgress * coverProgress *
+                  coverProgress * coverProgress *
+                  (1.0 - coverProgress) *
                   (1.0 - coverProgress) *
                   (1.0 - coverProgress) *
                   (1.0 - coverProgress)
@@ -595,10 +597,13 @@ namespace playerr
                 _vinylMotionOpening
                     ? coverProgress * coverProgress *
                       coverProgress * coverProgress *
-                      (35.0 - 84.0 * coverProgress +
-                       70.0 * coverProgress * coverProgress -
-                       20.0 * coverProgress * coverProgress *
-                       coverProgress)
+                      coverProgress *
+                      (126.0 - 420.0 * coverProgress +
+                       540.0 * coverProgress * coverProgress -
+                       315.0 * coverProgress * coverProgress *
+                       coverProgress +
+                       70.0 * coverProgress * coverProgress *
+                       coverProgress * coverProgress)
                     : 1.0 - Math.Pow(1.0 - coverProgress, 4.0);
 
             CoverTransform.X =
