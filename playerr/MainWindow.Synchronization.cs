@@ -232,11 +232,29 @@ namespace playerr
             EventArgs e)
         {
             if (_librarySyncShuttingDown ||
-                _libraryFileWatcher == null ||
-                _libraryFileWatcher.IsRunning)
+                _libraryFileWatcher == null)
             {
                 return;
             }
+
+            if (!Directory.Exists(_librarySourceDirectory))
+            {
+                if (_libraryFileWatcher.IsRunning)
+                    _libraryFileWatcher.Stop();
+
+                SyncWatcherStatusText.Text =
+                    "Музыкальная папка временно недоступна. " +
+                    "Повторная проверка будет выполнена автоматически.";
+
+                SyncWatcherStatusText.Foreground =
+                    new SolidColorBrush(
+                        Color.FromRgb(240, 190, 130));
+
+                return;
+            }
+
+            if (_libraryFileWatcher.IsRunning)
+                return;
 
             EnsureLibraryFileWatcherIsRunning();
 
