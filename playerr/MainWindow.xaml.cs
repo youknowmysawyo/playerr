@@ -76,6 +76,7 @@ namespace playerr
         // Поиск имеет собственный контекст и не смешивает его
         // с общими списками библиотеки.
         private bool _isSearchMode = false;
+        private bool _isArtistBrowseMode = false;
         private string? _searchArtistId = null;
         private string _searchArtistName = string.Empty;
         private bool _searchShowsAlbums = false;
