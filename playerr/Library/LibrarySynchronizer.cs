@@ -526,7 +526,6 @@ namespace playerr.Library
                             Environment.NewLine,
                             preview.Issues
                                 .Where(issue => issue.IsBlocking)
-                                .Take(8)
                                 .Select(issue =>
                                     issue.Stage + ": " + issue.Message));
 
@@ -914,7 +913,6 @@ namespace playerr.Library
                     string.Join(
                         Environment.NewLine,
                         finalDiscovery.Errors
-                            .Take(8)
                             .Select(error =>
                                 error.Path + " — " + error.Message));
 
@@ -1282,7 +1280,6 @@ namespace playerr.Library
                 string.Join(
                     Environment.NewLine,
                     scanResult.Issues
-                        .Take(10)
                         .Select(issue =>
                             (string.IsNullOrWhiteSpace(issue.FilePath)
                                 ? string.Empty
@@ -1309,7 +1306,6 @@ namespace playerr.Library
                 string.Join(
                     Environment.NewLine,
                     importResult.Issues
-                        .Take(10)
                         .Select(issue =>
                             issue.FilePath +
                             " — " +
