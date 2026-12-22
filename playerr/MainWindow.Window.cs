@@ -267,12 +267,20 @@ namespace playerr
                 position.Y >= 0 &&
                 position.Y <= WindowMenuRevealHeight;
 
+            bool pointerOverMenuIcon =
+                IsPointerOverWindowMenuIcon(position);
+
+            bool pointerOverMenuBranch =
+                IsPointerOverWindowMenuBranch(position);
+
+            // Сначала отменяем уже начавшееся закрытие, и только после
+            // этого запускаем обычную механику появления кнопок.
+            if (pointerOverMenuBranch)
+                KeepWindowMenuSubmenuOpen();
+
             if (insideMenuRevealZone)
             {
                 ShowWindowMenuIcon();
-
-                bool pointerOverMenuIcon =
-                    IsPointerOverWindowMenuIcon(position);
 
                 if (pointerOverMenuIcon)
                     ShowWindowMenuDropDown();
@@ -283,17 +291,14 @@ namespace playerr
                     HideWindowMenuCompletely();
             }
 
-            // Крестик и папка остаются открыты только при наведении
-            // на меню, сами иконки или окно синхронизации.
-            if (IsPointerOverWindowMenuBranch(position))
-            {
-                KeepWindowMenuSubmenuOpen();
-            }
-            else if (insideMenuRevealZone &&
-                     (_windowMenuDropDownVisible ||
-                      _syncIconVisible ||
-                      WindowMenuDropDown.Visibility == Visibility.Visible ||
-                      SyncIconButton.Visibility == Visibility.Visible))
+            // Если курсор остался в общей зоне показа, но ушёл с меню,
+            // крестика, папки и окна синхронизации — сворачиваем подменю.
+            if (!pointerOverMenuBranch &&
+                insideMenuRevealZone &&
+                (_windowMenuDropDownVisible ||
+                 _syncIconVisible ||
+                 WindowMenuDropDown.Visibility == Visibility.Visible ||
+                 SyncIconButton.Visibility == Visibility.Visible))
             {
                 ScheduleWindowMenuSubmenuClose();
             }
