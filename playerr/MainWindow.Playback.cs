@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -37,6 +38,10 @@ namespace playerr
         private double _volumeSmoothingStartValue = 1.0;
         private double _volumeSmoothingTargetValue = 1.0;
         private DateTime _volumeSmoothingStartTime;
+
+        private string? _currentPlaybackArtistId;
+        private string _currentPlaybackArtistName = string.Empty;
+        private string? _currentArtworkContentHash;
 
         private const double VolumeRevealZoneWidth = 260.0;
         private const double VolumeRevealZoneHeight = 84.0;
@@ -317,6 +322,8 @@ namespace playerr
                 if (requestVersion != _playbackRequestVersion)
                     return false;
 
+                UpdateNowPlayingDisplay(track, requestVersion);
+
                 _playbackEndTransitionPending = false;
                 _playbackMonitorTimer?.Start();
                 UpdatePlaybackTimeline();
@@ -355,6 +362,193 @@ namespace playerr
 
                 return false;
             }
+        }
+
+
+        // ------------------------------------------------------------
+        // ТЕКУЩАЯ КОМПОЗИЦИЯ НА ГЛАВНОЙ СТРАНИЦЕ
+        // ------------------------------------------------------------
+
+        private void UpdateNowPlayingDisplay(
+            TrackRecord track,
+            int requestVersion)
+        {
+            LibraryItem? item = _tracks.FirstOrDefault(candidate =>
+                candidate.TrackId == track.TrackId);
+
+            string title =
+                !string.IsNullOrWhiteSpace(item?.Title)
+                    ? item.Title
+                    : track.Title;
+
+            string artistName =
+                !string.IsNullOrWhiteSpace(item?.Subtitle)
+                    ? item.Subtitle
+                    : string.Join(
+                        ", ",
+                        track.ArtistNames.Where(
+                            name => !string.IsNullOrWhiteSpace(name)));
+
+            if (string.IsNullOrWhiteSpace(title))
+                title = "Unknown track";
+
+            if (string.IsNullOrWhiteSpace(artistName))
+                artistName = "Unknown artist";
+
+            SetNowPlayingText(
+                CurrentTrackTitleText,
+                title);
+
+            SetNowPlayingText(
+                CurrentTrackArtistText,
+                artistName);
+
+            string? artistId =
+                item?.ArtistId ??
+                item?.ArtistIds.FirstOrDefault();
+
+            _currentPlaybackArtistId =
+                string.IsNullOrWhiteSpace(artistId)
+                    ? null
+                    : artistId;
+
+            _currentPlaybackArtistName = artistName;
+
+            string? albumId =
+                item?.AlbumIds.FirstOrDefault() ??
+                item?.AlbumId;
+
+            _coverAlbumId =
+                string.IsNullOrWhiteSpace(albumId)
+                    ? string.Empty
+                    : albumId;
+
+            if (!_isSearchMode)
+                CenterButtonText.Text = GetCenterButtonLabel();
+
+            // Чтение тегов, хеширование и декодирование выполняются
+            // в фоне и не задерживают запуск аудио.
+            _ = UpdateCurrentTrackArtworkAsync(
+                track.FilePath,
+                requestVersion);
+        }
+
+
+        private static void SetNowPlayingText(
+            TextBlock textBlock,
+            string value)
+        {
+            if (string.Equals(
+                textBlock.Text,
+                value,
+                StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            textBlock.BeginAnimation(
+                UIElement.OpacityProperty,
+                null);
+
+            textBlock.Text = value;
+            textBlock.Opacity = 0;
+
+            var fade = new DoubleAnimation(
+                0,
+                1,
+                TimeSpan.FromMilliseconds(180))
+            {
+                EasingFunction = new CubicEase
+                {
+                    EasingMode = EasingMode.EaseOut
+                }
+            };
+
+            textBlock.BeginAnimation(
+                UIElement.OpacityProperty,
+                fade,
+                HandoffBehavior.SnapshotAndReplace);
+        }
+
+
+        private async Task UpdateCurrentTrackArtworkAsync(
+            string filePath,
+            int requestVersion)
+        {
+            string? currentHash = _currentArtworkContentHash;
+
+            TrackArtworkLoadResult result;
+
+            try
+            {
+                result = await Task.Run(() =>
+                    TrackArtworkLoader.Load(
+                        filePath,
+                        currentHash));
+            }
+            catch
+            {
+                // Ошибка чтения изображения не должна влиять
+                // на воспроизведение или работу окна.
+                return;
+            }
+
+            // При быстром переключении старый запрос не имеет права
+            // перезаписать изображение уже запущенной композиции.
+            if (requestVersion != _playbackRequestVersion)
+                return;
+
+            // Совпадающая обложка остаётся на месте: не меняем Source
+            // и не запускаем новую анимацию.
+            if (result.IsSameAsCurrent)
+                return;
+
+            // Если изображение есть, но оно неподдерживаемое или
+            // слишком большое, сохраняем ранее показанную обложку.
+            if (result.HasEmbeddedArtwork &&
+                result.Image == null)
+            {
+                return;
+            }
+
+            _currentArtworkContentHash = result.ContentHash;
+
+            AlbumCoverImage.BeginAnimation(
+                UIElement.OpacityProperty,
+                null);
+
+            if (!result.HasEmbeddedArtwork)
+            {
+                AlbumCoverImage.Source = null;
+                AlbumCoverImage.Visibility = Visibility.Collapsed;
+                AlbumCoverImage.Opacity = 1;
+                AlbumCoverPlaceholder.Visibility = Visibility.Visible;
+                return;
+            }
+
+            if (result.Image == null)
+                return;
+
+            AlbumCoverImage.Source = result.Image;
+            AlbumCoverPlaceholder.Visibility = Visibility.Collapsed;
+            AlbumCoverImage.Visibility = Visibility.Visible;
+            AlbumCoverImage.Opacity = 0;
+
+            var fade = new DoubleAnimation(
+                0,
+                1,
+                TimeSpan.FromMilliseconds(240))
+            {
+                EasingFunction = new CubicEase
+                {
+                    EasingMode = EasingMode.EaseOut
+                }
+            };
+
+            AlbumCoverImage.BeginAnimation(
+                UIElement.OpacityProperty,
+                fade,
+                HandoffBehavior.SnapshotAndReplace);
         }
 
 
