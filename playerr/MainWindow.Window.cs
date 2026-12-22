@@ -502,7 +502,7 @@ namespace playerr
         }
 
 
-        private static void ScheduleMenuHideStep(Action action)
+        private static void ScheduleMenuAnimationStep(Action action)
         {
             var timer =
                 new DispatcherTimer
@@ -550,7 +550,7 @@ namespace playerr
             // пока полностью закончится анимация папки.
             HideSyncIconButton();
 
-            ScheduleMenuHideStep(() =>
+            ScheduleMenuAnimationStep(() =>
             {
                 if (hideVersion != _windowMenuSubmenuHideVersion ||
                     !_windowMenuSubmenuHideInProgress)
@@ -641,19 +641,20 @@ namespace playerr
             WindowMenuDropDown.Visibility = Visibility.Visible;
             WindowMenuDropDown.IsHitTestVisible = true;
 
-            // Крестик полностью завершает появление до того, как
-            // начнётся появление папки.
+            // Папка начинает появляться с небольшой задержкой,
+            // не дожидаясь полного завершения анимации крестика.
             AnimateTopIconIn(
                 WindowMenuDropDown,
-                WindowMenuDropDownScaleTransform,
-                () =>
+                WindowMenuDropDownScaleTransform);
+
+            ScheduleMenuAnimationStep(() =>
+            {
+                if (animationVersion == _windowMenuDropDownAnimationVersion &&
+                    _windowMenuDropDownVisible)
                 {
-                    if (animationVersion == _windowMenuDropDownAnimationVersion &&
-                        _windowMenuDropDownVisible)
-                    {
-                        ShowSyncIconButton();
-                    }
-                });
+                    ShowSyncIconButton();
+                }
+            });
         }
 
 
@@ -671,7 +672,7 @@ namespace playerr
             int animationVersion =
                 ++_windowMenuDropDownAnimationVersion;
 
-            AnimateTopIconOut(
+            AnimateMenuBranchIconOut(
                 WindowMenuDropDown,
                 WindowMenuDropDownScaleTransform,
                 () =>
@@ -723,7 +724,7 @@ namespace playerr
             // анимации мягко перекрываются вместо ожидания полного конца.
             HideSyncIconButton();
 
-            ScheduleMenuHideStep(() =>
+            ScheduleMenuAnimationStep(() =>
             {
                 if (hideAnimationVersion != _windowMenuHideAnimationVersion ||
                     !_windowMenuHideInProgress)
@@ -733,7 +734,7 @@ namespace playerr
 
                 HideWindowMenuDropDown();
 
-                ScheduleMenuHideStep(() =>
+                ScheduleMenuAnimationStep(() =>
                 {
                     if (hideAnimationVersion != _windowMenuHideAnimationVersion ||
                         !_windowMenuHideInProgress)
@@ -759,6 +760,63 @@ namespace playerr
                         });
                 });
             });
+        }
+
+
+        private static void AnimateMenuBranchIconOut(
+            FrameworkElement element,
+            ScaleTransform scale,
+            Action? completed = null)
+        {
+            // Обратная анимация появления: используем текущие значения,
+            // чтобы корректно развернуть движение даже при повторном наведении.
+            double currentOpacity = element.Opacity;
+            double currentScaleX = scale.ScaleX;
+            double currentScaleY = scale.ScaleY;
+
+            element.BeginAnimation(UIElement.OpacityProperty, null);
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+
+            var fade = new DoubleAnimation
+            {
+                From = currentOpacity,
+                To = 0.0,
+                Duration = TimeSpan.FromMilliseconds(300),
+                EasingFunction = new CubicEase
+                {
+                    EasingMode = EasingMode.EaseIn
+                }
+            };
+
+            var scaleX = new DoubleAnimation
+            {
+                From = currentScaleX,
+                To = 0.97,
+                Duration = TimeSpan.FromMilliseconds(360),
+                EasingFunction = new CubicEase
+                {
+                    EasingMode = EasingMode.EaseIn
+                }
+            };
+
+            var scaleY = new DoubleAnimation
+            {
+                From = currentScaleY,
+                To = 0.97,
+                Duration = TimeSpan.FromMilliseconds(360),
+                EasingFunction = new CubicEase
+                {
+                    EasingMode = EasingMode.EaseIn
+                }
+            };
+
+            if (completed != null)
+                scaleY.Completed += (_, _) => completed();
+
+            element.BeginAnimation(UIElement.OpacityProperty, fade);
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleX);
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleY);
         }
 
 
