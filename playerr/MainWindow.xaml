@@ -145,6 +145,7 @@
           Background="{StaticResource BackgroundBrush}"
           ClipToBounds="True"
           Focusable="True"
+          PreviewMouseLeftButtonDown="MainRootGrid_PreviewMouseLeftButtonDown"
           MouseLeftButtonDown="MainRootGrid_MouseLeftButtonDown">
 
         <Ellipse Width="700"
@@ -155,7 +156,8 @@
                  Fill="#171D2A"
                  Opacity="0.12"/>
 
-        <Grid HorizontalAlignment="Left"
+        <Grid x:Name="CoverAndArtistPanel"
+              HorizontalAlignment="Left"
               VerticalAlignment="Center"
               Margin="180,0,0,0"
               Panel.ZIndex="1">
@@ -176,7 +178,14 @@
                     MouseLeftButtonUp="AlbumCover_Click">
 
                 <Border.RenderTransform>
-                    <TranslateTransform x:Name="CoverTransform"/>
+                    <TransformGroup>
+                        <ScaleTransform x:Name="CoverScaleTransform"
+                                        ScaleX="1"
+                                        ScaleY="1"
+                                        CenterX="230"
+                                        CenterY="230"/>
+                        <TranslateTransform x:Name="CoverTransform"/>
+                    </TransformGroup>
                 </Border.RenderTransform>
 
                 <Border.Background>

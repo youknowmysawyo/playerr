@@ -11,7 +11,8 @@ namespace playerr
         // ЛЕВАЯ ПОЛОСА ПОЯВЛЕНИЯ ПЛАСТИНКИ
         // ------------------------------------------------------------
         // Зона тянется от левого края экрана почти до левой границы
-        // обложки, не доходя до неё на этот отступ.
+        // обложки, не доходя до неё на этот отступ. Её нижняя граница
+        // совпадает с началом общей полосы скрытого управления музыкой.
         private const double LeftRevealCoverGap = 24.0;
         private const double LeftRevealDwellDelay = 0.18;
 
@@ -61,7 +62,7 @@ namespace playerr
                    position.X >= 0 &&
                    position.X <= zoneRight &&
                    position.Y >= 0 &&
-                   position.Y <= ActualHeight;
+                   position.Y < GetPlaybackZoneTop();
         }
 
         private void UpdateLeftReveal(Point position)
@@ -72,7 +73,7 @@ namespace playerr
                 position.X >= 0 &&
                 position.X <= zoneRight &&
                 position.Y >= 0 &&
-                position.Y <= ActualHeight;
+                position.Y < GetPlaybackZoneTop();
 
             _pointerInLeftRevealZone = inside;
 

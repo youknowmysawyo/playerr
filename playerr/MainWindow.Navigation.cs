@@ -39,19 +39,23 @@ namespace playerr
         {
             if (_transitionCarryOverList ||
                 sender is not Button button ||
-                button.DataContext is not LibraryItem item)
+                button.DataContext is not LibraryItem item ||
+                !item.IsActive)
             {
                 return;
             }
 
-            if (!item.IsActive ||
-                !item.IsAlbumEntry ||
-                string.IsNullOrWhiteSpace(item.AlbumId))
+            if (item.IsAlbumEntry &&
+                !string.IsNullOrWhiteSpace(item.AlbumId))
             {
+                await OpenAlbumAsync(item.AlbumId);
                 return;
             }
 
-            await OpenAlbumAsync(item.AlbumId);
+            if (item.TrackId.HasValue)
+            {
+                await StartPlaybackFromClickedItemAsync(item);
+            }
         }
 
         private async Task OpenAlbumAsync(string albumId)

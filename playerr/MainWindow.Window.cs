@@ -216,6 +216,7 @@ namespace playerr
 
             StopScrolling();
             StopVinylMotion();
+            DisposePlayback();
 
             base.OnClosed(e);
         }

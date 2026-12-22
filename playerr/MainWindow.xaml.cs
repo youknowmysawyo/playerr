@@ -278,6 +278,7 @@ namespace playerr
         public MainWindow()
         {
             InitializeComponent();
+            InitializePlayback();
 
             _closeTimer = new System.Windows.Threading.DispatcherTimer
             {
