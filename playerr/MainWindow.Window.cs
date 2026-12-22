@@ -14,7 +14,6 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Threading;
 
 namespace playerr
 {
@@ -22,7 +21,6 @@ namespace playerr
     {
         private bool _windowMenuHideInProgress;
         private int _windowMenuHideAnimationVersion;
-        private DispatcherTimer? _windowMenuPointerLeaveTimer;
 
         // ------------------------------------------------------------
         // ОБРАБОТКА ГРАНИЦ ОКНА
@@ -201,7 +199,6 @@ namespace playerr
         {
             _closeTimer.Stop();
             _searchDebounceTimer.Stop();
-            _windowMenuPointerLeaveTimer?.Stop();
             StopLibrarySynchronization();
             StopLeftReveal();
 
@@ -264,52 +261,34 @@ namespace playerr
                 position.Y >= 0 &&
                 position.Y <= WindowMenuRevealHeight;
 
-            if (insideMenuRevealZone && !_windowMenuIconVisible)
+            if (insideMenuRevealZone)
+            {
                 ShowWindowMenuIcon();
 
-            // Большая зона нужна только для появления кнопок.
-            // Удерживать меню открытым должны сами иконки, а не пустое
-            // пространство вокруг них.
-            Point menuHostPosition = e.GetPosition(WindowMenuHost);
+                // Меню занимает правую верхнюю ячейку панели.
+                // Крестик появляется под ним, поэтому область наведения
+                // рассчитывается точно по центру этой иконки.
+                double iconLeft =
+                    ActualWidth - WindowMenuRightMargin - WindowMenuIconWidth;
+                double iconRight = iconLeft + WindowMenuIconWidth;
+                double iconTop = WindowMenuTopMargin;
+                double iconBottom =
+                    WindowMenuTopMargin + WindowMenuIconHeight;
 
-            bool pointerOverInfoIcon =
-                IsPointerOverWindowMenuElement(
-                    menuHostPosition,
-                    InfoIconButton);
+                bool pointerOverMenuIcon =
+                    position.X >= iconLeft &&
+                    position.X <= iconRight &&
+                    position.Y >= iconTop &&
+                    position.Y <= iconBottom;
 
-            bool pointerOverMenuIcon =
-                IsPointerOverWindowMenuElement(
-                    menuHostPosition,
-                    WindowMenuIconButton);
-
-            bool pointerOverMenuDropDown =
-                IsPointerOverWindowMenuElement(
-                    menuHostPosition,
-                    WindowMenuDropDown);
-
-            bool pointerOverSyncIcon =
-                IsPointerOverWindowMenuElement(
-                    menuHostPosition,
-                    SyncIconButton);
-
-            bool pointerOverAnyMenuIcon =
-                pointerOverInfoIcon ||
-                pointerOverMenuIcon ||
-                pointerOverMenuDropDown ||
-                pointerOverSyncIcon;
-
-            bool pointerOverMenuBranch =
-                pointerOverMenuIcon ||
-                pointerOverMenuDropDown ||
-                pointerOverSyncIcon;
-
-            if (pointerOverMenuBranch)
-                ShowWindowMenuDropDown();
-
-            if (pointerOverAnyMenuIcon)
-                CancelWindowMenuPointerLeave();
+                if (pointerOverMenuIcon)
+                    ShowWindowMenuDropDown();
+            }
             else
-                ScheduleWindowMenuPointerLeave();
+            {
+                if (!_syncPopupVisible)
+                    HideWindowMenuCompletely();
+            }
 
             // Таймер считается от реального ухода курсора, в том числе
             // если это произошло во время анимации открытия. При этом
@@ -356,7 +335,7 @@ namespace playerr
             CancelLeftRevealOnMouseLeave();
 
             if (!_syncPopupVisible)
-                ScheduleWindowMenuPointerLeave();
+                HideWindowMenuCompletely();
 
             if (!_searchBarPinned &&
                 string.IsNullOrWhiteSpace(SearchTextBox.Text) &&
@@ -372,7 +351,6 @@ namespace playerr
         private void ShowWindowMenuIcon()
         {
             CancelWindowMenuHide();
-            CancelWindowMenuPointerLeave();
 
             if (_windowMenuIconVisible)
                 return;
@@ -387,114 +365,6 @@ namespace playerr
                 WindowMenuIconButton,
                 WindowMenuIconScaleTransform);
         }
-
-        private bool IsPointerOverWindowMenuElement(
-            Point hostPosition,
-            FrameworkElement element)
-        {
-            if (element.Visibility != Visibility.Visible ||
-                element.RenderSize.Width <= 0 ||
-                element.RenderSize.Height <= 0)
-            {
-                return false;
-            }
-
-            Point elementPosition =
-                element.TranslatePoint(
-                    new Point(0, 0),
-                    WindowMenuHost);
-
-            Rect elementBounds =
-                new Rect(
-                    elementPosition,
-                    element.RenderSize);
-
-            return elementBounds.Contains(hostPosition);
-        }
-
-
-        private bool IsPointerOverAnyWindowMenuElement(
-            Point hostPosition)
-        {
-            return
-                IsPointerOverWindowMenuElement(hostPosition, InfoIconButton) ||
-                IsPointerOverWindowMenuElement(hostPosition, WindowMenuIconButton) ||
-                IsPointerOverWindowMenuElement(hostPosition, WindowMenuDropDown) ||
-                IsPointerOverWindowMenuElement(hostPosition, SyncIconButton);
-        }
-
-
-        private void ScheduleWindowMenuPointerLeave()
-        {
-            _windowMenuPointerLeaveTimer ??=
-                new DispatcherTimer
-                {
-                    Interval = TimeSpan.FromMilliseconds(80)
-                };
-
-            if (_windowMenuPointerLeaveTimer.IsEnabled)
-                return;
-
-            _windowMenuPointerLeaveTimer.Tick -=
-                WindowMenuPointerLeaveTimer_Tick;
-
-            _windowMenuPointerLeaveTimer.Tick +=
-                WindowMenuPointerLeaveTimer_Tick;
-
-            _windowMenuPointerLeaveTimer.Start();
-        }
-
-
-        private void CancelWindowMenuPointerLeave()
-        {
-            _windowMenuPointerLeaveTimer?.Stop();
-        }
-
-
-        private void WindowMenuPointerLeaveTimer_Tick(
-            object? sender,
-            EventArgs e)
-        {
-            _windowMenuPointerLeaveTimer?.Stop();
-
-            Point menuHostPosition =
-                Mouse.GetPosition(WindowMenuHost);
-
-            if (SyncPopupPanel.IsMouseOver ||
-                IsPointerOverAnyWindowMenuElement(menuHostPosition))
-            {
-                return;
-            }
-
-            if (_syncPopupVisible)
-                HideSyncPopup();
-            else
-                HideWindowMenuCompletely();
-        }
-
-
-        private static void ScheduleMenuTransitionStep(
-            Action action)
-        {
-            var timer =
-                new DispatcherTimer
-                {
-                    Interval = TimeSpan.FromMilliseconds(80)
-                };
-
-            EventHandler tickHandler = null!;
-
-            tickHandler = (_, _) =>
-            {
-                timer.Stop();
-                timer.Tick -= tickHandler;
-                action();
-            };
-
-            timer.Tick += tickHandler;
-            timer.Start();
-        }
-
 
         private static void AnimateTopIconIn(
             FrameworkElement element,
@@ -553,7 +423,6 @@ namespace playerr
         private void ShowWindowMenuDropDown()
         {
             CancelWindowMenuHide();
-            CancelWindowMenuPointerLeave();
 
             if (_windowMenuDropDownVisible)
                 return;
@@ -565,20 +434,19 @@ namespace playerr
             WindowMenuDropDown.Visibility = Visibility.Visible;
             WindowMenuDropDown.IsHitTestVisible = true;
 
+            // Крестик полностью завершает появление до того, как
+            // начнётся появление папки.
             AnimateTopIconIn(
                 WindowMenuDropDown,
-                WindowMenuDropDownScaleTransform);
-
-            // Папка начинает появляться вскоре после крестика,
-            // не дожидаясь завершения его анимации.
-            ScheduleMenuTransitionStep(() =>
-            {
-                if (animationVersion == _windowMenuDropDownAnimationVersion &&
-                    _windowMenuDropDownVisible)
+                WindowMenuDropDownScaleTransform,
+                () =>
                 {
-                    ShowSyncIconButton();
-                }
-            });
+                    if (animationVersion == _windowMenuDropDownAnimationVersion &&
+                        _windowMenuDropDownVisible)
+                    {
+                        ShowSyncIconButton();
+                    }
+                });
         }
 
 
@@ -640,16 +508,8 @@ namespace playerr
             _windowMenuIconVisible = false;
             _windowMenuIconAnimationVersion++;
 
-            // Сразу помечаем дочернее меню скрывающимся, чтобы повторное
-            // наведение могло отменить закрытие даже в первые миллисекунды.
-            _windowMenuDropDownVisible = false;
-            _windowMenuDropDownAnimationVersion++;
-
-            // Закрытие идёт в обратном порядке, но соседние этапы
-            // запускаются с небольшим интервалом и перекрываются.
-            HideSyncIconButton();
-
-            ScheduleMenuTransitionStep(() =>
+            // Зеркальный порядок: папка → крестик → верхние кнопки.
+            HideSyncIconButton(() =>
             {
                 if (hideAnimationVersion != _windowMenuHideAnimationVersion ||
                     !_windowMenuHideInProgress)
@@ -657,9 +517,7 @@ namespace playerr
                     return;
                 }
 
-                HideWindowMenuDropDown();
-
-                ScheduleMenuTransitionStep(() =>
+                HideWindowMenuDropDown(() =>
                 {
                     if (hideAnimationVersion != _windowMenuHideAnimationVersion ||
                         !_windowMenuHideInProgress)

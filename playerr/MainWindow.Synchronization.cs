@@ -5,7 +5,6 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
-using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
@@ -924,7 +923,6 @@ namespace playerr
                 return;
 
             CancelWindowMenuHide();
-            CancelWindowMenuPointerLeave();
             _syncPopupCloseTimer?.Stop();
 
             if (!_syncIconVisible)
@@ -965,32 +963,6 @@ namespace playerr
             int animationVersion =
                 ++_syncPopupAnimationVersion;
 
-            Point menuHostPosition =
-                Mouse.GetPosition(WindowMenuHost);
-
-            bool pointerOverMenuIcon =
-                IsPointerOverAnyWindowMenuElement(menuHostPosition);
-
-            // Закрытие остального меню начинается с небольшой задержкой
-            // после старта анимации окна, а не после её полного окончания.
-            if (!pointerOverMenuIcon &&
-                !SyncPopupPanel.IsMouseOver)
-            {
-                ScheduleMenuTransitionStep(() =>
-                {
-                    Point currentMenuHostPosition =
-                        Mouse.GetPosition(WindowMenuHost);
-
-                    if (animationVersion == _syncPopupAnimationVersion &&
-                        !_syncPopupVisible &&
-                        !SyncPopupPanel.IsMouseOver &&
-                        !IsPointerOverAnyWindowMenuElement(currentMenuHostPosition))
-                    {
-                        HideWindowMenuCompletely();
-                    }
-                });
-            }
-
             AnimateTopIconOut(
                 SyncPopupPanel,
                 SyncPopupScaleTransform,
@@ -1000,6 +972,9 @@ namespace playerr
                         !_syncPopupVisible)
                     {
                         SyncPopup.IsOpen = false;
+
+                        if (!WindowMenuHost.IsMouseOver)
+                            HideWindowMenuCompletely();
                     }
                 });
         }
@@ -1013,7 +988,7 @@ namespace playerr
             _syncPopupCloseTimer ??=
                 new DispatcherTimer
                 {
-                    Interval = TimeSpan.FromMilliseconds(80)
+                    Interval = TimeSpan.FromMilliseconds(380)
                 };
 
             _syncPopupCloseTimer.Tick -=
