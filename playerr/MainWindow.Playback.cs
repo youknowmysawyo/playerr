@@ -471,6 +471,21 @@ namespace playerr
         }
 
 
+        private void ShowArtworkPlaceholder()
+        {
+            _currentArtworkContentHash = null;
+
+            AlbumCoverImage.BeginAnimation(
+                UIElement.OpacityProperty,
+                null);
+
+            AlbumCoverImage.Source = null;
+            AlbumCoverImage.Visibility = Visibility.Collapsed;
+            AlbumCoverImage.Opacity = 1;
+            AlbumCoverPlaceholder.Visibility = Visibility.Visible;
+        }
+
+
         private async Task UpdateCurrentTrackArtworkAsync(
             string filePath,
             int requestVersion)
@@ -490,6 +505,9 @@ namespace playerr
             {
                 // Ошибка чтения изображения не должна влиять
                 // на воспроизведение или работу окна.
+                if (requestVersion == _playbackRequestVersion)
+                    ShowArtworkPlaceholder();
+
                 return;
             }
 
@@ -503,11 +521,12 @@ namespace playerr
             if (result.IsSameAsCurrent)
                 return;
 
-            // Если изображение есть, но оно неподдерживаемое или
-            // слишком большое, сохраняем ранее показанную обложку.
-            if (result.HasEmbeddedArtwork &&
+            // Если изображение отсутствует, повреждено или превышает
+            // допустимый размер, не оставляем обложку предыдущего трека.
+            if (!result.HasEmbeddedArtwork ||
                 result.Image == null)
             {
+                ShowArtworkPlaceholder();
                 return;
             }
 
@@ -516,18 +535,6 @@ namespace playerr
             AlbumCoverImage.BeginAnimation(
                 UIElement.OpacityProperty,
                 null);
-
-            if (!result.HasEmbeddedArtwork)
-            {
-                AlbumCoverImage.Source = null;
-                AlbumCoverImage.Visibility = Visibility.Collapsed;
-                AlbumCoverImage.Opacity = 1;
-                AlbumCoverPlaceholder.Visibility = Visibility.Visible;
-                return;
-            }
-
-            if (result.Image == null)
-                return;
 
             AlbumCoverImage.Source = result.Image;
             AlbumCoverPlaceholder.Visibility = Visibility.Collapsed;
