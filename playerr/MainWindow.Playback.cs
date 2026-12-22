@@ -741,6 +741,22 @@ namespace playerr
                 FrameworkElement.HeightProperty,
                 animation,
                 HandoffBehavior.SnapshotAndReplace);
+
+            var brightness = new DoubleAnimation(
+                PlaybackTimelineTrack.Opacity,
+                height >= 4.0 ? 1.0 : 0.68,
+                TimeSpan.FromMilliseconds(PlaybackTimelineAnimationMilliseconds))
+            {
+                EasingFunction = new CubicEase
+                {
+                    EasingMode = EasingMode.EaseOut
+                }
+            };
+
+            PlaybackTimelineTrack.BeginAnimation(
+                UIElement.OpacityProperty,
+                brightness,
+                HandoffBehavior.SnapshotAndReplace);
         }
 
 
