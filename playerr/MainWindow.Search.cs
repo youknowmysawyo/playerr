@@ -20,6 +20,10 @@ namespace playerr
 {
     public partial class MainWindow
     {
+        // Поиск не запускает тяжёлое обновление библиотеки,
+        // пока поисковая панель выполняет анимацию появления.
+        private bool _searchBarOpening;
+
         // ------------------------------------------------------------
         // ПОИСК: ПОЯВЛЕНИЕ, ВВОД И ПОИСК ПО ТЕКУЩЕЙ БИБЛИОТЕКЕ
         // ------------------------------------------------------------
@@ -66,7 +70,8 @@ namespace playerr
                 return;
 
             _searchBarVisible = true;
-            _searchBarAnimationVersion++;
+            int animationVersion = ++_searchBarAnimationVersion;
+            _searchBarOpening = true;
 
             // Сначала запоминаем фактическое положение панели, включая значения,
             // которые сейчас задаются ещё работающими часами анимации.
@@ -142,6 +147,26 @@ namespace playerr
                 }
             };
 
+            fade.Completed += (_, _) =>
+            {
+                if (animationVersion != _searchBarAnimationVersion ||
+                    !_searchBarVisible)
+                {
+                    return;
+                }
+
+                _searchBarOpening = false;
+
+                // Если первый символ уже запустил таймер поиска во время
+                // появления панели, начинаем обработку только после анимации.
+                if (_searchUpdateRequested &&
+                    !_searchDebounceTimer.IsEnabled)
+                {
+                    _searchUpdateRequested = false;
+                    _ = ProcessPendingSearchAsync();
+                }
+            };
+
             SearchPanel.BeginAnimation(UIElement.OpacityProperty, fade);
             SearchPanelScaleTransform.BeginAnimation(
                 ScaleTransform.ScaleXProperty, scaleX);
@@ -162,6 +187,7 @@ namespace playerr
 
             _searchBarVisible = false;
             int animationVersion = ++_searchBarAnimationVersion;
+            _searchBarOpening = false;
 
             SearchPanel.IsHitTestVisible = false;
 
@@ -514,6 +540,7 @@ namespace playerr
             {
                 _searchBarVisible = false;
                 int animationVersion = ++_searchBarAnimationVersion;
+                _searchBarOpening = false;
 
                 SearchPanel.IsHitTestVisible = false;
 
@@ -585,6 +612,7 @@ namespace playerr
 
             _searchBarVisible = false;
             int animationVersion = ++_searchBarAnimationVersion;
+            _searchBarOpening = false;
             SearchPanel.IsHitTestVisible = false;
 
             var fade = new DoubleAnimation
@@ -662,6 +690,14 @@ namespace playerr
 
         private async Task ProcessPendingSearchAsync()
         {
+            // Ввод остаётся доступен сразу, но построение выдачи и обновление
+            // большого списка ждут завершения 440-мс анимации панели.
+            if (_searchBarOpening)
+            {
+                _searchUpdateRequested = true;
+                return;
+            }
+
             if (_searchUpdateWorkerRunning)
             {
                 _searchUpdateRequested = true;
