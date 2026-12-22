@@ -325,6 +325,16 @@ namespace playerr.Library
                         .Select(track => track.Track.TrackId)
                         .ToHashSet();
 
+                if (existingTracks.Count > 0 &&
+                    scanResult.ScannedCount == 0)
+                {
+                    throw new InvalidOperationException(
+                        "Полная проверка не обнаружила ни одного " +
+                        "музыкального файла, хотя в базе есть композиции. " +
+                        "Чтобы случайная пустая или неверно выбранная папка " +
+                        "не очистила медиатеку, синхронизация отменена.");
+                }
+
                 Guid[] staleTrackIds =
                     existingTracks
                         .Where(track =>
@@ -480,14 +490,6 @@ namespace playerr.Library
 
                 cancellationToken.ThrowIfCancellationRequested();
 
-                // Перед заменой убеждаемся, что исходная папка не изменилась
-                // после первоначального обнаружения и чтения тегов.
-                ValidateSourceSnapshotStillCurrent(
-                    rootDirectory,
-                    recursive,
-                    scanResult,
-                    cancellationToken);
-
                 cancellationToken.ThrowIfCancellationRequested();
 
                 // ----------------------------------------------------
@@ -517,6 +519,18 @@ namespace playerr.Library
                 Report(
                     progress,
                     "Сохранение обновлённой библиотеки");
+
+                // Повторно проверяем музыкальную папку после проверки SQLite,
+                // максимально близко к атомарной замене рабочей базы.
+                Report(
+                    progress,
+                    "Контрольная проверка музыкальной папки");
+
+                ValidateSourceSnapshotStillCurrent(
+                    rootDirectory,
+                    recursive,
+                    scanResult,
+                    cancellationToken);
 
                 string completedBackupPath =
                     CreateBackupPath();
