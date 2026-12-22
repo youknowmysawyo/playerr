@@ -78,6 +78,61 @@ namespace LibrarySyncDiagnostics
                     ref passed,
                     ref failed,
                     ref skipped);
+
+                if (failed == 0 && skipped == 0)
+                {
+                    MessageBoxResult runRealLibraryTest =
+                        MessageBox.Show(
+                            "Все шесть синтетических проверок прошли успешно." +
+                            Environment.NewLine +
+                            Environment.NewLine +
+                            "Можно запустить дополнительную проверку на полной " +
+                            "копии настоящей музыкальной папки и SQLite." +
+                            Environment.NewLine +
+                            "Оригинальные файлы и рабочая база будут открыты " +
+                            "только для чтения. Синхронизация, временная база и " +
+                            "резервные копии будут работать исключительно " +
+                            "в отдельной временной папке." +
+                            Environment.NewLine +
+                            Environment.NewLine +
+                            "Для проверки потребуется свободное место примерно " +
+                            "равное размеру музыкальной папки плюс несколько " +
+                            "размеров SQLite. Перед продолжением закрой playerr." +
+                            Environment.NewLine +
+                            Environment.NewLine +
+                            "Запустить полную изолированную проверку?",
+                            "Проверка копии настоящей библиотеки",
+                            MessageBoxButton.YesNo,
+                            MessageBoxImage.Question);
+
+                    if (runRealLibraryTest == MessageBoxResult.Yes)
+                    {
+                        string realLibraryDetails = string.Empty;
+
+                        RunTest(
+                            "Полная синхронизация копии настоящей библиотеки",
+                            () => realLibraryDetails =
+                                RealLibraryCopyDiagnostics.Run(),
+                            report,
+                            ref passed,
+                            ref failed,
+                            ref skipped);
+
+                        if (!string.IsNullOrWhiteSpace(realLibraryDetails))
+                        {
+                            report.Add(
+                                "  Результат изолированной проверки: " +
+                                realLibraryDetails);
+                        }
+                    }
+                    else
+                    {
+                        skipped++;
+                        report.Add(
+                            "[ПРОПУЩЕНО] Полная синхронизация копии настоящей " +
+                            "библиотеки: запуск отложен пользователем.");
+                    }
+                }
             }
             catch (Exception exception)
             {
