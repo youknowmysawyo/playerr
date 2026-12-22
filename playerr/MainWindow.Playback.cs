@@ -43,6 +43,8 @@ namespace playerr
         private string _currentPlaybackArtistName = string.Empty;
         private string? _currentArtworkContentHash;
         private int _artworkRequestVersion;
+        private bool _isPlaybackSelectionPending;
+        private bool _isTrackArtworkLoading;
 
         private const double VolumeRevealZoneWidth = 260.0;
         private const double VolumeRevealZoneHeight = 84.0;
@@ -95,6 +97,8 @@ namespace playerr
             // состояние окна после его закрытия.
             _playbackRequestVersion++;
             _artworkRequestVersion++;
+            _isPlaybackSelectionPending = false;
+            _isTrackArtworkLoading = false;
 
             _ = _audioPlaybackService.DisposeAsync();
         }
@@ -298,6 +302,7 @@ namespace playerr
             Guid trackId = _playbackQueue[queueIndex];
             int previousQueueIndex = _playbackQueueIndex;
             int requestVersion = ++_playbackRequestVersion;
+            _isPlaybackSelectionPending = true;
 
             _playbackQueueIndex = queueIndex;
             _playbackEndTransitionPending = true;
@@ -340,6 +345,11 @@ namespace playerr
 
                 UpdateNowPlayingDisplay(track, requestVersion);
 
+                // К этому моменту запрос изображения уже запущен.
+                // Снимаем ожидание запуска, но винил всё ещё ждёт саму обложку.
+                _isPlaybackSelectionPending = false;
+                ResumeDeferredVinylCloseAfterArtwork();
+
                 _playbackEndTransitionPending = false;
                 _playbackMonitorTimer?.Start();
                 UpdatePlaybackTimeline();
@@ -351,6 +361,8 @@ namespace playerr
                 if (requestVersion == _playbackRequestVersion)
                 {
                     _playbackEndTransitionPending = false;
+                    _isPlaybackSelectionPending = false;
+                    ResumeDeferredVinylCloseAfterArtwork();
 
                     if (_audioPlaybackService.HasCurrentTrack)
                     {
@@ -512,6 +524,8 @@ namespace playerr
             string filePath,
             int requestVersion)
         {
+            _isTrackArtworkLoading = true;
+
             string? currentHash = _currentArtworkContentHash;
 
             TrackArtworkLoadResult result;
@@ -527,6 +541,11 @@ namespace playerr
             {
                 // Ошибка чтения обложки не должна влиять на звук.
                 // Но и старую картинку предыдущего трека не оставляем.
+                if (requestVersion != _artworkRequestVersion)
+                    return;
+
+                _isTrackArtworkLoading = false;
+
                 PresentTrackArtworkWhenSafe(
                     new TrackArtworkLoadResult(
                         contentHash: null,
@@ -535,12 +554,20 @@ namespace playerr
                         hasEmbeddedArtwork: false),
                     requestVersion);
 
+                ResumeDeferredVinylCloseAfterArtwork();
                 return;
             }
+
+            if (requestVersion != _artworkRequestVersion)
+                return;
+
+            _isTrackArtworkLoading = false;
 
             PresentTrackArtworkWhenSafe(
                 result,
                 requestVersion);
+
+            ResumeDeferredVinylCloseAfterArtwork();
         }
 
 
@@ -562,15 +589,23 @@ namespace playerr
             // Поэтому сразу обновляем изображение даже при открытой
             // или движущейся пластинке: новая картинка успевает смениться
             // за диском и открывается по мере его ухода.
+            // Под открытой или движущейся пластинкой заменяем изображение
+            // мгновенно. Fade сохраняем только для видимой главной обложки.
+            bool animate = !_isVinylOpen &&
+                           !_isVinylClosing &&
+                           !_isVinylAnimating;
+
             ApplyTrackArtworkResult(
                 result,
-                requestVersion);
+                requestVersion,
+                animate);
         }
 
 
         private void ApplyTrackArtworkResult(
             TrackArtworkLoadResult result,
-            int requestVersion)
+            int requestVersion,
+            bool animate)
         {
             if (requestVersion != _artworkRequestVersion)
                 return;
@@ -591,6 +626,13 @@ namespace playerr
             AlbumCoverImage.Source = result.Image;
             AlbumCoverPlaceholder.Visibility = Visibility.Collapsed;
             AlbumCoverImage.Visibility = Visibility.Visible;
+
+            if (!animate)
+            {
+                AlbumCoverImage.Opacity = 1;
+                return;
+            }
+
             AlbumCoverImage.Opacity = 0;
 
             var fade = new DoubleAnimation(
