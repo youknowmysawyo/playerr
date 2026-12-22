@@ -347,13 +347,42 @@ namespace playerr.Library
                 new Dictionary<string, TrackRecord>(
                     StringComparer.OrdinalIgnoreCase);
 
+            var existingByIdentity =
+                new Dictionary<string, TrackRecord>(
+                    StringComparer.OrdinalIgnoreCase);
+
             foreach (TrackRecord existingTrack in existingTracks)
             {
                 string key =
                     NormalizePath(existingTrack.FilePath);
 
                 existingByPath[key] = existingTrack;
+
+                if (string.IsNullOrWhiteSpace(
+                    existingTrack.PhysicalFileIdentity))
+                {
+                    continue;
+                }
+
+                if (!existingByIdentity.TryAdd(
+                    existingTrack.PhysicalFileIdentity,
+                    existingTrack))
+                {
+                    issues.Add(
+                        new LibraryScanIssue(
+                            existingTrack.FilePath,
+                            "Сопоставление физических файлов",
+                            "Один физический идентификатор уже принадлежит " +
+                            "нескольким записям SQLite. Синхронизация небезопасна."));
+                }
             }
+
+            var discoveredIdentities =
+                new HashSet<string>(
+                    StringComparer.OrdinalIgnoreCase);
+
+            var matchedTrackIds =
+                new HashSet<Guid>();
 
 
             // --------------------------------------------------------
@@ -397,9 +426,70 @@ namespace playerr.Library
                 string pathKey =
                     NormalizePath(filePath);
 
-                existingByPath.TryGetValue(
+                if (!discoveredIdentities.Add(
+                    discovered.PhysicalFileIdentity))
+                {
+                    AddIssue(
+                        issues,
+                        fileIssues,
+                        filePath,
+                        "Сопоставление физических файлов",
+                        "Один физический файл обнаружен по нескольким путям. " +
+                        "Нельзя безопасно определить отдельные TrackId.");
+
+                    completedFiles++;
+
+                    progress?.Report(
+                        new LibraryScanProgress(
+                            completedFiles,
+                            totalFiles,
+                            filePath));
+
+                    continue;
+                }
+
+                TrackRecord? existingTrack = null;
+
+                // Сначала ищем физическую идентичность. Она сохраняется
+                // при переименовании и изменении числового префикса файла.
+                if (existingByIdentity.TryGetValue(
+                    discovered.PhysicalFileIdentity,
+                    out TrackRecord? identityMatch))
+                {
+                    existingTrack = identityMatch;
+                }
+                // Для записей старых версий БД идентичность ещё неизвестна.
+                // Только при совпадении прежнего пути разрешаем однократное
+                // безопасное заполнение нового поля идентичности.
+                else if (existingByPath.TryGetValue(
                     pathKey,
-                    out TrackRecord? existingTrack);
+                    out TrackRecord? pathMatch) &&
+                    string.IsNullOrWhiteSpace(
+                        pathMatch.PhysicalFileIdentity))
+                {
+                    existingTrack = pathMatch;
+                }
+
+                if (existingTrack != null &&
+                    !matchedTrackIds.Add(existingTrack.TrackId))
+                {
+                    AddIssue(
+                        issues,
+                        fileIssues,
+                        filePath,
+                        "Сопоставление физических файлов",
+                        "Одна запись TrackId сопоставлена нескольким файлам.");
+
+                    completedFiles++;
+
+                    progress?.Report(
+                        new LibraryScanProgress(
+                            completedFiles,
+                            totalFiles,
+                            filePath));
+
+                    continue;
+                }
 
                 bool isNew =
                     existingTrack == null;
@@ -648,6 +738,9 @@ namespace playerr.Library
                     FileLastWriteTimeUtc =
                         discovered.FileLastWriteTimeUtc,
 
+                    PhysicalFileIdentity =
+                        discovered.PhysicalFileIdentity,
+
                     ContentHashSha256 =
                         contentHash,
 
@@ -780,7 +873,16 @@ namespace playerr.Library
                 return false;
             }
 
+            bool identityMatches =
+                string.IsNullOrWhiteSpace(
+                    existing.PhysicalFileIdentity) ||
+                string.Equals(
+                    existing.PhysicalFileIdentity,
+                    discovered.PhysicalFileIdentity,
+                    StringComparison.OrdinalIgnoreCase);
+
             return
+                identityMatches &&
                 existing.FileSizeBytes.Value ==
                     discovered.FileSizeBytes &&
                 existing.FileLastWriteTimeUtc.Value.UtcDateTime ==
@@ -814,10 +916,18 @@ namespace playerr.Library
                 new DateTimeOffset(
                     fileInfo.LastWriteTimeUtc);
 
+            string currentPhysicalIdentity =
+                PhysicalFileIdentityReader.Read(
+                    discovered.FilePath);
+
             return
                 fileInfo.Length == discovered.FileSizeBytes &&
                 currentLastWriteUtc.UtcDateTime ==
-                    discovered.FileLastWriteTimeUtc.UtcDateTime;
+                    discovered.FileLastWriteTimeUtc.UtcDateTime &&
+                string.Equals(
+                    currentPhysicalIdentity,
+                    discovered.PhysicalFileIdentity,
+                    StringComparison.OrdinalIgnoreCase);
         }
 
 
