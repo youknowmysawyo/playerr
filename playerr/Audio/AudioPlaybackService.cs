@@ -184,8 +184,8 @@ namespace playerr.Audio
 
                     await FadeVolumeAsync(
                         _audioFile!,
-                        startVolume: 0.0f,
-                        targetVolume: 1.0f,
+                        startFadeLevel: 0.0f,
+                        targetFadeLevel: 1.0f,
                         durationMilliseconds: TrackFadeInDurationMilliseconds);
                 }
                 catch
@@ -234,7 +234,7 @@ namespace playerr.Audio
                 await FadeVolumeAsync(
                     _audioFile,
                     _fadeLevel,
-                    targetVolume: 0.0f,
+                    targetFadeLevel: 0.0f,
                     durationMilliseconds: PauseFadeDurationMilliseconds);
 
                 _outputDevice.Pause();
@@ -275,8 +275,8 @@ namespace playerr.Audio
 
                 await FadeVolumeAsync(
                     _audioFile,
-                    startVolume: 0.0f,
-                    targetVolume: 1.0f,
+                    startFadeLevel: 0.0f,
+                    targetFadeLevel: 1.0f,
                     durationMilliseconds: ResumeFadeDurationMilliseconds);
             }
             finally
@@ -398,7 +398,7 @@ namespace playerr.Audio
                     await FadeVolumeAsync(
                         audioFile,
                         _fadeLevel,
-                        targetVolume: 0.0f,
+                        targetFadeLevel: 0.0f,
                         durationMilliseconds: TrackSwitchFadeOutDurationMilliseconds);
                 }
             }
