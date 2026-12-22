@@ -169,13 +169,17 @@ namespace playerr
             // Поисковая строка является частью открытой поисковой пластинки.
             // Поэтому при любом закрытии такой пластинки скрываем строку,
             // очищаем запрос и после анимации возвращаем прежний список.
+            // Просмотр исполнителя — самостоятельный контекст списка,
+            // а не временная поисковая выдача. При закрытии пластинки
+            // сохраняем его, чтобы левое наведение открыло тот же список.
             bool hasSearchSession =
-                _isSearchMode ||
-                _searchOriginSnapshot != null ||
-                _searchOpenedByTyping ||
-                _searchBarVisible ||
-                _searchBarPinned ||
-                !string.IsNullOrWhiteSpace(SearchTextBox.Text);
+                !_isArtistBrowseMode &&
+                (_isSearchMode ||
+                 _searchOriginSnapshot != null ||
+                 _searchOpenedByTyping ||
+                 _searchBarVisible ||
+                 _searchBarPinned ||
+                 !string.IsNullOrWhiteSpace(SearchTextBox.Text));
 
             if (hasSearchSession)
             {
@@ -676,6 +680,10 @@ namespace playerr
             }
             else
             {
+                // Винил уже полностью скрыт. Только теперь безопасно
+                // показываем обложку нового трека.
+                ApplyPendingTrackArtworkAfterVinylClose();
+
                 // После закрытия винила линия показывается только в том
                 // случае, если курсор действительно находится у нижнего края.
                 UpdatePlaybackTimelineReveal(Mouse.GetPosition(this));
