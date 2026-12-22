@@ -21,6 +21,8 @@ namespace playerr.Audio
         private WasapiPlayer? _outputDevice;
         private string? _currentFilePath;
         private bool _disposed;
+        private float _userVolume = 1.0f;
+        private float _fadeLevel = 1.0f;
 
         public const int TrackFadeInDurationMilliseconds = 300;
         public const int PauseFadeDurationMilliseconds = 280;
@@ -60,6 +62,55 @@ namespace playerr.Audio
         /// </summary>
         public bool HasCurrentTrack =>
             _audioFile != null && _outputDevice != null;
+
+
+        /// <summary>
+        /// Пользовательский уровень громкости от 0 до 1.
+        /// </summary>
+        public float Volume => _userVolume;
+
+
+        /// <summary>
+        /// Изменяет общую громкость, не нарушая текущий fade-переход.
+        /// </summary>
+        public void SetVolume(float volume)
+        {
+            ThrowIfDisposed();
+
+            _userVolume = Math.Clamp(volume, 0.0f, 1.0f);
+
+            if (_audioFile != null)
+                ApplyEffectiveVolume(_audioFile);
+        }
+
+
+        /// <summary>
+        /// Перемещает позицию текущей композиции. Состояние паузы сохраняется.
+        /// Если композиция уже закончилась, переход к более ранней позиции
+        /// снова запускает её воспроизведение.
+        /// </summary>
+        public void Seek(TimeSpan position)
+        {
+            ThrowIfDisposed();
+
+            if (_audioFile == null)
+                return;
+
+            TimeSpan target = position;
+
+            if (target < TimeSpan.Zero)
+                target = TimeSpan.Zero;
+            else if (target > _audioFile.TotalTime)
+                target = _audioFile.TotalTime;
+
+            _audioFile.CurrentTime = target;
+
+            if (_outputDevice?.PlaybackState == PlaybackState.Stopped &&
+                target < _audioFile.TotalTime)
+            {
+                _outputDevice.Play();
+            }
+        }
 
 
         /// <summary>
@@ -117,6 +168,7 @@ namespace playerr.Audio
 
                     // Новая композиция начинает звучать с нулевой громкости,
                     // после чего плавно выходит на обычный уровень.
+                    _fadeLevel = 0.0f;
                     openedAudioFile.Volume = 0.0f;
 
                     newOutputDevice.Init(openedAudioFile);
@@ -181,7 +233,7 @@ namespace playerr.Audio
 
                 await FadeVolumeAsync(
                     _audioFile,
-                    _audioFile.Volume,
+                    _fadeLevel,
                     targetVolume: 0.0f,
                     durationMilliseconds: PauseFadeDurationMilliseconds);
 
@@ -215,7 +267,8 @@ namespace playerr.Audio
 
                 // Возобновляем с нулевой громкости, чтобы звук
                 // не появлялся скачком в первом же аудиобуфере.
-                _audioFile.Volume = 0.0f;
+                _fadeLevel = 0.0f;
+                ApplyEffectiveVolume(_audioFile);
                 _outputDevice.Play();
 
                 onFadeStarted?.Invoke();
@@ -344,7 +397,7 @@ namespace playerr.Audio
                 {
                     await FadeVolumeAsync(
                         audioFile,
-                        audioFile.Volume,
+                        _fadeLevel,
                         targetVolume: 0.0f,
                         durationMilliseconds: TrackSwitchFadeOutDurationMilliseconds);
                 }
@@ -390,10 +443,10 @@ namespace playerr.Audio
         }
 
 
-        private static async Task FadeVolumeAsync(
+        private async Task FadeVolumeAsync(
             AudioFileReader audioFile,
-            float startVolume,
-            float targetVolume,
+            float startFadeLevel,
+            float targetFadeLevel,
             int durationMilliseconds)
         {
             const int intervalMilliseconds = 10;
@@ -402,8 +455,9 @@ namespace playerr.Audio
                 1,
                 durationMilliseconds / intervalMilliseconds);
 
-            // Плавная S-кривая: звук мягче начинает движение и мягче
-            // подходит к конечной громкости, без линейного скачка темпа.
+            _fadeLevel = startFadeLevel;
+            ApplyEffectiveVolume(audioFile);
+
             for (int step = 1; step <= steps; step++)
             {
                 await Task.Delay(intervalMilliseconds)
@@ -412,9 +466,7 @@ namespace playerr.Audio
                 float linearProgress = (float)step / steps;
                 float easedProgress;
 
-                // Повторяем CubicEase с EaseInOut, который используется
-                // для обложки: визуальный масштаб и громкость проходят
-                // переход с одинаковым темпом.
+                // Та же CubicEase EaseInOut, что используется обложкой.
                 if (linearProgress < 0.5f)
                 {
                     float doubledProgress = linearProgress * 2.0f;
@@ -433,14 +485,24 @@ namespace playerr.Audio
                         doubledRemaining * doubledRemaining;
                 }
 
-                float volume =
-                    startVolume +
-                    (targetVolume - startVolume) * easedProgress;
+                _fadeLevel =
+                    startFadeLevel +
+                    (targetFadeLevel - startFadeLevel) * easedProgress;
 
-                audioFile.Volume = Math.Clamp(volume, 0.0f, 1.0f);
+                ApplyEffectiveVolume(audioFile);
             }
 
-            audioFile.Volume = targetVolume;
+            _fadeLevel = targetFadeLevel;
+            ApplyEffectiveVolume(audioFile);
+        }
+
+
+        private void ApplyEffectiveVolume(AudioFileReader audioFile)
+        {
+            audioFile.Volume = Math.Clamp(
+                _userVolume * _fadeLevel,
+                0.0f,
+                1.0f);
         }
 
 
