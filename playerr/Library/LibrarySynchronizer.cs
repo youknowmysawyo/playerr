@@ -490,8 +490,6 @@ namespace playerr.Library
 
                 cancellationToken.ThrowIfCancellationRequested();
 
-                cancellationToken.ThrowIfCancellationRequested();
-
                 // ----------------------------------------------------
                 // 6. ПРОВЕРКА ЦЕЛОСТНОСТИ ВРЕМЕННОЙ БАЗЫ
                 // ----------------------------------------------------
@@ -553,7 +551,7 @@ namespace playerr.Library
                         throw new InvalidOperationException(
                             "Рабочая музыкальная база изменилась во время " +
                             "синхронизации. Подготовленная копия не будет " +
-                            "будет установлена поверх новых данных. Повторите проверку.");
+                            "установлена поверх новых данных. Повторите проверку.");
                     }
 
                     // Закрываем контрольное подключение до эксклюзивного
@@ -575,6 +573,10 @@ namespace playerr.Library
                         _database.CheckpointWal();
                         SqliteConnection.ClearAllPools();
                         DeleteSqliteSidecars(_database.DatabasePath);
+
+                        // Отмена до атомарной подмены всё ещё безопасна:
+                        // рабочая база пока содержит прежние данные.
+                        cancellationToken.ThrowIfCancellationRequested();
 
                         // staging и рабочая база лежат на одном томе.
                         // File.Replace заменяет файл атомарно; до этого момента
