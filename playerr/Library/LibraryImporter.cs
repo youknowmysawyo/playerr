@@ -1997,7 +1997,7 @@ namespace playerr.Library
                         {
                             throw new InvalidOperationException(
                                 "Сканирование и текущая база содержат " +
-                                "разные TrackId для одного пути:\\n" +
+                                "разные TrackId для одного пути:\n" +
                                 scannedRecord.FilePath);
                         }
 
@@ -2010,7 +2010,7 @@ namespace playerr.Library
                         {
                             throw new InvalidOperationException(
                                 "Физический файл по прежнему пути был заменён. " +
-                                "Сопоставление с прежним TrackId запрещено:\\n" +
+                                "Сопоставление с прежним TrackId запрещено:\n" +
                                 scannedRecord.FilePath);
                         }
 
@@ -2020,7 +2020,7 @@ namespace playerr.Library
                     {
                         throw new InvalidOperationException(
                             "Новый физический файл получил TrackId уже " +
-                            "существующей композиции:\\n" +
+                            "существующей композиции:\n" +
                             scannedRecord.FilePath);
                     }
                 }
@@ -2047,7 +2047,7 @@ namespace playerr.Library
                         throw new InvalidOperationException(
                             "Не удалось доказать, что файл с новым путём " +
                             "является тем же физическим файлом. " +
-                            "Сохранение прежнего TrackId отменено:\\n" +
+                            "Сохранение прежнего TrackId отменено:\n" +
                             scannedRecord.FilePath);
                     }
 
