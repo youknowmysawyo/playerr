@@ -197,6 +197,7 @@ namespace playerr
             VinylRotation.Angle =
                 GetRotationAngleForPosition(VinylTransform.X);
 
+            RequestVisibleArtworkRefresh();
             FocusMainRoot();
         }
 

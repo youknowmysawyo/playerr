@@ -152,6 +152,7 @@ namespace playerr
             StopScrolling();
 
             _isVinylOpen = true;
+            RequestVisibleArtworkRefresh();
             SetPlaybackTimelineVisible(false, force: true);
             _isVinylClosing = false;
             _isVinylAnimating = true;
@@ -222,10 +223,19 @@ namespace playerr
 
                 DisplayedSequence =
                     GetDisplayedItems()
-                        .Select(item => CopyLibraryItem(
-                            item,
-                            item.IsActive,
-                            item.ItemOpacity))
+                        .Select(item =>
+                        {
+                            LibraryItem copy = CopyLibraryItem(
+                                item,
+                                item.IsActive,
+                                item.ItemOpacity);
+
+                            // Снимок списка не должен удерживать миниатюры
+                            // после скрытия пластинки.
+                            copy.ArtworkImage = null;
+                            copy.ArtworkContentHash = null;
+                            return copy;
+                        })
                         .ToList(),
                 TransitionCarryOverList = _transitionCarryOverList,
 
@@ -932,6 +942,8 @@ namespace playerr
 
             if (_vinylMotionOpening)
             {
+                RequestVisibleArtworkRefresh();
+
                 // Автоскрытие запускается только после завершения выезда,
                 // а не пока пластинка ещё приближается к курсору.
                 if (!VinylPanel.IsMouseOver &&
@@ -948,6 +960,10 @@ namespace playerr
             }
             else
             {
+                // После полного скрытия винила временный кеш миниатюр
+                // больше не нужен: изображения удаляются из строк и памяти.
+                ClearVisibleArtworkMemoryCache();
+
                 // После закрытия винила линия показывается только в том
                 // случае, если курсор действительно находится у нижнего края.
                 UpdatePlaybackTimelineReveal(Mouse.GetPosition(this));

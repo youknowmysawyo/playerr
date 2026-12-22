@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Globalization;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -74,20 +75,101 @@ namespace playerr
             };
             _volumeSmoothingTimer.Tick += VolumeSmoothingTimer_Tick;
 
-            _displayedVolume = _audioPlaybackService.Volume;
-            _volumeSmoothingStartValue = _displayedVolume;
-            _volumeSmoothingTargetValue = _displayedVolume;
+            double savedVolume = LoadSavedVolume();
+
+            _audioPlaybackService.SetVolume((float)savedVolume);
+
+            _displayedVolume = savedVolume;
+            _volumeSmoothingStartValue = savedVolume;
+            _volumeSmoothingTargetValue = savedVolume;
 
             _isUpdatingVolumeSlider = true;
-            VolumeSlider.Value = _audioPlaybackService.Volume;
+            VolumeSlider.Value = savedVolume;
             _isUpdatingVolumeSlider = false;
 
             UpdatePlaybackTimeline();
+            InitializeVisibleArtworkPreloading();
+        }
+
+
+        private static string GetVolumeSettingsPath()
+        {
+            string localAppData =
+                Environment.GetFolderPath(
+                    Environment.SpecialFolder.LocalApplicationData);
+
+            if (string.IsNullOrWhiteSpace(localAppData))
+                throw new InvalidOperationException(
+                    "Не удалось определить папку пользовательских настроек.");
+
+            return Path.Combine(
+                localAppData,
+                "playerr",
+                "playback-volume.txt");
+        }
+
+
+        private static double LoadSavedVolume()
+        {
+            try
+            {
+                string path = GetVolumeSettingsPath();
+                if (!File.Exists(path))
+                    return 1.0;
+
+                string savedValue = File.ReadAllText(path);
+
+                if (double.TryParse(
+                        savedValue,
+                        NumberStyles.Float,
+                        CultureInfo.InvariantCulture,
+                        out double volume) &&
+                    double.IsFinite(volume))
+                {
+                    return Math.Clamp(volume, 0.0, 1.0);
+                }
+            }
+            catch
+            {
+                // Недоступная настройка не должна препятствовать запуску плеера.
+            }
+
+            return 1.0;
+        }
+
+
+        private void SaveVolumeSetting()
+        {
+            try
+            {
+                double volume = VolumeSlider != null
+                    ? VolumeSlider.Value
+                    : _displayedVolume;
+
+                volume = Math.Clamp(volume, 0.0, 1.0);
+
+                string path = GetVolumeSettingsPath();
+                string? directory = Path.GetDirectoryName(path);
+                if (string.IsNullOrWhiteSpace(directory))
+                    return;
+
+                Directory.CreateDirectory(directory);
+                File.WriteAllText(
+                    path,
+                    volume.ToString("R", CultureInfo.InvariantCulture));
+            }
+            catch
+            {
+                // Ошибка записи настройки громкости не должна мешать закрытию.
+            }
         }
 
 
         private void DisposePlayback()
         {
+            SaveVolumeSetting();
+            StopVisibleArtworkPreloading();
+
             _playbackMonitorTimer?.Stop();
             _volumeSmoothingTimer?.Stop();
 
@@ -299,6 +381,50 @@ namespace playerr
             int previousQueueIndex = _playbackQueueIndex;
             int requestVersion = ++_playbackRequestVersion;
 
+            bool artworkPreviewApplied = false;
+            int artworkPreviewRequestVersion = 0;
+            ImageSource? previousArtworkSource = null;
+            Visibility previousArtworkVisibility = Visibility.Collapsed;
+            double previousArtworkOpacity = 1.0;
+            Visibility previousPlaceholderVisibility = Visibility.Visible;
+            string? previousArtworkContentHash = null;
+
+            // Выбираемый трек уже находится в открытом списке.
+            // Берём заранее загруженную картинку прямо в момент нажатия,
+            // до обращения к базе и до начала ухода пластинки.
+            if (TryGetVisibleTrackArtwork(
+                trackId,
+                out TrackArtworkLoadResult cachedArtwork))
+            {
+                bool artworkIsAlreadyDisplayed =
+                    cachedArtwork.IsSameAsCurrent ||
+                    (cachedArtwork.HasEmbeddedArtwork &&
+                     !string.IsNullOrWhiteSpace(cachedArtwork.ContentHash) &&
+                     string.Equals(
+                         cachedArtwork.ContentHash,
+                         _currentArtworkContentHash,
+                         StringComparison.OrdinalIgnoreCase));
+
+                if (!artworkIsAlreadyDisplayed)
+                {
+                    previousArtworkSource = AlbumCoverImage.Source;
+                    previousArtworkVisibility = AlbumCoverImage.Visibility;
+                    previousArtworkOpacity = AlbumCoverImage.Opacity;
+                    previousPlaceholderVisibility =
+                        AlbumCoverPlaceholder.Visibility;
+                    previousArtworkContentHash = _currentArtworkContentHash;
+
+                    artworkPreviewRequestVersion =
+                        ++_artworkRequestVersion;
+
+                    PresentTrackArtworkWhenSafe(
+                        cachedArtwork,
+                        artworkPreviewRequestVersion);
+
+                    artworkPreviewApplied = true;
+                }
+            }
+
             _playbackQueueIndex = queueIndex;
             _playbackEndTransitionPending = true;
 
@@ -333,31 +459,12 @@ namespace playerr
                         track.FilePath);
                 }
 
-                // Начинаем извлекать обложку до запуска аудио.
-                // Загрузка и запуск воспроизведения идут параллельно,
-                // поэтому изображение обычно готово ещё до начала ухода винила.
-                int artworkRequestVersion = ++_artworkRequestVersion;
-                Task<TrackArtworkLoadResult> artworkTask =
-                    LoadTrackArtworkAsync(
-                        track.FilePath,
-                        _currentArtworkContentHash);
-
                 await _audioPlaybackService.PlayAsync(track.FilePath);
 
                 if (requestVersion != _playbackRequestVersion)
                     return false;
 
                 UpdateNowPlayingDisplay(track, requestVersion);
-
-                TrackArtworkLoadResult artworkResult =
-                    await artworkTask;
-
-                if (artworkRequestVersion == _artworkRequestVersion)
-                {
-                    PresentTrackArtworkWhenSafe(
-                        artworkResult,
-                        artworkRequestVersion);
-                }
 
                 _playbackEndTransitionPending = false;
                 _playbackMonitorTimer?.Start();
@@ -369,6 +476,23 @@ namespace playerr
             {
                 if (requestVersion == _playbackRequestVersion)
                 {
+                    // Если запуск композиции не удался, возвращаем прежнюю
+                    // главную обложку. Успешный запуск оставляет preview на месте.
+                    if (artworkPreviewApplied &&
+                        artworkPreviewRequestVersion == _artworkRequestVersion)
+                    {
+                        AlbumCoverImage.BeginAnimation(
+                            UIElement.OpacityProperty,
+                            null);
+
+                        AlbumCoverImage.Source = previousArtworkSource;
+                        AlbumCoverImage.Visibility = previousArtworkVisibility;
+                        AlbumCoverImage.Opacity = previousArtworkOpacity;
+                        AlbumCoverPlaceholder.Visibility =
+                            previousPlaceholderVisibility;
+                        _currentArtworkContentHash = previousArtworkContentHash;
+                    }
+
                     _playbackEndTransitionPending = false;
 
                     if (_audioPlaybackService.HasCurrentTrack)
@@ -461,7 +585,15 @@ namespace playerr
             if (!_isSearchMode)
                 CenterButtonText.Text = GetCenterButtonLabel();
 
+            // Обложка текущего трека берётся из кеша видимых строк,
+            // а если её там нет — загружается обычным фоновым способом.
+            int artworkRequestVersion =
+                ++_artworkRequestVersion;
 
+            _ = UpdateCurrentTrackArtworkAsync(
+                track.FilePath,
+                track.TrackId,
+                artworkRequestVersion);
         }
 
 
@@ -523,8 +655,7 @@ namespace playerr
         {
             try
             {
-                // Извлечение тегов, хеширование и декодирование выполняются
-                // в фоне и не блокируют интерфейс или запуск воспроизведения.
+                // Запасной путь для трека, которого пока нет в кеше видимых строк.
                 return await Task.Run(() =>
                     TrackArtworkLoader.Load(
                         filePath,
@@ -532,13 +663,55 @@ namespace playerr
             }
             catch
             {
-                // Ошибка чтения обложки не должна влиять на звук.
                 return new TrackArtworkLoadResult(
                     contentHash: null,
                     image: null,
                     isSameAsCurrent: false,
                     hasEmbeddedArtwork: false);
             }
+        }
+
+
+        private async Task UpdateCurrentTrackArtworkAsync(
+            string filePath,
+            Guid trackId,
+            int requestVersion)
+        {
+            TrackArtworkLoadResult result;
+
+            if (TryGetVisibleTrackArtwork(
+                trackId,
+                out TrackArtworkLoadResult cachedResult))
+            {
+                result = cachedResult;
+            }
+            else if (TryGetPendingVisibleTrackArtwork(
+                trackId,
+                out Task<TrackArtworkLoadResult> pendingTask))
+            {
+                try
+                {
+                    result = await pendingTask;
+                }
+                catch
+                {
+                    result = new TrackArtworkLoadResult(
+                        contentHash: null,
+                        image: null,
+                        isSameAsCurrent: false,
+                        hasEmbeddedArtwork: false);
+                }
+            }
+            else
+            {
+                result = await LoadTrackArtworkAsync(
+                    filePath,
+                    _currentArtworkContentHash);
+            }
+
+            PresentTrackArtworkWhenSafe(
+                result,
+                requestVersion);
         }
 
 
@@ -553,15 +726,19 @@ namespace playerr
 
             // Если новая композиция использует уже показанную картинку,
             // менять её повторно не нужно.
-            if (result.IsSameAsCurrent)
+            if (result.IsSameAsCurrent ||
+                (result.HasEmbeddedArtwork &&
+                 !string.IsNullOrWhiteSpace(result.ContentHash) &&
+                 string.Equals(
+                     result.ContentHash,
+                     _currentArtworkContentHash,
+                     StringComparison.OrdinalIgnoreCase)))
+            {
                 return;
+            }
 
-            // Обложка находится под винилом (ZIndex винила выше).
-            // Поэтому сразу обновляем изображение даже при открытой
-            // или движущейся пластинке: новая картинка успевает смениться
-            // за диском и открывается по мере его ухода.
-            // Под открытой или движущейся пластинкой заменяем изображение
-            // мгновенно. Fade сохраняем только для видимой главной обложки.
+            // При открытом виниле готовая картинка подставляется мгновенно.
+            // Когда винил полностью скрыт, остаётся прежний плавный переход.
             bool animate = !_isVinylOpen &&
                            !_isVinylClosing &&
                            !_isVinylAnimating;
