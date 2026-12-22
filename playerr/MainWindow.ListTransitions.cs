@@ -39,16 +39,14 @@ namespace playerr
             // На главной странице сердцевина сразу открывает альбомы
             // исполнителя текущей композиции. Внутри его поискового
             // контекста сохраняется привычное переключение режимов.
-            bool searchIsForCurrentPlaybackArtist =
-                _isSearchMode &&
-                !string.IsNullOrWhiteSpace(_currentPlaybackArtistId) &&
-                string.Equals(
-                    _searchArtistId,
-                    _currentPlaybackArtistId,
-                    StringComparison.OrdinalIgnoreCase);
+            bool isInsideArtistBrowseContext =
+                _isArtistBrowseMode &&
+                (_isSearchMode ||
+                 (_isAlbumTracksMode &&
+                  _hasSearchAlbumReturnContext));
 
-            if (!string.IsNullOrWhiteSpace(_currentPlaybackArtistId) &&
-                !searchIsForCurrentPlaybackArtist)
+            if (!isInsideArtistBrowseContext &&
+                !string.IsNullOrWhiteSpace(_currentPlaybackArtistId))
             {
                 await OpenArtistAsync(
                     _currentPlaybackArtistId,
