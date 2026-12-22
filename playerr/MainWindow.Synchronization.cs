@@ -1,0 +1,810 @@
+using playerr.Library;
+using System;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+
+namespace playerr
+{
+    public partial class MainWindow
+    {
+        private readonly string _librarySourceDirectory =
+            Path.Combine(
+                Environment.GetFolderPath(
+                    Environment.SpecialFolder.UserProfile),
+                "Music",
+                "меня спасает только музыка v2");
+
+        private LibraryDatabase? _syncDatabase;
+        private LibrarySynchronizer? _librarySynchronizer;
+        private LibraryFileSystemWatcher? _libraryFileWatcher;
+        private CancellationTokenSource? _syncCancellation;
+
+        private DispatcherTimer? _syncPopupCloseTimer;
+        private DispatcherTimer? _libraryReloadTimer;
+
+        private bool _librarySyncServicesStarted;
+        private bool _librarySyncShuttingDown;
+        private bool _librarySyncRunning;
+        private bool _librarySyncPending;
+        private bool _pendingLibraryReload;
+
+        private bool _syncIconVisible;
+        private int _syncIconAnimationVersion;
+        private bool _syncPopupVisible;
+
+
+        // ------------------------------------------------------------
+        // ЗАПУСК И ОСТАНОВКА СИНХРОНИЗАЦИИ
+        // ------------------------------------------------------------
+
+        private void StartLibrarySynchronization()
+        {
+            if (_librarySyncServicesStarted ||
+                _librarySyncShuttingDown)
+            {
+                return;
+            }
+
+            _librarySyncServicesStarted = true;
+
+            SyncRootPathText.Text =
+                _librarySourceDirectory;
+
+            _syncDatabase =
+                new LibraryDatabase();
+
+            _librarySynchronizer =
+                new LibrarySynchronizer(_syncDatabase);
+
+            LoadLastSuccessfulSynchronizationTime();
+
+            _libraryFileWatcher =
+                new LibraryFileSystemWatcher();
+
+            _libraryFileWatcher.ChangeDetected +=
+                LibraryFileWatcher_ChangeDetected;
+
+            EnsureLibraryFileWatcherIsRunning();
+
+            // Первая полная проверка начинается после загрузки интерфейса.
+            // Уже сохранённая SQLite-библиотека к этому моменту показана.
+            _ = RunLibrarySynchronizationAsync(
+                "Проверка музыкальной папки при запуске.");
+        }
+
+
+        private void StopLibrarySynchronization()
+        {
+            _librarySyncShuttingDown = true;
+
+            _syncPopupCloseTimer?.Stop();
+            _libraryReloadTimer?.Stop();
+
+            if (_libraryFileWatcher != null)
+            {
+                _libraryFileWatcher.ChangeDetected -=
+                    LibraryFileWatcher_ChangeDetected;
+
+                _libraryFileWatcher.Dispose();
+                _libraryFileWatcher = null;
+            }
+
+            _syncCancellation?.Cancel();
+
+            if (SyncPopup != null)
+                SyncPopup.IsOpen = false;
+
+            _syncPopupVisible = false;
+        }
+
+
+        private void EnsureLibraryFileWatcherIsRunning()
+        {
+            if (_libraryFileWatcher == null ||
+                _librarySyncShuttingDown)
+            {
+                return;
+            }
+
+            if (_libraryFileWatcher.IsRunning)
+            {
+                SyncWatcherStatusText.Text =
+                    "Автоматическое наблюдение включено";
+
+                SyncWatcherStatusText.Foreground =
+                    new SolidColorBrush(
+                        Color.FromRgb(141, 201, 168));
+
+                return;
+            }
+
+            try
+            {
+                _libraryFileWatcher.Start(
+                    _librarySourceDirectory);
+
+                SyncWatcherStatusText.Text =
+                    "Автоматическое наблюдение включено";
+
+                SyncWatcherStatusText.Foreground =
+                    new SolidColorBrush(
+                        Color.FromRgb(141, 201, 168));
+            }
+            catch (Exception exception)
+            {
+                SyncWatcherStatusText.Text =
+                    "Наблюдение недоступно: " +
+                    exception.Message;
+
+                SyncWatcherStatusText.Foreground =
+                    new SolidColorBrush(
+                        Color.FromRgb(240, 190, 130));
+            }
+        }
+
+
+        // ------------------------------------------------------------
+        // ЧТЕНИЕ ПОСЛЕДНЕЙ УСПЕШНОЙ ПРОВЕРКИ
+        // ------------------------------------------------------------
+
+        private void LoadLastSuccessfulSynchronizationTime()
+        {
+            if (_syncDatabase == null)
+                return;
+
+            try
+            {
+                _syncDatabase.Initialize();
+
+                DateTimeOffset? lastSuccess =
+                    new LibraryMetadataRepository(_syncDatabase)
+                        .GetLastSuccessfulSyncUtc();
+
+                SetLastSuccessfulSynchronizationTime(
+                    lastSuccess);
+            }
+            catch (Exception exception)
+            {
+                SyncLastSuccessText.Text =
+                    "Не удалось прочитать время последней проверки: " +
+                    exception.Message;
+            }
+        }
+
+
+        private void SetLastSuccessfulSynchronizationTime(
+            DateTimeOffset? lastSuccess)
+        {
+            SyncLastSuccessText.Text =
+                lastSuccess.HasValue
+                    ? "Последняя успешная проверка: " +
+                      lastSuccess.Value
+                          .ToLocalTime()
+                          .ToString("dd.MM.yyyy HH:mm")
+                    : "Последняя успешная проверка: ещё не выполнялась";
+        }
+
+
+        // ------------------------------------------------------------
+        // ЗАПРОСЫ НА СИНХРОНИЗАЦИЮ
+        // ------------------------------------------------------------
+
+        private async Task RunLibrarySynchronizationAsync(string reason)
+        {
+            if (_librarySyncShuttingDown)
+                return;
+
+            if (_librarySyncRunning)
+            {
+                _librarySyncPending = true;
+                return;
+            }
+
+            if (_librarySynchronizer == null)
+            {
+                SyncStatusText.Text =
+                    "Система синхронизации не инициализирована.";
+
+                return;
+            }
+
+            _librarySyncRunning = true;
+
+            try
+            {
+                string currentReason = reason;
+
+                do
+                {
+                    _librarySyncPending = false;
+
+                    await RunSingleLibrarySynchronizationAsync(
+                        currentReason);
+
+                    currentReason =
+                        "Повторная проверка изменений, обнаруженных во время " +
+                        "предыдущей синхронизации.";
+                }
+                while (_librarySyncPending &&
+                       !_librarySyncShuttingDown);
+            }
+            finally
+            {
+                _librarySyncRunning = false;
+                _syncCancellation?.Dispose();
+                _syncCancellation = null;
+            }
+        }
+
+
+        private async Task RunSingleLibrarySynchronizationAsync(
+            string reason)
+        {
+            if (_librarySynchronizer == null ||
+                _librarySyncShuttingDown)
+            {
+                return;
+            }
+
+            EnsureLibraryFileWatcherIsRunning();
+
+            _syncCancellation =
+                new CancellationTokenSource();
+
+            SyncStateBadge.Text = "Проверка";
+            SyncStateBadge.Foreground =
+                new SolidColorBrush(
+                    Color.FromRgb(240, 190, 130));
+
+            SyncStatusText.Text = reason;
+
+            SyncErrorText.Text = string.Empty;
+            SyncErrorText.Visibility = Visibility.Collapsed;
+
+            SyncResultPanel.Visibility = Visibility.Collapsed;
+
+            SyncProgressBar.Visibility = Visibility.Visible;
+            SyncProgressBar.Value = 0;
+
+            SyncProgressText.Visibility = Visibility.Visible;
+            SyncProgressText.Text = "Подготовка";
+
+            SyncCurrentFileText.Visibility = Visibility.Collapsed;
+            SyncCurrentFileText.Text = string.Empty;
+
+            SyncNowButton.IsEnabled = false;
+
+            var progress =
+                new Progress<LibrarySynchronizationProgress>(
+                    UpdateLibrarySynchronizationProgress);
+
+            LibrarySynchronizationResult result;
+
+            try
+            {
+                result =
+                    await _librarySynchronizer.SynchronizeAsync(
+                        _librarySourceDirectory,
+                        recursive: true,
+                        cancellationToken: _syncCancellation.Token,
+                        progress: progress);
+            }
+            catch (Exception exception)
+            {
+                result =
+                    LibrarySynchronizationResult.Failure(
+                        exception.Message);
+            }
+
+            if (_librarySyncShuttingDown)
+                return;
+
+            SyncNowButton.IsEnabled = true;
+
+            SyncProgressBar.Visibility = Visibility.Collapsed;
+            SyncCurrentFileText.Visibility = Visibility.Collapsed;
+
+            if (result.WasCancelled)
+            {
+                SyncStateBadge.Text = "Отменено";
+                SyncStateBadge.Foreground =
+                    new SolidColorBrush(
+                        Color.FromRgb(240, 190, 130));
+
+                SyncStatusText.Text =
+                    "Проверка отменена. Рабочая библиотека не изменена.";
+
+                SyncProgressText.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            if (!result.Succeeded)
+            {
+                SyncStateBadge.Text = "Ошибка";
+                SyncStateBadge.Foreground =
+                    new SolidColorBrush(
+                        Color.FromRgb(240, 166, 166));
+
+                SyncStatusText.Text =
+                    "Синхронизация не выполнена. База осталась без изменений.";
+
+                SyncErrorText.Text =
+                    result.ErrorMessage ??
+                    "Причина ошибки не указана.";
+
+                SyncErrorText.Visibility = Visibility.Visible;
+                SyncProgressText.Visibility = Visibility.Collapsed;
+
+                return;
+            }
+
+            SyncStateBadge.Text =
+                result.HasChanges
+                    ? "Обновлено"
+                    : "Актуальна";
+
+            SyncStateBadge.Foreground =
+                new SolidColorBrush(
+                    Color.FromRgb(141, 201, 168));
+
+            SyncStatusText.Text =
+                result.HasChanges
+                    ? "Музыкальная библиотека обновлена"
+                    : "Медиатека актуальна";
+
+            SyncLastSuccessText.Text =
+                "Последняя успешная проверка: " +
+                result.CompletedUtc
+                    .ToLocalTime()
+                    .ToString("dd.MM.yyyy HH:mm");
+
+            SyncProgressText.Visibility = Visibility.Collapsed;
+
+            SyncAddedText.Text =
+                result.AddedTrackCount.ToString();
+
+            SyncUpdatedText.Text =
+                result.UpdatedTrackCount.ToString();
+
+            SyncRemovedText.Text =
+                result.RemovedTrackCount.ToString();
+
+            SyncUnchangedText.Text =
+                result.UnchangedTrackCount.ToString();
+
+            SyncResultPanel.Visibility = Visibility.Visible;
+
+            if (result.HasChanges)
+            {
+                _pendingLibraryReload = true;
+                ScheduleLibraryReload();
+            }
+        }
+
+
+        private void UpdateLibrarySynchronizationProgress(
+            LibrarySynchronizationProgress progress)
+        {
+            if (_librarySyncShuttingDown)
+                return;
+
+            SyncStatusText.Text =
+                progress.Stage;
+
+            if (progress.TotalFiles > 0)
+            {
+                SyncProgressBar.Visibility = Visibility.Visible;
+                SyncProgressBar.Value =
+                    progress.Percentage;
+
+                SyncProgressText.Visibility = Visibility.Visible;
+                SyncProgressText.Text =
+                    progress.CompletedFiles.ToString() +
+                    " из " +
+                    progress.TotalFiles.ToString() +
+                    " файлов (" +
+                    Math.Round(progress.Percentage).ToString() +
+                    "%)";
+            }
+            else
+            {
+                SyncProgressBar.Visibility = Visibility.Collapsed;
+                SyncProgressText.Visibility = Visibility.Visible;
+                SyncProgressText.Text = progress.Stage;
+            }
+
+            if (!string.IsNullOrWhiteSpace(progress.CurrentFilePath))
+            {
+                SyncCurrentFileText.Text =
+                    Path.GetFileName(progress.CurrentFilePath);
+
+                SyncCurrentFileText.ToolTip =
+                    progress.CurrentFilePath;
+
+                SyncCurrentFileText.Visibility =
+                    Visibility.Visible;
+            }
+            else
+            {
+                SyncCurrentFileText.Visibility =
+                    Visibility.Collapsed;
+            }
+        }
+
+
+        private void SyncNowButton_Click(
+            object sender,
+            RoutedEventArgs e)
+        {
+            _ = RunLibrarySynchronizationAsync(
+                "Ручная проверка музыкальной папки.");
+        }
+
+
+        // ------------------------------------------------------------
+        // АВТОМАТИЧЕСКОЕ НАБЛЮДЕНИЕ ЗА ПАПКОЙ
+        // ------------------------------------------------------------
+
+        private void LibraryFileWatcher_ChangeDetected(
+            object? sender,
+            LibraryFileSystemChangeEventArgs e)
+        {
+            if (_librarySyncShuttingDown)
+                return;
+
+            Dispatcher.BeginInvoke(
+                DispatcherPriority.Background,
+                new Action(() =>
+                {
+                    if (_librarySyncShuttingDown)
+                        return;
+
+                    if (_librarySyncRunning)
+                    {
+                        _librarySyncPending = true;
+
+                        SyncStatusText.Text =
+                            "Обнаружены новые изменения. После текущей " +
+                            "проверки будет выполнена ещё одна полная сверка.";
+
+                        return;
+                    }
+
+                    _ = RunLibrarySynchronizationAsync(
+                        e.Reason);
+                }));
+        }
+
+
+        // ------------------------------------------------------------
+        // ОТЛОЖЕННОЕ ОБНОВЛЕНИЕ ИНТЕРФЕЙСА ПОСЛЕ СИНХРОНИЗАЦИИ
+        // ------------------------------------------------------------
+
+        private void ScheduleLibraryReload()
+        {
+            _libraryReloadTimer ??=
+                new DispatcherTimer
+                {
+                    Interval = TimeSpan.FromMilliseconds(500)
+                };
+
+            _libraryReloadTimer.Tick -=
+                LibraryReloadTimer_Tick;
+
+            _libraryReloadTimer.Tick +=
+                LibraryReloadTimer_Tick;
+
+            if (!_libraryReloadTimer.IsEnabled)
+                _libraryReloadTimer.Start();
+        }
+
+
+        private void LibraryReloadTimer_Tick(
+            object? sender,
+            EventArgs e)
+        {
+            if (!_pendingLibraryReload ||
+                _librarySyncShuttingDown)
+            {
+                _libraryReloadTimer?.Stop();
+                return;
+            }
+
+            // Не обновляем ObservableCollection во время анимаций,
+            // поиска, прокрутки, переключения режимов или открытого винила.
+            if (_isVinylOpen ||
+                _isVinylAnimating ||
+                _isSwitchingList ||
+                _isSearchMode ||
+                _isAlbumTracksMode ||
+                _searchBarPinned ||
+                _searchUpdateWorkerRunning ||
+                _isBrakingForListSwitch)
+            {
+                return;
+            }
+
+            _libraryReloadTimer?.Stop();
+            _pendingLibraryReload = false;
+
+            try
+            {
+                bool showAlbums =
+                    _isAlbumsMode;
+
+                LoadRealLibraryData();
+                BuildAlbumTrackCatalog();
+
+                TrackList.ItemsSource =
+                    showAlbums
+                        ? _albums
+                        : _tracks;
+            }
+            catch (Exception exception)
+            {
+                MessageBox.Show(
+                    this,
+                    "База синхронизирована, но интерфейс не удалось " +
+                    "обновить автоматически. Новые данные будут " +
+                    "загружены при следующем открытии плеера.\n\n" +
+                    exception.Message,
+                    "Обновление библиотеки",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+            }
+        }
+
+
+        // ------------------------------------------------------------
+        // ПОКАЗ ИКОНКИ ПАПКИ В ВЕРТИКАЛЬНОМ МЕНЮ
+        // ------------------------------------------------------------
+
+        private void ShowSyncIconButton()
+        {
+            if (_syncIconVisible)
+                return;
+
+            _syncIconVisible = true;
+            int animationVersion =
+                ++_syncIconAnimationVersion;
+
+            double currentOpacity =
+                SyncIconButton.Opacity;
+
+            double currentScaleX =
+                SyncIconScaleTransform.ScaleX;
+
+            double currentScaleY =
+                SyncIconScaleTransform.ScaleY;
+
+            SyncIconButton.Visibility =
+                Visibility.Visible;
+
+            SyncIconButton.IsHitTestVisible = true;
+
+            SyncIconButton.BeginAnimation(
+                UIElement.OpacityProperty,
+                null);
+
+            SyncIconScaleTransform.BeginAnimation(
+                ScaleTransform.ScaleXProperty,
+                null);
+
+            SyncIconScaleTransform.BeginAnimation(
+                ScaleTransform.ScaleYProperty,
+                null);
+
+            var fade = new DoubleAnimation
+            {
+                From = currentOpacity,
+                To = 1.0,
+                Duration = TimeSpan.FromMilliseconds(230),
+                EasingFunction = new CubicEase
+                {
+                    EasingMode = EasingMode.EaseOut
+                }
+            };
+
+            var scaleX = new DoubleAnimation
+            {
+                From = currentScaleX,
+                To = 1.0,
+                Duration = TimeSpan.FromMilliseconds(260),
+                EasingFunction = new CubicEase
+                {
+                    EasingMode = EasingMode.EaseOut
+                }
+            };
+
+            var scaleY = new DoubleAnimation
+            {
+                From = currentScaleY,
+                To = 1.0,
+                Duration = TimeSpan.FromMilliseconds(260),
+                EasingFunction = new CubicEase
+                {
+                    EasingMode = EasingMode.EaseOut
+                }
+            };
+
+            fade.Completed += (_, _) =>
+            {
+                if (animationVersion == _syncIconAnimationVersion &&
+                    _syncIconVisible)
+                {
+                    SyncIconButton.Opacity = 1.0;
+                }
+            };
+
+            SyncIconButton.BeginAnimation(
+                UIElement.OpacityProperty,
+                fade);
+
+            SyncIconScaleTransform.BeginAnimation(
+                ScaleTransform.ScaleXProperty,
+                scaleX);
+
+            SyncIconScaleTransform.BeginAnimation(
+                ScaleTransform.ScaleYProperty,
+                scaleY);
+        }
+
+
+        private void HideSyncIconButton()
+        {
+            if (_syncPopupVisible ||
+                (!_syncIconVisible &&
+                 SyncIconButton.Visibility == Visibility.Collapsed))
+            {
+                return;
+            }
+
+            _syncIconVisible = false;
+            int animationVersion =
+                ++_syncIconAnimationVersion;
+
+            var fade = new DoubleAnimation
+            {
+                From = SyncIconButton.Opacity,
+                To = 0.0,
+                Duration = TimeSpan.FromMilliseconds(170),
+                EasingFunction = new CubicEase
+                {
+                    EasingMode = EasingMode.EaseInOut
+                }
+            };
+
+            var scaleX = new DoubleAnimation
+            {
+                From = SyncIconScaleTransform.ScaleX,
+                To = 0.94,
+                Duration = TimeSpan.FromMilliseconds(170),
+                EasingFunction = new CubicEase
+                {
+                    EasingMode = EasingMode.EaseInOut
+                }
+            };
+
+            var scaleY = new DoubleAnimation
+            {
+                From = SyncIconScaleTransform.ScaleY,
+                To = 0.94,
+                Duration = TimeSpan.FromMilliseconds(170),
+                EasingFunction = new CubicEase
+                {
+                    EasingMode = EasingMode.EaseInOut
+                }
+            };
+
+            fade.Completed += (_, _) =>
+            {
+                if (animationVersion == _syncIconAnimationVersion &&
+                    !_syncIconVisible)
+                {
+                    SyncIconButton.Visibility =
+                        Visibility.Collapsed;
+
+                    SyncIconButton.IsHitTestVisible = false;
+                }
+            };
+
+            SyncIconButton.BeginAnimation(
+                UIElement.OpacityProperty,
+                fade);
+
+            SyncIconScaleTransform.BeginAnimation(
+                ScaleTransform.ScaleXProperty,
+                scaleX);
+
+            SyncIconScaleTransform.BeginAnimation(
+                ScaleTransform.ScaleYProperty,
+                scaleY);
+        }
+
+
+        // ------------------------------------------------------------
+        // ОТКРЫТИЕ ОКНА СИНХРОНИЗАЦИИ ПРИ НАВЕДЕНИИ НА ПАПКУ
+        // ------------------------------------------------------------
+
+        private void SyncIconButton_MouseEnter(
+            object sender,
+            System.Windows.Input.MouseEventArgs e)
+        {
+            _syncPopupCloseTimer?.Stop();
+
+            _syncPopupVisible = true;
+            SyncPopup.IsOpen = true;
+        }
+
+
+        private void SyncIconButton_MouseLeave(
+            object sender,
+            System.Windows.Input.MouseEventArgs e)
+        {
+            ScheduleSyncPopupClose();
+        }
+
+
+        private void SyncPopupPanel_MouseEnter(
+            object sender,
+            System.Windows.Input.MouseEventArgs e)
+        {
+            _syncPopupCloseTimer?.Stop();
+        }
+
+
+        private void SyncPopupPanel_MouseLeave(
+            object sender,
+            System.Windows.Input.MouseEventArgs e)
+        {
+            ScheduleSyncPopupClose();
+        }
+
+
+        private void ScheduleSyncPopupClose()
+        {
+            if (_librarySyncShuttingDown)
+                return;
+
+            _syncPopupCloseTimer ??=
+                new DispatcherTimer
+                {
+                    Interval = TimeSpan.FromMilliseconds(380)
+                };
+
+            _syncPopupCloseTimer.Tick -=
+                SyncPopupCloseTimer_Tick;
+
+            _syncPopupCloseTimer.Tick +=
+                SyncPopupCloseTimer_Tick;
+
+            _syncPopupCloseTimer.Stop();
+            _syncPopupCloseTimer.Start();
+        }
+
+
+        private void SyncPopupCloseTimer_Tick(
+            object? sender,
+            EventArgs e)
+        {
+            _syncPopupCloseTimer?.Stop();
+
+            if (SyncIconButton.IsMouseOver ||
+                SyncPopupPanel.IsMouseOver)
+            {
+                return;
+            }
+
+            _syncPopupVisible = false;
+            SyncPopup.IsOpen = false;
+
+            if (!WindowMenuHost.IsMouseOver)
+                HideWindowMenuCompletely();
+        }
+    }
+}
