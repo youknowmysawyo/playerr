@@ -608,11 +608,13 @@
                     BorderThickness="1"
                     Visibility="Collapsed"
                     Opacity="0"
+                    IsHitTestVisible="False"
                     RenderTransformOrigin="0.5,0.5">
 
                 <Border.RenderTransform>
-                    <TranslateTransform x:Name="WindowMenuDropDownTransform"
-                                        Y="-6"/>
+                    <ScaleTransform x:Name="WindowMenuDropDownScaleTransform"
+                                    ScaleX="0.97"
+                                    ScaleY="0.97"/>
                 </Border.RenderTransform>
 
                 <Button Width="58"
@@ -636,7 +638,10 @@
                     </Button.Template>
 
                     <Canvas Width="22"
-                            Height="22">
+                            Height="22"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Margin="-2,0,0,0">
                         <Line X1="4"
                               Y1="4"
                               X2="18"
@@ -669,16 +674,16 @@
                     BorderThickness="1"
                     Visibility="Collapsed"
                     Opacity="0"
-                    IsHitTestVisible="True"
-                    ToolTip="Синхронизация музыкальной папки"
+                    IsHitTestVisible="False"
+                    ToolTipService.IsEnabled="False"
                     RenderTransformOrigin="0.5,0.5"
                     MouseEnter="SyncIconButton_MouseEnter"
                     MouseLeave="SyncIconButton_MouseLeave">
 
                 <Border.RenderTransform>
                     <ScaleTransform x:Name="SyncIconScaleTransform"
-                                    ScaleX="0.94"
-                                    ScaleY="0.94"/>
+                                    ScaleX="0.97"
+                                    ScaleY="0.97"/>
                 </Border.RenderTransform>
 
                 <Grid Width="25"
@@ -706,7 +711,7 @@
                HorizontalOffset="-12"
                VerticalOffset="0"
                AllowsTransparency="True"
-               PopupAnimation="Fade"
+               PopupAnimation="None"
                StaysOpen="True">
             <Border x:Name="SyncPopupPanel"
                     Width="340"
@@ -715,8 +720,15 @@
                     Background="#29292F"
                     BorderBrush="#45454D"
                     BorderThickness="1"
+                    Opacity="0"
+                    RenderTransformOrigin="1,0.5"
                     MouseEnter="SyncPopupPanel_MouseEnter"
                     MouseLeave="SyncPopupPanel_MouseLeave">
+                <Border.RenderTransform>
+                    <ScaleTransform x:Name="SyncPopupScaleTransform"
+                                    ScaleX="0.97"
+                                    ScaleY="0.97"/>
+                </Border.RenderTransform>
                 <Border.Effect>
                     <DropShadowEffect Color="#000000"
                                       BlurRadius="22"

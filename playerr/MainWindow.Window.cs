@@ -19,6 +19,9 @@ namespace playerr
 {
     public partial class MainWindow
     {
+        private bool _windowMenuHideInProgress;
+        private int _windowMenuHideAnimationVersion;
+
         // ------------------------------------------------------------
         // ОБРАБОТКА ГРАНИЦ ОКНА
         // ------------------------------------------------------------
@@ -347,6 +350,8 @@ namespace playerr
         // ------------------------------------------------------------
         private void ShowWindowMenuIcon()
         {
+            CancelWindowMenuHide();
+
             if (_windowMenuIconVisible)
                 return;
 
@@ -363,7 +368,8 @@ namespace playerr
 
         private static void AnimateTopIconIn(
             FrameworkElement element,
-            ScaleTransform scale)
+            ScaleTransform scale,
+            Action? completed = null)
         {
             double currentOpacity = element.Opacity;
             double currentScaleX = scale.ScaleX;
@@ -406,6 +412,9 @@ namespace playerr
                 }
             };
 
+            if (completed != null)
+                scaleY.Completed += (_, _) => completed();
+
             element.BeginAnimation(UIElement.OpacityProperty, fade);
             scale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleX);
             scale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleY);
@@ -413,166 +422,134 @@ namespace playerr
 
         private void ShowWindowMenuDropDown()
         {
+            CancelWindowMenuHide();
+
             if (_windowMenuDropDownVisible)
                 return;
 
             _windowMenuDropDownVisible = true;
-            _windowMenuDropDownAnimationVersion++;
-
-            double currentOpacity = WindowMenuDropDown.Opacity;
-            double currentY = WindowMenuDropDownTransform.Y;
+            int animationVersion =
+                ++_windowMenuDropDownAnimationVersion;
 
             WindowMenuDropDown.Visibility = Visibility.Visible;
+            WindowMenuDropDown.IsHitTestVisible = true;
 
-            WindowMenuDropDown.BeginAnimation(
-                UIElement.OpacityProperty,
-                null);
-            WindowMenuDropDownTransform.BeginAnimation(
-                TranslateTransform.YProperty,
-                null);
-
-            var fade = new DoubleAnimation
-            {
-                From = currentOpacity,
-                To = 1.0,
-                Duration = TimeSpan.FromMilliseconds(240),
-                EasingFunction = new CubicEase
+            // Крестик полностью завершает появление до того, как
+            // начнётся появление папки.
+            AnimateTopIconIn(
+                WindowMenuDropDown,
+                WindowMenuDropDownScaleTransform,
+                () =>
                 {
-                    EasingMode = EasingMode.EaseOut
-                }
-            };
-
-            var slide = new DoubleAnimation
-            {
-                From = currentY,
-                To = 0,
-                Duration = TimeSpan.FromMilliseconds(260),
-                EasingFunction = new CubicEase
-                {
-                    EasingMode = EasingMode.EaseOut
-                }
-            };
-
-            WindowMenuDropDown.BeginAnimation(
-                UIElement.OpacityProperty,
-                fade);
-            WindowMenuDropDownTransform.BeginAnimation(
-                TranslateTransform.YProperty,
-                slide);
-
-            ShowSyncIconButton();
+                    if (animationVersion == _windowMenuDropDownAnimationVersion &&
+                        _windowMenuDropDownVisible)
+                    {
+                        ShowSyncIconButton();
+                    }
+                });
         }
 
-        private void HideWindowMenuDropDown()
+
+        private void HideWindowMenuDropDown(
+            Action? completed = null)
         {
-            if (!_windowMenuDropDownVisible)
+            if (WindowMenuDropDown.Visibility == Visibility.Collapsed)
+            {
+                _windowMenuDropDownVisible = false;
+                completed?.Invoke();
                 return;
+            }
 
             _windowMenuDropDownVisible = false;
             int animationVersion =
                 ++_windowMenuDropDownAnimationVersion;
 
-            var fade = new DoubleAnimation
-            {
-                From = WindowMenuDropDown.Opacity,
-                To = 0.0,
-                Duration = TimeSpan.FromMilliseconds(170),
-                EasingFunction = new CubicEase
+            AnimateTopIconOut(
+                WindowMenuDropDown,
+                WindowMenuDropDownScaleTransform,
+                () =>
                 {
-                    EasingMode = EasingMode.EaseIn
-                }
-            };
-
-            var slide = new DoubleAnimation
-            {
-                From = WindowMenuDropDownTransform.Y,
-                To = -5,
-                Duration = TimeSpan.FromMilliseconds(170),
-                EasingFunction = new CubicEase
-                {
-                    EasingMode = EasingMode.EaseIn
-                }
-            };
-
-            fade.Completed += (_, _) =>
-            {
-                if (animationVersion == _windowMenuDropDownAnimationVersion &&
-                    !_windowMenuDropDownVisible)
-                {
-                    WindowMenuDropDown.Visibility = Visibility.Collapsed;
-                }
-            };
-
-            WindowMenuDropDown.BeginAnimation(
-                UIElement.OpacityProperty,
-                fade);
-            WindowMenuDropDownTransform.BeginAnimation(
-                TranslateTransform.YProperty,
-                slide);
+                    if (animationVersion == _windowMenuDropDownAnimationVersion &&
+                        !_windowMenuDropDownVisible)
+                    {
+                        WindowMenuDropDown.Visibility = Visibility.Collapsed;
+                        WindowMenuDropDown.IsHitTestVisible = false;
+                        completed?.Invoke();
+                    }
+                });
         }
+
+
+        private void CancelWindowMenuHide()
+        {
+            if (!_windowMenuHideInProgress)
+                return;
+
+            _windowMenuHideInProgress = false;
+            _windowMenuHideAnimationVersion++;
+        }
+
 
         private void HideWindowMenuCompletely()
         {
-            if (!_windowMenuIconVisible && !_windowMenuDropDownVisible)
+            if (_windowMenuHideInProgress ||
+                (!_windowMenuIconVisible &&
+                 !_windowMenuDropDownVisible &&
+                 !_syncIconVisible &&
+                 SyncIconButton.Visibility == Visibility.Collapsed))
+            {
                 return;
+            }
+
+            _windowMenuHideInProgress = true;
+            int hideAnimationVersion =
+                ++_windowMenuHideAnimationVersion;
 
             _windowMenuIconVisible = false;
-            _windowMenuDropDownVisible = false;
             _windowMenuIconAnimationVersion++;
-            int dropDownAnimationVersion =
-                ++_windowMenuDropDownAnimationVersion;
 
-            AnimateTopIconOut(
-                InfoIconButton,
-                InfoIconScaleTransform);
-            AnimateTopIconOut(
-                WindowMenuIconButton,
-                WindowMenuIconScaleTransform);
-
-            HideSyncIconButton();
-
-            var dropDownFade = new DoubleAnimation
+            // Зеркальный порядок: папка → крестик → верхние кнопки.
+            HideSyncIconButton(() =>
             {
-                From = WindowMenuDropDown.Opacity,
-                To = 0.0,
-                Duration = TimeSpan.FromMilliseconds(190),
-                EasingFunction = new CubicEase
+                if (hideAnimationVersion != _windowMenuHideAnimationVersion ||
+                    !_windowMenuHideInProgress)
                 {
-                    EasingMode = EasingMode.EaseInOut
+                    return;
                 }
-            };
 
-            var dropDownSlide = new DoubleAnimation
-            {
-                From = WindowMenuDropDownTransform.Y,
-                To = -5,
-                Duration = TimeSpan.FromMilliseconds(190),
-                EasingFunction = new CubicEase
+                HideWindowMenuDropDown(() =>
                 {
-                    EasingMode = EasingMode.EaseInOut
-                }
-            };
+                    if (hideAnimationVersion != _windowMenuHideAnimationVersion ||
+                        !_windowMenuHideInProgress)
+                    {
+                        return;
+                    }
 
-            dropDownFade.Completed += (_, _) =>
-            {
-                if (dropDownAnimationVersion == _windowMenuDropDownAnimationVersion &&
-                    !_windowMenuDropDownVisible)
-                {
-                    WindowMenuDropDown.Visibility = Visibility.Collapsed;
-                }
-            };
+                    AnimateTopIconOut(
+                        InfoIconButton,
+                        InfoIconScaleTransform);
 
-            WindowMenuDropDown.BeginAnimation(
-                UIElement.OpacityProperty,
-                dropDownFade);
-            WindowMenuDropDownTransform.BeginAnimation(
-                TranslateTransform.YProperty,
-                dropDownSlide);
+                    AnimateTopIconOut(
+                        WindowMenuIconButton,
+                        WindowMenuIconScaleTransform,
+                        () =>
+                        {
+                            if (hideAnimationVersion == _windowMenuHideAnimationVersion &&
+                                _windowMenuHideInProgress &&
+                                !_windowMenuIconVisible)
+                            {
+                                _windowMenuHideInProgress = false;
+                            }
+                        });
+                });
+            });
         }
+
 
         private static void AnimateTopIconOut(
             FrameworkElement element,
-            ScaleTransform scale)
+            ScaleTransform scale,
+            Action? completed = null)
         {
             var fade = new DoubleAnimation
             {
@@ -606,6 +583,9 @@ namespace playerr
                     EasingMode = EasingMode.EaseInOut
                 }
             };
+
+            if (completed != null)
+                scaleY.Completed += (_, _) => completed();
 
             element.BeginAnimation(UIElement.OpacityProperty, fade);
             scale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleX);

@@ -30,6 +30,7 @@ namespace playerr
         private DispatcherTimer? _syncWatcherRetryTimer;
         private DispatcherTimer? _syncToastTimer;
         private int _syncToastAnimationVersion;
+        private int _syncPopupAnimationVersion;
 
         private bool _librarySyncServicesStarted;
         private bool _librarySyncShuttingDown;
@@ -138,10 +139,11 @@ namespace playerr
 
             _syncCancellation?.Cancel();
 
+            _syncPopupAnimationVersion++;
+            _syncPopupVisible = false;
+
             if (SyncPopup != null)
                 SyncPopup.IsOpen = false;
-
-            _syncPopupVisible = false;
         }
 
 
@@ -821,94 +823,39 @@ namespace playerr
             int animationVersion =
                 ++_syncIconAnimationVersion;
 
-            double currentOpacity =
-                SyncIconButton.Opacity;
-
-            double currentScaleX =
-                SyncIconScaleTransform.ScaleX;
-
-            double currentScaleY =
-                SyncIconScaleTransform.ScaleY;
-
             SyncIconButton.Visibility =
                 Visibility.Visible;
 
             SyncIconButton.IsHitTestVisible = true;
 
-            SyncIconButton.BeginAnimation(
-                UIElement.OpacityProperty,
-                null);
-
-            SyncIconScaleTransform.BeginAnimation(
-                ScaleTransform.ScaleXProperty,
-                null);
-
-            SyncIconScaleTransform.BeginAnimation(
-                ScaleTransform.ScaleYProperty,
-                null);
-
-            var fade = new DoubleAnimation
-            {
-                From = currentOpacity,
-                To = 1.0,
-                Duration = TimeSpan.FromMilliseconds(230),
-                EasingFunction = new CubicEase
+            // Та же анимация, что у кнопок информации и меню.
+            AnimateTopIconIn(
+                SyncIconButton,
+                SyncIconScaleTransform,
+                () =>
                 {
-                    EasingMode = EasingMode.EaseOut
-                }
-            };
-
-            var scaleX = new DoubleAnimation
-            {
-                From = currentScaleX,
-                To = 1.0,
-                Duration = TimeSpan.FromMilliseconds(260),
-                EasingFunction = new CubicEase
-                {
-                    EasingMode = EasingMode.EaseOut
-                }
-            };
-
-            var scaleY = new DoubleAnimation
-            {
-                From = currentScaleY,
-                To = 1.0,
-                Duration = TimeSpan.FromMilliseconds(260),
-                EasingFunction = new CubicEase
-                {
-                    EasingMode = EasingMode.EaseOut
-                }
-            };
-
-            fade.Completed += (_, _) =>
-            {
-                if (animationVersion == _syncIconAnimationVersion &&
-                    _syncIconVisible)
-                {
-                    SyncIconButton.Opacity = 1.0;
-                }
-            };
-
-            SyncIconButton.BeginAnimation(
-                UIElement.OpacityProperty,
-                fade);
-
-            SyncIconScaleTransform.BeginAnimation(
-                ScaleTransform.ScaleXProperty,
-                scaleX);
-
-            SyncIconScaleTransform.BeginAnimation(
-                ScaleTransform.ScaleYProperty,
-                scaleY);
+                    if (animationVersion == _syncIconAnimationVersion &&
+                        _syncIconVisible)
+                    {
+                        SyncIconButton.Opacity = 1.0;
+                    }
+                });
         }
 
 
-        private void HideSyncIconButton()
+        private void HideSyncIconButton(
+            Action? completed = null)
         {
-            if (_syncPopupVisible ||
-                (!_syncIconVisible &&
-                 SyncIconButton.Visibility == Visibility.Collapsed))
+            if (_syncPopupVisible)
             {
+                completed?.Invoke();
+                return;
+            }
+
+            if (!_syncIconVisible &&
+                SyncIconButton.Visibility == Visibility.Collapsed)
+            {
+                completed?.Invoke();
                 return;
             }
 
@@ -916,62 +863,21 @@ namespace playerr
             int animationVersion =
                 ++_syncIconAnimationVersion;
 
-            var fade = new DoubleAnimation
-            {
-                From = SyncIconButton.Opacity,
-                To = 0.0,
-                Duration = TimeSpan.FromMilliseconds(170),
-                EasingFunction = new CubicEase
+            AnimateTopIconOut(
+                SyncIconButton,
+                SyncIconScaleTransform,
+                () =>
                 {
-                    EasingMode = EasingMode.EaseInOut
-                }
-            };
+                    if (animationVersion == _syncIconAnimationVersion &&
+                        !_syncIconVisible)
+                    {
+                        SyncIconButton.Visibility =
+                            Visibility.Collapsed;
 
-            var scaleX = new DoubleAnimation
-            {
-                From = SyncIconScaleTransform.ScaleX,
-                To = 0.94,
-                Duration = TimeSpan.FromMilliseconds(170),
-                EasingFunction = new CubicEase
-                {
-                    EasingMode = EasingMode.EaseInOut
-                }
-            };
-
-            var scaleY = new DoubleAnimation
-            {
-                From = SyncIconScaleTransform.ScaleY,
-                To = 0.94,
-                Duration = TimeSpan.FromMilliseconds(170),
-                EasingFunction = new CubicEase
-                {
-                    EasingMode = EasingMode.EaseInOut
-                }
-            };
-
-            fade.Completed += (_, _) =>
-            {
-                if (animationVersion == _syncIconAnimationVersion &&
-                    !_syncIconVisible)
-                {
-                    SyncIconButton.Visibility =
-                        Visibility.Collapsed;
-
-                    SyncIconButton.IsHitTestVisible = false;
-                }
-            };
-
-            SyncIconButton.BeginAnimation(
-                UIElement.OpacityProperty,
-                fade);
-
-            SyncIconScaleTransform.BeginAnimation(
-                ScaleTransform.ScaleXProperty,
-                scaleX);
-
-            SyncIconScaleTransform.BeginAnimation(
-                ScaleTransform.ScaleYProperty,
-                scaleY);
+                        SyncIconButton.IsHitTestVisible = false;
+                        completed?.Invoke();
+                    }
+                });
         }
 
 
@@ -983,10 +889,7 @@ namespace playerr
             object sender,
             System.Windows.Input.MouseEventArgs e)
         {
-            _syncPopupCloseTimer?.Stop();
-
-            _syncPopupVisible = true;
-            SyncPopup.IsOpen = true;
+            ShowSyncPopup();
         }
 
 
@@ -1002,7 +905,7 @@ namespace playerr
             object sender,
             System.Windows.Input.MouseEventArgs e)
         {
-            _syncPopupCloseTimer?.Stop();
+            ShowSyncPopup();
         }
 
 
@@ -1011,6 +914,69 @@ namespace playerr
             System.Windows.Input.MouseEventArgs e)
         {
             ScheduleSyncPopupClose();
+        }
+
+
+        private void ShowSyncPopup()
+        {
+            if (_librarySyncShuttingDown)
+                return;
+
+            CancelWindowMenuHide();
+            _syncPopupCloseTimer?.Stop();
+
+            if (!_syncIconVisible)
+                ShowSyncIconButton();
+
+            if (_syncPopupVisible && SyncPopup.IsOpen)
+                return;
+
+            _syncPopupVisible = true;
+            int animationVersion =
+                ++_syncPopupAnimationVersion;
+
+            SyncPopup.IsOpen = true;
+
+            AnimateTopIconIn(
+                SyncPopupPanel,
+                SyncPopupScaleTransform,
+                () =>
+                {
+                    if (animationVersion == _syncPopupAnimationVersion &&
+                        _syncPopupVisible)
+                    {
+                        SyncPopupPanel.Opacity = 1.0;
+                    }
+                });
+        }
+
+
+        private void HideSyncPopup()
+        {
+            if (!_syncPopupVisible ||
+                _librarySyncShuttingDown)
+            {
+                return;
+            }
+
+            _syncPopupVisible = false;
+            int animationVersion =
+                ++_syncPopupAnimationVersion;
+
+            AnimateTopIconOut(
+                SyncPopupPanel,
+                SyncPopupScaleTransform,
+                () =>
+                {
+                    if (animationVersion == _syncPopupAnimationVersion &&
+                        !_syncPopupVisible)
+                    {
+                        SyncPopup.IsOpen = false;
+
+                        if (!WindowMenuHost.IsMouseOver)
+                            HideWindowMenuCompletely();
+                    }
+                });
         }
 
 
@@ -1048,11 +1014,7 @@ namespace playerr
                 return;
             }
 
-            _syncPopupVisible = false;
-            SyncPopup.IsOpen = false;
-
-            if (!WindowMenuHost.IsMouseOver)
-                HideWindowMenuCompletely();
+            HideSyncPopup();
         }
     }
 }
