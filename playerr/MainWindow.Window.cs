@@ -234,6 +234,7 @@ namespace playerr
             Point position = e.GetPosition(this);
 
             UpdateVolumePanelReveal(position);
+            UpdatePlaybackTimelineReveal(position);
             UpdateLeftReveal(position);
 
             // Поисковая зона находится сверху по центру.
@@ -351,6 +352,8 @@ namespace playerr
 
             if (!VolumeSlider.IsMouseCaptureWithin)
                 SetVolumePanelVisible(false);
+
+            SetPlaybackTimelineVisible(false);
 
             if (!_syncPopupVisible)
                 HideWindowMenuCompletely();
