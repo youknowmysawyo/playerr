@@ -1,0 +1,1009 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Data.Sqlite;
+
+namespace playerr.Library
+{
+    /// <summary>
+    /// Содержит прогресс полной синхронизации музыкальной папки.
+    /// </summary>
+    public sealed class LibrarySynchronizationProgress
+    {
+        public string Stage { get; }
+
+        public int CompletedFiles { get; }
+
+        public int TotalFiles { get; }
+
+        public string? CurrentFilePath { get; }
+
+        public double Percentage =>
+            TotalFiles <= 0
+                ? 0
+                : Math.Clamp(
+                    CompletedFiles * 100.0 / TotalFiles,
+                    0.0,
+                    100.0);
+
+        internal LibrarySynchronizationProgress(
+            string stage,
+            int completedFiles = 0,
+            int totalFiles = 0,
+            string? currentFilePath = null)
+        {
+            Stage = stage;
+            CompletedFiles = completedFiles;
+            TotalFiles = totalFiles;
+            CurrentFilePath = currentFilePath;
+        }
+    }
+
+
+    /// <summary>
+    /// Итог полной синхронизации рабочей SQLite-библиотеки.
+    /// </summary>
+    public sealed class LibrarySynchronizationResult
+    {
+        public bool Succeeded { get; }
+
+        public bool WasCancelled { get; }
+
+        public string? ErrorMessage { get; }
+
+        public int AddedTrackCount { get; }
+
+        public int UpdatedTrackCount { get; }
+
+        public int RemovedTrackCount { get; }
+
+        public int UnchangedTrackCount { get; }
+
+        public string? BackupPath { get; }
+
+        public DateTimeOffset CompletedUtc { get; }
+
+        public bool HasChanges =>
+            AddedTrackCount > 0 ||
+            UpdatedTrackCount > 0 ||
+            RemovedTrackCount > 0;
+
+        internal LibrarySynchronizationResult(
+            bool succeeded,
+            bool wasCancelled,
+            string? errorMessage,
+            int addedTrackCount,
+            int updatedTrackCount,
+            int removedTrackCount,
+            int unchangedTrackCount,
+            string? backupPath)
+        {
+            Succeeded = succeeded;
+            WasCancelled = wasCancelled;
+            ErrorMessage = errorMessage;
+            AddedTrackCount = addedTrackCount;
+            UpdatedTrackCount = updatedTrackCount;
+            RemovedTrackCount = removedTrackCount;
+            UnchangedTrackCount = unchangedTrackCount;
+            BackupPath = backupPath;
+            CompletedUtc = DateTimeOffset.UtcNow;
+        }
+
+        internal static LibrarySynchronizationResult Success(
+            int added,
+            int updated,
+            int removed,
+            int unchanged,
+            string backupPath)
+        {
+            return new LibrarySynchronizationResult(
+                true,
+                false,
+                null,
+                added,
+                updated,
+                removed,
+                unchanged,
+                backupPath);
+        }
+
+        internal static LibrarySynchronizationResult Failure(
+            string message)
+        {
+            return new LibrarySynchronizationResult(
+                false,
+                false,
+                message,
+                0,
+                0,
+                0,
+                0,
+                null);
+        }
+
+        internal static LibrarySynchronizationResult Cancelled()
+        {
+            return new LibrarySynchronizationResult(
+                false,
+                true,
+                null,
+                0,
+                0,
+                0,
+                0,
+                null);
+        }
+    }
+
+
+    /// <summary>
+    /// Выполняет полную безопасную синхронизацию исходной музыкальной папки
+    /// с SQLite.
+    ///
+    /// Все изменения сначала выполняются в отдельной копии базы.
+    /// Рабочий файл заменяется только после успешного сканирования,
+    /// импорта, перестроения каталога и проверки целостности.
+    /// При любой ошибке временная копия удаляется, а рабочая база остаётся
+    /// в прежнем состоянии.
+    /// </summary>
+    public sealed class LibrarySynchronizer
+    {
+        private const int DeleteChunkSize = 400;
+
+        private readonly LibraryDatabase _database;
+        private readonly SemaphoreSlim _synchronizationGate = new(1, 1);
+
+        public LibrarySynchronizer(LibraryDatabase database)
+        {
+            _database = database ??
+                throw new ArgumentNullException(nameof(database));
+        }
+
+
+        // ------------------------------------------------------------
+        // ПУБЛИЧНЫЙ ЗАПУСК
+        // ------------------------------------------------------------
+
+        public async Task<LibrarySynchronizationResult> SynchronizeAsync(
+            string rootDirectory,
+            bool recursive = true,
+            CancellationToken cancellationToken = default,
+            IProgress<LibrarySynchronizationProgress>? progress = null)
+        {
+            if (string.IsNullOrWhiteSpace(rootDirectory))
+            {
+                return LibrarySynchronizationResult.Failure(
+                    "Путь к музыкальной папке не задан.");
+            }
+
+            try
+            {
+                await _synchronizationGate
+                    .WaitAsync(cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return LibrarySynchronizationResult.Cancelled();
+            }
+
+            try
+            {
+                // Сканирование, чтение тегов, импорт и перестроение каталога
+                // не должны блокировать интерфейс WPF.
+                return await Task.Run(
+                    () => SynchronizeCoreAsync(
+                        rootDirectory,
+                        recursive,
+                        cancellationToken,
+                        progress),
+                    CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return LibrarySynchronizationResult.Cancelled();
+            }
+            catch (Exception exception)
+            {
+                return LibrarySynchronizationResult.Failure(
+                    exception.Message);
+            }
+            finally
+            {
+                _synchronizationGate.Release();
+            }
+        }
+
+
+        // ------------------------------------------------------------
+        // ПОЛНЫЙ ЦИКЛ СИНХРОНИЗАЦИИ
+        // ------------------------------------------------------------
+
+        private async Task<LibrarySynchronizationResult> SynchronizeCoreAsync(
+            string rootDirectory,
+            bool recursive,
+            CancellationToken cancellationToken,
+            IProgress<LibrarySynchronizationProgress>? progress)
+        {
+            _database.Initialize();
+
+            string stagingPath =
+                CreateStagingDatabasePath();
+
+            LibraryDatabase? stagingDatabase = null;
+            bool committed = false;
+
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                Report(
+                    progress,
+                    "Подготовка временной копии базы");
+
+                // Все дальнейшие изменения выполняются только в staging DB.
+                _database.BackupTo(stagingPath);
+
+                stagingDatabase =
+                    new LibraryDatabase(stagingPath);
+
+                stagingDatabase.Initialize();
+
+                cancellationToken.ThrowIfCancellationRequested();
+
+                // ----------------------------------------------------
+                // 1. ПОЛНОЕ СКАНИРОВАНИЕ
+                // ----------------------------------------------------
+
+                Report(
+                    progress,
+                    "Проверка музыкальных файлов");
+
+                var scanner =
+                    new LibraryScanner(stagingDatabase);
+
+                var scanProgress =
+                    new Progress<LibraryScanProgress>(value =>
+                    {
+                        progress?.Report(
+                            new LibrarySynchronizationProgress(
+                                "Проверка музыкальных файлов",
+                                value.CompletedFiles,
+                                value.TotalFiles,
+                                value.CurrentFilePath));
+                    });
+
+                LibraryScanResult scanResult =
+                    await scanner.ScanAsync(
+                        rootDirectory,
+                        recursive,
+                        cancellationToken,
+                        scanProgress).ConfigureAwait(false);
+
+                cancellationToken.ThrowIfCancellationRequested();
+
+                if (!scanResult.IsComplete)
+                {
+                    throw new InvalidOperationException(
+                        BuildScanFailureMessage(scanResult));
+                }
+
+                // ----------------------------------------------------
+                // 2. СРАВНЕНИЕ СО СТАРОЙ БАЗОЙ
+                // ----------------------------------------------------
+
+                Report(
+                    progress,
+                    "Сравнение с текущей библиотекой");
+
+                IReadOnlyList<TrackRecord> existingTracks =
+                    new TrackRepository(stagingDatabase)
+                        .GetTracksOrdered(includeCopies: true);
+
+                var existingById =
+                    existingTracks.ToDictionary(
+                        track => track.TrackId);
+
+                HashSet<Guid> scannedTrackIds =
+                    scanResult.Tracks
+                        .Select(track => track.Track.TrackId)
+                        .ToHashSet();
+
+                Guid[] staleTrackIds =
+                    existingTracks
+                        .Where(track =>
+                            !scannedTrackIds.Contains(track.TrackId))
+                        .Select(track => track.TrackId)
+                        .ToArray();
+
+                int addedTrackCount =
+                    scanResult.Tracks.Count(track => track.IsNew);
+
+                int updatedTrackCount =
+                    scanResult.Tracks.Count(track =>
+                        !track.IsNew &&
+                        existingById.TryGetValue(
+                            track.Track.TrackId,
+                            out TrackRecord? existing) &&
+                        HasTrackChanged(existing, track.Track));
+
+                int unchangedTrackCount =
+                    scanResult.ScannedCount -
+                    addedTrackCount -
+                    updatedTrackCount;
+
+                if (unchangedTrackCount < 0)
+                {
+                    throw new InvalidOperationException(
+                        "Результат сравнения музыкальной библиотеки " +
+                        "содержит противоречивые количества композиций.");
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+
+                // ----------------------------------------------------
+                // 3. УДАЛЕНИЕ УСТАРЕВШИХ ЗАПИСЕЙ ВО ВРЕМЕННОЙ БАЗЕ
+                // ----------------------------------------------------
+
+                Report(
+                    progress,
+                    "Подготовка удалённых и перемещённых композиций");
+
+                DeleteTracks(
+                    stagingDatabase,
+                    staleTrackIds,
+                    cancellationToken);
+
+                // Удаление выполняется до импорта новых файлов.
+                // Поэтому новый физический файл может занять путь удалённой
+                // композиции, не наследуя её TrackId и связи.
+
+                // ----------------------------------------------------
+                // 4. ИМПОРТ НОВЫХ И ИЗМЕНЁННЫХ ФАЙЛОВ
+                // ----------------------------------------------------
+
+                cancellationToken.ThrowIfCancellationRequested();
+
+                Report(
+                    progress,
+                    "Обновление метаданных и связей");
+
+                LibraryImportResult importResult =
+                    new LibraryImporter(stagingDatabase)
+                        .Import(
+                            scanResult,
+                            cancellationToken);
+
+                if (importResult.ImportedTrackCount !=
+                    scanResult.ScannedCount)
+                {
+                    throw new InvalidOperationException(
+                        "Импортёр обработал не все найденные файлы. " +
+                        "Сохранение всей синхронизации отменено.");
+                }
+
+                if (importResult.HasIssues)
+                {
+                    throw new InvalidOperationException(
+                        BuildImportFailureMessage(importResult));
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+
+                // ----------------------------------------------------
+                // 5. ПЕРЕСТРОЕНИЕ КАТАЛОГА АЛЬБОМОВ
+                // ----------------------------------------------------
+
+                Report(
+                    progress,
+                    "Обновление каталога альбомов");
+
+                var albumBuilder =
+                    new LibraryAlbumBuilder(stagingDatabase);
+
+                LibraryAlbumBuildPreview preview =
+                    albumBuilder.BuildPreview();
+
+                if (preview.SourceTrackCount > 0 &&
+                    preview.CandidateAlbumCount == 0)
+                {
+                    throw new InvalidOperationException(
+                        "Не удалось сформировать ни одного кандидата альбома, " +
+                        "хотя в библиотеке есть композиции. " +
+                        "Синхронизация отменена.");
+                }
+
+                if (preview.BlockedAlbumCount > 0 ||
+                    preview.BlockingIssueCount > 0)
+                {
+                    string details =
+                        string.Join(
+                            Environment.NewLine,
+                            preview.Issues
+                                .Where(issue => issue.IsBlocking)
+                                .Take(8)
+                                .Select(issue =>
+                                    issue.Stage + ": " + issue.Message));
+
+                    throw new InvalidOperationException(
+                        "Перестроение каталога содержит " +
+                        preview.BlockedAlbumCount +
+                        " заблокированных альбомов и " +
+                        preview.BlockingIssueCount +
+                        " блокирующих сообщений." +
+                        Environment.NewLine +
+                        Environment.NewLine +
+                        details);
+                }
+
+                AlbumCatalogSaveResult saveResult =
+                    new AlbumCatalogRepository(stagingDatabase)
+                        .Save(preview);
+
+                if (saveResult.AlbumCount !=
+                    preview.CandidateAlbumCount)
+                {
+                    throw new InvalidOperationException(
+                        "Количество сохранённых альбомов не совпадает " +
+                        "с количеством подготовленных кандидатов.");
+                }
+
+                DeleteStaleAlbums(
+                    stagingDatabase,
+                    preview.Albums.Select(
+                        album => album.Album.AlbumId).ToArray());
+
+                var metadataRepository =
+                    new LibraryMetadataRepository(stagingDatabase);
+
+                metadataRepository.SetAlbumCatalogVersion(
+                    LibraryMetadataRepository.CurrentAlbumCatalogVersion);
+
+                metadataRepository.SetLastSuccessfulSyncUtc(
+                    DateTimeOffset.UtcNow);
+
+                cancellationToken.ThrowIfCancellationRequested();
+
+                // ----------------------------------------------------
+                // 6. ПРОВЕРКА ЦЕЛОСТНОСТИ ВРЕМЕННОЙ БАЗЫ
+                // ----------------------------------------------------
+
+                Report(
+                    progress,
+                    "Проверка целостности обновлённой базы");
+
+                ValidateDatabase(stagingDatabase);
+
+                // Закрываем WAL временной базы до переноса основного файла.
+                using (stagingDatabase.AcquireExclusiveAccess())
+                {
+                    stagingDatabase.CheckpointWal();
+                    SqliteConnection.ClearAllPools();
+                    DeleteSqliteSidecars(stagingPath);
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+
+                // ----------------------------------------------------
+                // 7. РЕЗЕРВНАЯ КОПИЯ И АТОМАРНАЯ ЗАМЕНА
+                // ----------------------------------------------------
+
+                Report(
+                    progress,
+                    "Сохранение обновлённой библиотеки");
+
+                string backupPath =
+                    CreateBackupPath();
+
+                using (_database.AcquireExclusiveAccess())
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    // Резервная копия создаётся непосредственно перед
+                    // заменой, когда все подключения рабочей базы закрыты.
+                    _database.BackupTo(backupPath);
+
+                    _database.CheckpointWal();
+                    SqliteConnection.ClearAllPools();
+                    DeleteSqliteSidecars(_database.DatabasePath);
+
+                    // staging и рабочая база лежат на одном томе.
+                    // File.Replace заменяет файл атомарно; до этого момента
+                    // рабочая база не изменялась.
+                    File.Replace(
+                        stagingPath,
+                        _database.DatabasePath,
+                        destinationBackupFileName: null,
+                        ignoreMetadataErrors: true);
+
+                    committed = true;
+                }
+
+                Report(
+                    progress,
+                    "Синхронизация завершена",
+                    scanResult.ScannedCount,
+                    scanResult.ScannedCount);
+
+                return LibrarySynchronizationResult.Success(
+                    addedTrackCount,
+                    updatedTrackCount,
+                    staleTrackIds.Length,
+                    unchangedTrackCount,
+                    backupPath);
+            }
+            finally
+            {
+                if (!committed)
+                {
+                    SqliteConnection.ClearAllPools();
+                    DeleteSqliteFiles(stagingPath);
+                }
+            }
+        }
+
+
+        // ------------------------------------------------------------
+        // СОЗДАНИЕ ПУТЕЙ ВРЕМЕННОЙ БАЗЫ И РЕЗЕРВНОЙ КОПИИ
+        // ------------------------------------------------------------
+
+        private string CreateStagingDatabasePath()
+        {
+            string? directory =
+                Path.GetDirectoryName(_database.DatabasePath);
+
+            if (string.IsNullOrWhiteSpace(directory))
+            {
+                throw new InvalidOperationException(
+                    "Не удалось определить папку рабочей базы.");
+            }
+
+            Directory.CreateDirectory(directory);
+
+            return Path.Combine(
+                directory,
+                "playerr-sync-" +
+                Guid.NewGuid().ToString("N") +
+                ".sqlite3");
+        }
+
+
+        private static string CreateBackupPath()
+        {
+            string localAppData =
+                Environment.GetFolderPath(
+                    Environment.SpecialFolder.LocalApplicationData);
+
+            if (string.IsNullOrWhiteSpace(localAppData))
+            {
+                throw new InvalidOperationException(
+                    "Не удалось определить папку LocalApplicationData " +
+                    "для резервной копии базы.");
+            }
+
+            string directory =
+                Path.Combine(
+                    localAppData,
+                    "playerr",
+                    "Backups");
+
+            Directory.CreateDirectory(directory);
+
+            string timestamp =
+                DateTime.UtcNow.ToString(
+                    "yyyyMMdd-HHmmss",
+                    CultureInfo.InvariantCulture);
+
+            return Path.Combine(
+                directory,
+                "playerr-library-before-sync-" +
+                timestamp +
+                "-" +
+                Guid.NewGuid().ToString("N").Substring(0, 8) +
+                ".sqlite3");
+        }
+
+
+        // ------------------------------------------------------------
+        // УДАЛЕНИЕ УСТАРЕВШИХ КОМПОЗИЦИЙ
+        // ------------------------------------------------------------
+
+        private static void DeleteTracks(
+            LibraryDatabase database,
+            IReadOnlyList<Guid> trackIds,
+            CancellationToken cancellationToken)
+        {
+            if (trackIds.Count == 0)
+                return;
+
+            database.Initialize();
+
+            using SqliteConnection connection =
+                database.OpenConnection();
+
+            using SqliteTransaction transaction =
+                connection.BeginTransaction();
+
+            for (int start = 0;
+                 start < trackIds.Count;
+                 start += DeleteChunkSize)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                Guid[] chunk =
+                    trackIds
+                        .Skip(start)
+                        .Take(DeleteChunkSize)
+                        .ToArray();
+
+                using SqliteCommand command =
+                    connection.CreateCommand();
+
+                command.Transaction = transaction;
+
+                var parameterNames =
+                    new List<string>(chunk.Length);
+
+                for (int i = 0; i < chunk.Length; i++)
+                {
+                    string parameterName =
+                        "$track" + i.ToString(
+                            CultureInfo.InvariantCulture);
+
+                    parameterNames.Add(parameterName);
+
+                    command.Parameters.AddWithValue(
+                        parameterName,
+                        chunk[i].ToString("D"));
+                }
+
+                command.CommandText =
+                    "DELETE FROM Tracks WHERE TrackId IN (" +
+                    string.Join(", ", parameterNames) +
+                    ");";
+
+                int deleted =
+                    command.ExecuteNonQuery();
+
+                if (deleted != chunk.Length)
+                {
+                    throw new InvalidOperationException(
+                        "Количество удалённых устаревших композиций " +
+                        "не совпадает с подготовленным количеством.");
+                }
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+        }
+
+
+        // ------------------------------------------------------------
+        // УДАЛЕНИЕ АЛЬБОМОВ, КОТОРЫЕ БОЛЬШЕ НЕ ПРИСУТСТВУЮТ В ПАПКЕ
+        // ------------------------------------------------------------
+
+        private static void DeleteStaleAlbums(
+            LibraryDatabase database,
+            IReadOnlyCollection<Guid> retainedAlbumIds)
+        {
+            database.Initialize();
+
+            using SqliteConnection connection =
+                database.OpenConnection();
+
+            using SqliteTransaction transaction =
+                connection.BeginTransaction();
+
+            using (SqliteCommand createCommand =
+                connection.CreateCommand())
+            {
+                createCommand.Transaction = transaction;
+                createCommand.CommandText =
+                    """
+                    CREATE TEMP TABLE SyncRetainedAlbumIds
+                    (
+                        AlbumId TEXT NOT NULL PRIMARY KEY
+                    );
+                    """;
+
+                createCommand.ExecuteNonQuery();
+            }
+
+            using (SqliteCommand insertCommand =
+                connection.CreateCommand())
+            {
+                insertCommand.Transaction = transaction;
+                insertCommand.CommandText =
+                    """
+                    INSERT INTO SyncRetainedAlbumIds (AlbumId)
+                    VALUES ($AlbumId);
+                    """;
+
+                insertCommand.Parameters.Add(
+                    "$AlbumId",
+                    SqliteType.Text);
+
+                insertCommand.Prepare();
+
+                foreach (Guid albumId in retainedAlbumIds)
+                {
+                    insertCommand.Parameters["$AlbumId"].Value =
+                        albumId.ToString("D");
+
+                    insertCommand.ExecuteNonQuery();
+                }
+            }
+
+            using (SqliteCommand deleteCommand =
+                connection.CreateCommand())
+            {
+                deleteCommand.Transaction = transaction;
+                deleteCommand.CommandText =
+                    """
+                    DELETE FROM Albums
+                    WHERE NOT EXISTS
+                    (
+                        SELECT 1
+                        FROM SyncRetainedAlbumIds Retained
+                        WHERE Retained.AlbumId = Albums.AlbumId
+                    );
+                    """;
+
+                deleteCommand.ExecuteNonQuery();
+            }
+
+            using (SqliteCommand dropCommand =
+                connection.CreateCommand())
+            {
+                dropCommand.Transaction = transaction;
+                dropCommand.CommandText =
+                    "DROP TABLE SyncRetainedAlbumIds;";
+
+                dropCommand.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+        }
+
+
+        // ------------------------------------------------------------
+        // СРАВНЕНИЕ МЕТАДАННЫХ ФИЗИЧЕСКОЙ КОМПОЗИЦИИ
+        // ------------------------------------------------------------
+
+        private static bool HasTrackChanged(
+            TrackRecord existing,
+            TrackRecord scanned)
+        {
+            return
+                !string.Equals(
+                    existing.FilePath,
+                    scanned.FilePath,
+                    StringComparison.OrdinalIgnoreCase) ||
+                existing.FileOrderNumber != scanned.FileOrderNumber ||
+                existing.FileSizeBytes != scanned.FileSizeBytes ||
+                existing.FileLastWriteTimeUtc != scanned.FileLastWriteTimeUtc ||
+                !string.Equals(
+                    existing.PhysicalFileIdentity,
+                    scanned.PhysicalFileIdentity,
+                    StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(
+                    existing.ContentHashSha256,
+                    scanned.ContentHashSha256,
+                    StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(
+                    existing.Title,
+                    scanned.Title,
+                    StringComparison.Ordinal) ||
+                !EqualStrings(existing.ArtistNames, scanned.ArtistNames) ||
+                !string.Equals(
+                    existing.AlbumTitle,
+                    scanned.AlbumTitle,
+                    StringComparison.Ordinal) ||
+                !EqualStrings(
+                    existing.AlbumArtistNames,
+                    scanned.AlbumArtistNames) ||
+                existing.Year != scanned.Year ||
+                !EqualStrings(existing.GenreNames, scanned.GenreNames) ||
+                !EqualStrings(existing.ComposerNames, scanned.ComposerNames) ||
+                !string.Equals(
+                    existing.Comment,
+                    scanned.Comment,
+                    StringComparison.Ordinal) ||
+                existing.TagTrackNumber != scanned.TagTrackNumber ||
+                existing.TagTrackCount != scanned.TagTrackCount ||
+                existing.DiscNumber != scanned.DiscNumber ||
+                existing.DiscCount != scanned.DiscCount ||
+                existing.Duration != scanned.Duration ||
+                existing.BitrateKbps != scanned.BitrateKbps ||
+                existing.SampleRateHz != scanned.SampleRateHz ||
+                existing.Channels != scanned.Channels;
+        }
+
+
+        private static bool EqualStrings(
+            IReadOnlyList<string> left,
+            IReadOnlyList<string> right)
+        {
+            return left.SequenceEqual(
+                right,
+                StringComparer.OrdinalIgnoreCase);
+        }
+
+
+        // ------------------------------------------------------------
+        // ПРОВЕРКА SQLITE
+        // ------------------------------------------------------------
+
+        private static void ValidateDatabase(
+            LibraryDatabase database)
+        {
+            database.Initialize();
+
+            using SqliteConnection connection =
+                database.OpenConnection();
+
+            using (SqliteCommand quickCheck =
+                connection.CreateCommand())
+            {
+                quickCheck.CommandText =
+                    "PRAGMA quick_check;";
+
+                using SqliteDataReader reader =
+                    quickCheck.ExecuteReader();
+
+                bool foundResult = false;
+
+                while (reader.Read())
+                {
+                    foundResult = true;
+
+                    string result =
+                        reader.GetString(0);
+
+                    if (!string.Equals(
+                        result,
+                        "ok",
+                        StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new InvalidDataException(
+                            "Проверка целостности SQLite завершилась ошибкой: " +
+                            result);
+                    }
+                }
+
+                if (!foundResult)
+                {
+                    throw new InvalidDataException(
+                        "SQLite не вернула результат quick_check.");
+                }
+            }
+
+            using (SqliteCommand foreignKeyCheck =
+                connection.CreateCommand())
+            {
+                foreignKeyCheck.CommandText =
+                    "PRAGMA foreign_key_check;";
+
+                using SqliteDataReader reader =
+                    foreignKeyCheck.ExecuteReader();
+
+                if (reader.Read())
+                {
+                    string tableName =
+                        reader.IsDBNull(0)
+                            ? "неизвестная таблица"
+                            : reader.GetString(0);
+
+                    throw new InvalidDataException(
+                        "После синхронизации обнаружено нарушение " +
+                        "внешнего ключа в таблице '" +
+                        tableName +
+                        "'.");
+                }
+            }
+        }
+
+
+        // ------------------------------------------------------------
+        // СООБЩЕНИЯ ОБ ОШИБКАХ
+        // ------------------------------------------------------------
+
+        private static string BuildScanFailureMessage(
+            LibraryScanResult scanResult)
+        {
+            string details =
+                string.Join(
+                    Environment.NewLine,
+                    scanResult.Issues
+                        .Take(10)
+                        .Select(issue =>
+                            (string.IsNullOrWhiteSpace(issue.FilePath)
+                                ? string.Empty
+                                : issue.FilePath + " — ") +
+                            issue.Stage +
+                            ": " +
+                            issue.Message));
+
+            return
+                "Полная проверка музыкальной папки завершилась с ошибками. " +
+                "Рабочая база не изменена." +
+                (string.IsNullOrWhiteSpace(details)
+                    ? string.Empty
+                    : Environment.NewLine +
+                      Environment.NewLine +
+                      details);
+        }
+
+
+        private static string BuildImportFailureMessage(
+            LibraryImportResult importResult)
+        {
+            string details =
+                string.Join(
+                    Environment.NewLine,
+                    importResult.Issues
+                        .Take(10)
+                        .Select(issue =>
+                            issue.FilePath +
+                            " — " +
+                            issue.Stage +
+                            ": " +
+                            issue.Message));
+
+            return
+                "При подготовке связей библиотеки обнаружены ошибки. " +
+                "Рабочая база не изменена." +
+                (string.IsNullOrWhiteSpace(details)
+                    ? string.Empty
+                    : Environment.NewLine +
+                      Environment.NewLine +
+                      details);
+        }
+
+
+        // ------------------------------------------------------------
+        // ВСПОМОГАТЕЛЬНЫЕ МЕТОДЫ
+        // ------------------------------------------------------------
+
+        private static void Report(
+            IProgress<LibrarySynchronizationProgress>? progress,
+            string stage,
+            int completed = 0,
+            int total = 0,
+            string? currentFilePath = null)
+        {
+            progress?.Report(
+                new LibrarySynchronizationProgress(
+                    stage,
+                    completed,
+                    total,
+                    currentFilePath));
+        }
+
+
+        private static void DeleteSqliteSidecars(string databasePath)
+        {
+            TryDeleteFile(databasePath + "-wal");
+            TryDeleteFile(databasePath + "-shm");
+            TryDeleteFile(databasePath + "-journal");
+        }
+
+
+        private static void DeleteSqliteFiles(string databasePath)
+        {
+            DeleteSqliteSidecars(databasePath);
+            TryDeleteFile(databasePath);
+        }
+
+
+        private static void TryDeleteFile(string path)
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+    }
+}
