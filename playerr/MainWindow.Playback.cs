@@ -123,7 +123,7 @@ namespace playerr
             // Открытая пластинка и её список остаются выше скрытых зон:
             // там по-прежнему можно выбирать композиции и прокручивать список.
             if (IsDescendantOf(source, VinylPanel) ||
-                IsDescendantOf(source, VolumeRevealZone) ||
+                IsDescendantOf(source, VolumeGlassPanel) ||
                 IsDescendantOf(source, PlaybackTimelineHitArea))
             {
                 return;
