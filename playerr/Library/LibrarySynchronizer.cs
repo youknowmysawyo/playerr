@@ -235,6 +235,7 @@ namespace playerr.Library
                 CreateStagingDatabasePath();
 
             LibraryDatabase? stagingDatabase = null;
+            string? backupPath = null;
             bool committed = false;
 
             try
@@ -496,8 +497,7 @@ namespace playerr.Library
                     progress,
                     "Сохранение обновлённой библиотеки");
 
-                string backupPath =
-                    CreateBackupPath();
+                backupPath = CreateBackupPath();
 
                 using (_database.AcquireExclusiveAccess())
                 {
@@ -506,6 +506,8 @@ namespace playerr.Library
                     // Резервная копия создаётся непосредственно перед
                     // заменой, когда все подключения рабочей базы закрыты.
                     _database.BackupTo(backupPath);
+
+                    cancellationToken.ThrowIfCancellationRequested();
 
                     _database.CheckpointWal();
                     SqliteConnection.ClearAllPools();
@@ -541,7 +543,29 @@ namespace playerr.Library
                 if (!committed)
                 {
                     SqliteConnection.ClearAllPools();
-                    DeleteSqliteFiles(stagingPath);
+
+                    try
+                    {
+                        DeleteSqliteFiles(stagingPath);
+                    }
+                    catch
+                    {
+                        // Ошибка очистки временных файлов не должна
+                        // скрывать исходную причину отмены синхронизации.
+                    }
+
+                    if (backupPath != null)
+                    {
+                        try
+                        {
+                            DeleteSqliteFiles(backupPath);
+                        }
+                        catch
+                        {
+                            // Неиспользованная резервная копия удаляется
+                            // по возможности. Рабочая БД не затронута.
+                        }
+                    }
                 }
             }
         }
@@ -976,12 +1000,20 @@ namespace playerr.Library
             int total = 0,
             string? currentFilePath = null)
         {
-            progress?.Report(
-                new LibrarySynchronizationProgress(
-                    stage,
-                    completed,
-                    total,
-                    currentFilePath));
+            try
+            {
+                progress?.Report(
+                    new LibrarySynchronizationProgress(
+                        stage,
+                        completed,
+                        total,
+                        currentFilePath));
+            }
+            catch
+            {
+                // Ошибка визуального обработчика прогресса не должна
+                // менять результат или откатывать синхронизацию.
+            }
         }
 
 
