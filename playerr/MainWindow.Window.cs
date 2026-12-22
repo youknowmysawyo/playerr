@@ -712,6 +712,15 @@ namespace playerr
                 return;
             }
 
+            // Запоминаем, было ли подменю действительно показано.
+            // Если пользователь только зашёл в зону показа верхних кнопок,
+            // не нужно ждать интервалы скрытия несуществующих иконок.
+            bool hasVisibleSubmenuIcons =
+                _windowMenuDropDownVisible ||
+                _syncIconVisible ||
+                WindowMenuDropDown.Visibility != Visibility.Collapsed ||
+                SyncIconButton.Visibility != Visibility.Collapsed;
+
             _windowMenuHideInProgress = true;
             int hideAnimationVersion =
                 ++_windowMenuHideAnimationVersion;
@@ -719,9 +728,32 @@ namespace playerr
             _windowMenuIconVisible = false;
             _windowMenuIconAnimationVersion++;
 
-            // Зеркальный порядок: папка → крестик → верхние кнопки.
-            // Каждый следующий этап стартует через 80 мс, поэтому
-            // анимации мягко перекрываются вместо ожидания полного конца.
+            if (!hasVisibleSubmenuIcons)
+            {
+                // Курсор покинул зону, не наведясь на меню:
+                // верхние кнопки начинают скрываться сразу.
+                AnimateTopIconOut(
+                    InfoIconButton,
+                    InfoIconScaleTransform);
+
+                AnimateTopIconOut(
+                    WindowMenuIconButton,
+                    WindowMenuIconScaleTransform,
+                    () =>
+                    {
+                        if (hideAnimationVersion == _windowMenuHideAnimationVersion &&
+                            _windowMenuHideInProgress &&
+                            !_windowMenuIconVisible)
+                        {
+                            _windowMenuHideInProgress = false;
+                        }
+                    });
+
+                return;
+            }
+
+            // Если подменю было открыто, сохраняем прежний порядок:
+            // папка → крестик → верхние кнопки.
             HideSyncIconButton();
 
             ScheduleMenuAnimationStep(() =>
@@ -763,7 +795,7 @@ namespace playerr
         }
 
 
-        private static void AnimateTopIconOut(
+                private static void AnimateTopIconOut(
             FrameworkElement element,
             ScaleTransform scale,
             Action? completed = null)
