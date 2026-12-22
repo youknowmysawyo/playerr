@@ -589,17 +589,11 @@ namespace playerr.Library
                     progress,
                     "Сохранение обновлённой библиотеки");
 
-                // Повторно проверяем музыкальную папку после проверки SQLite,
-                // максимально близко к атомарной замене рабочей базы.
+                // Финальная проверка будет выполнена под эксклюзивным
+                // доступом к рабочей базе непосредственно перед заменой.
                 Report(
                     progress,
-                    "Контрольная проверка музыкальной папки");
-
-                ValidateSourceSnapshotStillCurrent(
-                    rootDirectory,
-                    recursive,
-                    scanResult,
-                    cancellationToken);
+                    "Подготовка резервной копии и финальная проверка");
 
                 string completedBackupPath =
                     CreateBackupPath();
@@ -644,6 +638,15 @@ namespace playerr.Library
                         _database.CheckpointWal();
                         SqliteConnection.ClearAllPools();
                         DeleteSqliteSidecars(_database.DatabasePath);
+
+                        // Проверяем папку ещё раз уже после всех длительных
+                        // операций подготовки и непосредственно перед заменой.
+                        // На время проверки все подключения к SQLite закрыты.
+                        ValidateSourceSnapshotStillCurrent(
+                            rootDirectory,
+                            recursive,
+                            scanResult,
+                            cancellationToken);
 
                         // Отмена до атомарной подмены всё ещё безопасна:
                         // рабочая база пока содержит прежние данные.
