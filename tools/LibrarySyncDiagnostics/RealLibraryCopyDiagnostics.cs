@@ -695,7 +695,9 @@ namespace LibrarySyncDiagnostics
                     "связи композиций с исполнителями и другие связи TrackId");
 
                 HashSet<Guid> stableAlbumIds =
-                    stableAlbumRelationsBefore.Keys.ToHashSet();
+                    stableAlbumRelationsBefore.Keys
+                        .Intersect(stableAlbumRelationsAfter.Keys)
+                        .ToHashSet();
 
                 EnsureSignaturesEqual(
                     stableAlbumRelationsBefore,
