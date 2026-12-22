@@ -38,7 +38,7 @@
                TargetType="{x:Type Slider}">
             <Setter Property="Height" Value="24"/>
             <Setter Property="Focusable" Value="False"/>
-            <Setter Property="IsMoveToPointEnabled" Value="True"/>
+            <Setter Property="IsMoveToPointEnabled" Value="False"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -1051,6 +1051,11 @@
                 Opacity="0"
                 IsHitTestVisible="False"
                 RenderTransformOrigin="1,1">
+            <Border.RenderTransform>
+                <ScaleTransform x:Name="VolumePanelScaleTransform"
+                                 ScaleX="0.97"
+                                 ScaleY="0.97"/>
+            </Border.RenderTransform>
             <Border.Effect>
                 <DropShadowEffect Color="#000000"
                                   BlurRadius="18"
@@ -1065,6 +1070,9 @@
                     SmallChange="0.01"
                     LargeChange="0.08"
                     VerticalAlignment="Center"
+                    PreviewMouseLeftButtonDown="VolumeSlider_PreviewMouseLeftButtonDown"
+                    PreviewMouseMove="VolumeSlider_PreviewMouseMove"
+                    PreviewMouseLeftButtonUp="VolumeSlider_PreviewMouseLeftButtonUp"
                     ValueChanged="VolumeSlider_ValueChanged"/>
         </Border>
 
@@ -1076,7 +1084,8 @@
               Panel.ZIndex="300"
               Background="Transparent"
               Cursor="Hand"
-              Opacity="1"
+              Opacity="0"
+              IsHitTestVisible="False"
               MouseEnter="PlaybackTimelineHitArea_MouseEnter"
               MouseLeave="PlaybackTimelineHitArea_MouseLeave"
               MouseLeftButtonDown="PlaybackTimelineHitArea_MouseLeftButtonDown"
