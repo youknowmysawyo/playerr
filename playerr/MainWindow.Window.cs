@@ -459,6 +459,8 @@ namespace playerr
             WindowMenuDropDownTransform.BeginAnimation(
                 TranslateTransform.YProperty,
                 slide);
+
+            ShowSyncIconButton();
         }
 
         private void HideWindowMenuDropDown()
