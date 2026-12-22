@@ -42,6 +42,8 @@ namespace playerr
         private string? _currentPlaybackArtistId;
         private string _currentPlaybackArtistName = string.Empty;
         private string? _currentArtworkContentHash;
+        private TrackArtworkLoadResult? _pendingTrackArtwork;
+        private int _pendingTrackArtworkRequestVersion;
 
         private const double VolumeRevealZoneWidth = 260.0;
         private const double VolumeRevealZoneHeight = 84.0;
@@ -223,6 +225,20 @@ namespace playerr
                 return;
 
             Guid trackId = item.TrackId.Value;
+
+            // Повторный выбор уже воспроизводимой композиции
+            // управляет паузой, а не запускает её с начала.
+            if (!_playbackEndTransitionPending &&
+                _audioPlaybackService.HasCurrentTrack &&
+                _audioPlaybackService.State !=
+                    NAudio.Wave.PlaybackState.Stopped &&
+                _playbackQueueIndex >= 0 &&
+                _playbackQueueIndex < _playbackQueue.Count &&
+                _playbackQueue[_playbackQueueIndex] == trackId)
+            {
+                await TogglePlaybackPauseAsync();
+                return;
+            }
 
             List<Guid> queue =
                 GetPlaybackItemsForCurrentContext()
@@ -503,26 +519,89 @@ namespace playerr
             }
             catch
             {
-                // Ошибка чтения изображения не должна влиять
-                // на воспроизведение или работу окна.
-                if (requestVersion == _playbackRequestVersion)
-                    ShowArtworkPlaceholder();
+                // Ошибка чтения обложки не должна влиять на звук.
+                // Но и старую картинку предыдущего трека не оставляем.
+                PresentTrackArtworkWhenSafe(
+                    new TrackArtworkLoadResult(
+                        contentHash: null,
+                        image: null,
+                        isSameAsCurrent: false,
+                        hasEmbeddedArtwork: false),
+                    requestVersion);
 
                 return;
             }
 
+            PresentTrackArtworkWhenSafe(
+                result,
+                requestVersion);
+        }
+
+
+        private void PresentTrackArtworkWhenSafe(
+            TrackArtworkLoadResult result,
+            int requestVersion)
+        {
             // При быстром переключении старый запрос не имеет права
-            // перезаписать изображение уже запущенной композиции.
+            // перезаписывать изображение уже запущенной композиции.
             if (requestVersion != _playbackRequestVersion)
                 return;
 
-            // Совпадающая обложка остаётся на месте: не меняем Source
-            // и не запускаем новую анимацию.
+            // Если новая композиция использует уже показанную картинку,
+            // отменяем более старую ожидающую замену.
             if (result.IsSameAsCurrent)
+            {
+                _pendingTrackArtwork = null;
+                _pendingTrackArtworkRequestVersion = 0;
+                return;
+            }
+
+            // Пока пластинка открыта или движется, не меняем изображение
+            // под ней. Новая обложка применяется только после полного
+            // завершения закрытия винила.
+            if (_isVinylOpen || _isVinylClosing || _isVinylAnimating)
+            {
+                _pendingTrackArtwork = result;
+                _pendingTrackArtworkRequestVersion = requestVersion;
+                return;
+            }
+
+            ApplyTrackArtworkResult(
+                result,
+                requestVersion);
+        }
+
+
+        private void ApplyPendingTrackArtworkAfterVinylClose()
+        {
+            TrackArtworkLoadResult? pending =
+                _pendingTrackArtwork;
+
+            int requestVersion =
+                _pendingTrackArtworkRequestVersion;
+
+            _pendingTrackArtwork = null;
+            _pendingTrackArtworkRequestVersion = 0;
+
+            if (pending == null ||
+                requestVersion != _playbackRequestVersion)
+            {
+                return;
+            }
+
+            ApplyTrackArtworkResult(
+                pending,
+                requestVersion);
+        }
+
+
+        private void ApplyTrackArtworkResult(
+            TrackArtworkLoadResult result,
+            int requestVersion)
+        {
+            if (requestVersion != _playbackRequestVersion)
                 return;
 
-            // Если изображение отсутствует, повреждено или превышает
-            // допустимый размер, не оставляем обложку предыдущего трека.
             if (!result.HasEmbeddedArtwork ||
                 result.Image == null)
             {
