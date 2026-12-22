@@ -14,6 +14,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 
 namespace playerr
 {
@@ -21,6 +22,10 @@ namespace playerr
     {
         private bool _windowMenuHideInProgress;
         private int _windowMenuHideAnimationVersion;
+
+        private DispatcherTimer? _windowMenuSubmenuCloseTimer;
+        private bool _windowMenuSubmenuHideInProgress;
+        private int _windowMenuSubmenuHideVersion;
 
         // ------------------------------------------------------------
         // ОБРАБОТКА ГРАНИЦ ОКНА
@@ -199,6 +204,7 @@ namespace playerr
         {
             _closeTimer.Stop();
             _searchDebounceTimer.Stop();
+            _windowMenuSubmenuCloseTimer?.Stop();
             StopLibrarySynchronization();
             StopLeftReveal();
 
@@ -265,21 +271,8 @@ namespace playerr
             {
                 ShowWindowMenuIcon();
 
-                // Меню занимает правую верхнюю ячейку панели.
-                // Крестик появляется под ним, поэтому область наведения
-                // рассчитывается точно по центру этой иконки.
-                double iconLeft =
-                    ActualWidth - WindowMenuRightMargin - WindowMenuIconWidth;
-                double iconRight = iconLeft + WindowMenuIconWidth;
-                double iconTop = WindowMenuTopMargin;
-                double iconBottom =
-                    WindowMenuTopMargin + WindowMenuIconHeight;
-
                 bool pointerOverMenuIcon =
-                    position.X >= iconLeft &&
-                    position.X <= iconRight &&
-                    position.Y >= iconTop &&
-                    position.Y <= iconBottom;
+                    IsPointerOverWindowMenuIcon(position);
 
                 if (pointerOverMenuIcon)
                     ShowWindowMenuDropDown();
@@ -288,6 +281,21 @@ namespace playerr
             {
                 if (!_syncPopupVisible)
                     HideWindowMenuCompletely();
+            }
+
+            // Крестик и папка остаются открыты только при наведении
+            // на меню, сами иконки или окно синхронизации.
+            if (IsPointerOverWindowMenuBranch(position))
+            {
+                KeepWindowMenuSubmenuOpen();
+            }
+            else if (insideMenuRevealZone &&
+                     (_windowMenuDropDownVisible ||
+                      _syncIconVisible ||
+                      WindowMenuDropDown.Visibility == Visibility.Visible ||
+                      SyncIconButton.Visibility == Visibility.Visible))
+            {
+                ScheduleWindowMenuSubmenuClose();
             }
 
             // Таймер считается от реального ухода курсора, в том числе
@@ -365,6 +373,175 @@ namespace playerr
                 WindowMenuIconButton,
                 WindowMenuIconScaleTransform);
         }
+
+        private bool IsPointerOverWindowMenuIcon(Point position)
+        {
+            double iconLeft =
+                ActualWidth - WindowMenuRightMargin - WindowMenuIconWidth;
+            double iconRight =
+                iconLeft + WindowMenuIconWidth;
+            double iconTop =
+                WindowMenuTopMargin;
+            double iconBottom =
+                iconTop + WindowMenuIconHeight;
+
+            return
+                position.X >= iconLeft &&
+                position.X <= iconRight &&
+                position.Y >= iconTop &&
+                position.Y <= iconBottom;
+        }
+
+
+        private bool IsPointerOverWindowMenuBranch(Point position)
+        {
+            return
+                IsPointerOverWindowMenuIcon(position) ||
+                WindowMenuDropDown.IsMouseOver ||
+                SyncIconButton.IsMouseOver ||
+                SyncPopupPanel.IsMouseOver;
+        }
+
+
+        private bool IsPointerInsideWindowMenuRevealZone(Point position)
+        {
+            return
+                position.X >= ActualWidth - WindowMenuRevealWidth &&
+                position.X <= ActualWidth &&
+                position.Y >= 0 &&
+                position.Y <= WindowMenuRevealHeight;
+        }
+
+
+        private void ScheduleWindowMenuSubmenuClose()
+        {
+            _windowMenuSubmenuCloseTimer ??=
+                new DispatcherTimer
+                {
+                    Interval = TimeSpan.FromMilliseconds(80)
+                };
+
+            // Не перезапускаем отсчёт на каждом движении курсора.
+            if (_windowMenuSubmenuCloseTimer.IsEnabled)
+                return;
+
+            _windowMenuSubmenuCloseTimer.Tick -=
+                WindowMenuSubmenuCloseTimer_Tick;
+
+            _windowMenuSubmenuCloseTimer.Tick +=
+                WindowMenuSubmenuCloseTimer_Tick;
+
+            _windowMenuSubmenuCloseTimer.Start();
+        }
+
+
+        private void CancelWindowMenuSubmenuClose()
+        {
+            _windowMenuSubmenuCloseTimer?.Stop();
+        }
+
+
+        private void WindowMenuSubmenuCloseTimer_Tick(
+            object? sender,
+            EventArgs e)
+        {
+            _windowMenuSubmenuCloseTimer?.Stop();
+
+            Point position = Mouse.GetPosition(this);
+
+            if (_syncPopupVisible ||
+                IsPointerOverWindowMenuBranch(position))
+            {
+                return;
+            }
+
+            HideWindowMenuSubmenu();
+        }
+
+
+        private void KeepWindowMenuSubmenuOpen()
+        {
+            bool closingInProgress =
+                _windowMenuHideInProgress ||
+                _windowMenuSubmenuHideInProgress;
+
+            CancelWindowMenuSubmenuClose();
+
+            if (!closingInProgress)
+                return;
+
+            CancelWindowMenuHide();
+            CancelWindowMenuSubmenuHide();
+
+            // Если закрытие уже успело начаться, мягко разворачиваем
+            // только те элементы, которые действительно начали скрываться.
+            if (_windowMenuDropDownVisible)
+            {
+                if (!_syncIconVisible)
+                    ShowSyncIconButton();
+            }
+            else
+            {
+                ShowWindowMenuDropDown();
+            }
+        }
+
+
+        private void CancelWindowMenuSubmenuHide()
+        {
+            if (!_windowMenuSubmenuHideInProgress)
+                return;
+
+            _windowMenuSubmenuHideInProgress = false;
+            _windowMenuSubmenuHideVersion++;
+        }
+
+
+        private void HideWindowMenuSubmenu()
+        {
+            if (_windowMenuHideInProgress ||
+                _windowMenuSubmenuHideInProgress ||
+                _syncPopupVisible)
+            {
+                return;
+            }
+
+            if (!_windowMenuDropDownVisible &&
+                !_syncIconVisible &&
+                WindowMenuDropDown.Visibility == Visibility.Collapsed &&
+                SyncIconButton.Visibility == Visibility.Collapsed)
+            {
+                return;
+            }
+
+            _windowMenuSubmenuHideInProgress = true;
+            int hideVersion =
+                ++_windowMenuSubmenuHideVersion;
+
+            // Сохраняем исходную последовательность анимаций:
+            // сначала папка, затем крестик. Верхние кнопки не трогаем.
+            HideSyncIconButton(() =>
+            {
+                if (hideVersion != _windowMenuSubmenuHideVersion ||
+                    !_windowMenuSubmenuHideInProgress)
+                {
+                    return;
+                }
+
+                if (IsPointerOverWindowMenuBranch(Mouse.GetPosition(this)))
+                {
+                    _windowMenuSubmenuHideInProgress = false;
+                    return;
+                }
+
+                HideWindowMenuDropDown(() =>
+                {
+                    if (hideVersion == _windowMenuSubmenuHideVersion)
+                        _windowMenuSubmenuHideInProgress = false;
+                });
+            });
+        }
+
 
         private static void AnimateTopIconIn(
             FrameworkElement element,
@@ -492,6 +669,9 @@ namespace playerr
 
         private void HideWindowMenuCompletely()
         {
+            CancelWindowMenuSubmenuClose();
+            CancelWindowMenuSubmenuHide();
+
             if (_windowMenuHideInProgress ||
                 (!_windowMenuIconVisible &&
                  !_windowMenuDropDownVisible &&

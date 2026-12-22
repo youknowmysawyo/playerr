@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Input;
 using System.Windows.Threading;
 
 namespace playerr
@@ -922,7 +923,7 @@ namespace playerr
             if (_librarySyncShuttingDown)
                 return;
 
-            CancelWindowMenuHide();
+            KeepWindowMenuSubmenuOpen();
             _syncPopupCloseTimer?.Stop();
 
             if (!_syncIconVisible)
@@ -973,7 +974,15 @@ namespace playerr
                     {
                         SyncPopup.IsOpen = false;
 
-                        if (!WindowMenuHost.IsMouseOver)
+                        Point pointerPosition =
+                            Mouse.GetPosition(this);
+
+                        if (IsPointerOverWindowMenuBranch(pointerPosition))
+                            return;
+
+                        if (IsPointerInsideWindowMenuRevealZone(pointerPosition))
+                            HideWindowMenuSubmenu();
+                        else
                             HideWindowMenuCompletely();
                     }
                 });
@@ -988,7 +997,7 @@ namespace playerr
             _syncPopupCloseTimer ??=
                 new DispatcherTimer
                 {
-                    Interval = TimeSpan.FromMilliseconds(380)
+                    Interval = TimeSpan.FromMilliseconds(80)
                 };
 
             _syncPopupCloseTimer.Tick -=
