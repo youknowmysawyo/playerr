@@ -219,7 +219,6 @@ namespace playerr
             _isBrakingBeforeVinylClose = false;
             _closeAfterScrollBrake = false;
             _isVinylOpen = false;
-            SetPlaybackTimelineVisible(true);
             _isVinylClosing = true;
             _isVinylAnimating = true;
 
@@ -665,6 +664,10 @@ namespace playerr
             }
             else
             {
+                // Полоса возвращается только после того, как винил
+                // полностью скрылся за левым краем экрана.
+                SetPlaybackTimelineVisible(true);
+
                 if (_restoreSearchOriginAfterVinylClose)
                 {
                     _restoreSearchOriginAfterVinylClose = false;
