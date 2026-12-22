@@ -25,7 +25,7 @@ namespace playerr
 
         private const double PreviousTrackRestartThresholdSeconds = 2.0;
         private const double PausedCoverScale = 0.975;
-        private const double CoverScaleAnimationMilliseconds = 190.0;
+        private const double CoverScaleAnimationMilliseconds = 460.0;
 
 
         // ------------------------------------------------------------
@@ -129,7 +129,7 @@ namespace playerr
             }
             else if (position.X < zoneWidth * 2.0)
             {
-                TogglePlaybackPause();
+                await TogglePlaybackPauseAsync();
             }
             else
             {
@@ -320,7 +320,7 @@ namespace playerr
         // ТРИ СКРЫТЫЕ ЗОНЫ УПРАВЛЕНИЯ
         // ------------------------------------------------------------
 
-        private void TogglePlaybackPause()
+        private async Task TogglePlaybackPauseAsync()
         {
             if (_playbackEndTransitionPending ||
                 !_audioPlaybackService.HasCurrentTrack)
@@ -332,9 +332,16 @@ namespace playerr
                 _audioPlaybackService.State ==
                 NAudio.Wave.PlaybackState.Playing;
 
-            _audioPlaybackService.TogglePlayPause();
-
-            AnimateCoverPausedState(wasPlaying);
+            if (wasPlaying)
+            {
+                await _audioPlaybackService.PauseAsync();
+                AnimateCoverPausedState(true);
+            }
+            else
+            {
+                await _audioPlaybackService.ResumeAsync();
+                AnimateCoverPausedState(false);
+            }
         }
 
 
@@ -473,7 +480,7 @@ namespace playerr
             double currentScaleY =
                 CoverScaleTransform.ScaleY;
 
-            var easing = new QuadraticEase
+            var easing = new CubicEase
             {
                 EasingMode = EasingMode.EaseInOut
             };
