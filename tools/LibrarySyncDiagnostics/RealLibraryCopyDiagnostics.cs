@@ -1279,6 +1279,8 @@ namespace LibrarySyncDiagnostics
                     {
                         "TrackId",
                         "FilePath",
+                        "FileOrderNumber",
+                        "FileLastWriteTimeUtc",
                         "PhysicalFileIdentity",
                         "IsAvailable",
                         "LastScannedUtc",
