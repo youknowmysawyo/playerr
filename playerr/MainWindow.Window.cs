@@ -502,6 +502,28 @@ namespace playerr
         }
 
 
+        private static void ScheduleMenuHideStep(Action action)
+        {
+            var timer =
+                new DispatcherTimer
+                {
+                    Interval = TimeSpan.FromMilliseconds(80)
+                };
+
+            EventHandler tickHandler = null!;
+
+            tickHandler = (_, _) =>
+            {
+                timer.Stop();
+                timer.Tick -= tickHandler;
+                action();
+            };
+
+            timer.Tick += tickHandler;
+            timer.Start();
+        }
+
+
         private void HideWindowMenuSubmenu()
         {
             if (_windowMenuHideInProgress ||
@@ -523,9 +545,12 @@ namespace playerr
             int hideVersion =
                 ++_windowMenuSubmenuHideVersion;
 
-            // Сохраняем исходную последовательность анимаций:
-            // сначала папка, затем крестик. Верхние кнопки не трогаем.
-            HideSyncIconButton(() =>
+            // Сохраняем исходный порядок: папка → крестик.
+            // Крестик начинает исчезать через 80 мс, не дожидаясь,
+            // пока полностью закончится анимация папки.
+            HideSyncIconButton();
+
+            ScheduleMenuHideStep(() =>
             {
                 if (hideVersion != _windowMenuSubmenuHideVersion ||
                     !_windowMenuSubmenuHideInProgress)
@@ -535,7 +560,7 @@ namespace playerr
 
                 if (IsPointerOverWindowMenuBranch(Mouse.GetPosition(this)))
                 {
-                    _windowMenuSubmenuHideInProgress = false;
+                    KeepWindowMenuSubmenuOpen();
                     return;
                 }
 
@@ -694,7 +719,11 @@ namespace playerr
             _windowMenuIconAnimationVersion++;
 
             // Зеркальный порядок: папка → крестик → верхние кнопки.
-            HideSyncIconButton(() =>
+            // Каждый следующий этап стартует через 80 мс, поэтому
+            // анимации мягко перекрываются вместо ожидания полного конца.
+            HideSyncIconButton();
+
+            ScheduleMenuHideStep(() =>
             {
                 if (hideAnimationVersion != _windowMenuHideAnimationVersion ||
                     !_windowMenuHideInProgress)
@@ -702,7 +731,9 @@ namespace playerr
                     return;
                 }
 
-                HideWindowMenuDropDown(() =>
+                HideWindowMenuDropDown();
+
+                ScheduleMenuHideStep(() =>
                 {
                     if (hideAnimationVersion != _windowMenuHideAnimationVersion ||
                         !_windowMenuHideInProgress)
