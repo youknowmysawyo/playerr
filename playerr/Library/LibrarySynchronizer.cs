@@ -345,25 +345,14 @@ namespace playerr.Library
                 int addedTrackCount =
                     scanResult.Tracks.Count(track => track.IsNew);
 
-                int updatedTrackCount =
-                    scanResult.Tracks.Count(track =>
-                        !track.IsNew &&
-                        existingById.TryGetValue(
-                            track.Track.TrackId,
-                            out TrackRecord? existing) &&
-                        HasTrackChanged(existing, track.Track));
+                // Сохраняем исходные связи исполнителей отдельно:
+                // импортёр может восстановить или исправить ArtistId,
+                // даже если отображаемые имена не изменились.
+                Dictionary<Guid, string> originalArtistLinkSignatures =
+                    ReadTrackArtistSignatures(stagingDatabase);
 
-                int unchangedTrackCount =
-                    scanResult.ScannedCount -
-                    addedTrackCount -
-                    updatedTrackCount;
-
-                if (unchangedTrackCount < 0)
-                {
-                    throw new InvalidOperationException(
-                        "Результат сравнения музыкальной библиотеки " +
-                        "содержит противоречивые количества композиций.");
-                }
+                int updatedTrackCount = 0;
+                int unchangedTrackCount = 0;
 
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -412,6 +401,88 @@ namespace playerr.Library
                 {
                     throw new InvalidOperationException(
                         BuildImportFailureMessage(importResult));
+                }
+
+                // Сравниваем с фактически сохранёнными после применения
+                // пользовательских переопределений метаданными, а не с
+                // сырыми тегами. Это исключает ложные обновления при каждом
+                // запуске для треков с подтверждёнными переопределениями.
+                IReadOnlyList<TrackRecord> importedTracks =
+                    new TrackRepository(stagingDatabase)
+                        .GetTracksOrdered(includeCopies: true);
+
+                var importedById =
+                    importedTracks.ToDictionary(
+                        track => track.TrackId);
+
+                Dictionary<Guid, string> importedArtistLinkSignatures =
+                    ReadTrackArtistSignatures(stagingDatabase);
+
+                var updatedTrackIds =
+                    new HashSet<Guid>();
+
+                foreach (LibraryScannedTrack scannedTrack
+                    in scanResult.Tracks)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    if (scannedTrack.IsNew)
+                        continue;
+
+                    Guid trackId =
+                        scannedTrack.Track.TrackId;
+
+                    if (!existingById.TryGetValue(
+                            trackId,
+                            out TrackRecord? existingTrack) ||
+                        !importedById.TryGetValue(
+                            trackId,
+                            out TrackRecord? importedTrack))
+                    {
+                        throw new InvalidOperationException(
+                            "После импорта не удалось найти прежнюю " +
+                            "или обновлённую запись TrackId " +
+                            trackId.ToString("D") +
+                            ". Синхронизация отменена.");
+                    }
+
+                    if (HasTrackChanged(
+                        existingTrack,
+                        importedTrack))
+                    {
+                        updatedTrackIds.Add(trackId);
+                    }
+
+                    originalArtistLinkSignatures.TryGetValue(
+                        trackId,
+                        out string? originalLinks);
+
+                    importedArtistLinkSignatures.TryGetValue(
+                        trackId,
+                        out string? importedLinks);
+
+                    if (!string.Equals(
+                        originalLinks ?? string.Empty,
+                        importedLinks ?? string.Empty,
+                        StringComparison.Ordinal))
+                    {
+                        updatedTrackIds.Add(trackId);
+                    }
+                }
+
+                updatedTrackCount =
+                    updatedTrackIds.Count;
+
+                unchangedTrackCount =
+                    scanResult.ScannedCount -
+                    addedTrackCount -
+                    updatedTrackCount;
+
+                if (unchangedTrackCount < 0)
+                {
+                    throw new InvalidOperationException(
+                        "Результат сравнения музыкальной библиотеки " +
+                        "содержит противоречивые количества композиций.");
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
@@ -976,6 +1047,75 @@ namespace playerr.Library
         // ------------------------------------------------------------
         // СРАВНЕНИЕ МЕТАДАННЫХ ФИЗИЧЕСКОЙ КОМПОЗИЦИИ
         // ------------------------------------------------------------
+
+        private static Dictionary<Guid, string>
+            ReadTrackArtistSignatures(
+                LibraryDatabase database)
+        {
+            database.Initialize();
+
+            var linksByTrack =
+                new Dictionary<Guid, List<string>>();
+
+            using SqliteConnection connection =
+                database.OpenConnection();
+
+            using SqliteCommand command =
+                connection.CreateCommand();
+
+            command.CommandText =
+                """
+                SELECT
+                    TrackId,
+                    ArtistId,
+                    Position,
+                    CreditName
+                FROM TrackArtists
+                ORDER BY
+                    TrackId,
+                    Position;
+                """;
+
+            using SqliteDataReader reader =
+                command.ExecuteReader();
+
+            while (reader.Read())
+            {
+                Guid trackId =
+                    Guid.Parse(reader.GetString(0));
+
+                string artistId =
+                    reader.GetString(1);
+
+                int position =
+                    reader.GetInt32(2);
+
+                string creditName =
+                    reader.IsDBNull(3)
+                        ? string.Empty
+                        : reader.GetString(3);
+
+                if (!linksByTrack.TryGetValue(
+                    trackId,
+                    out List<string>? signatures))
+                {
+                    signatures = new List<string>();
+                    linksByTrack.Add(trackId, signatures);
+                }
+
+                signatures.Add(
+                    position.ToString(CultureInfo.InvariantCulture) +
+                    "\u001F" +
+                    artistId +
+                    "\u001F" +
+                    creditName);
+            }
+
+            return linksByTrack.ToDictionary(
+                pair => pair.Key,
+                pair => string.Join("\u001E", pair.Value));
+        }
+
 
         private static bool HasTrackChanged(
             TrackRecord existing,
