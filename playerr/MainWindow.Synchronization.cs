@@ -26,6 +26,7 @@ namespace playerr
 
         private DispatcherTimer? _syncPopupCloseTimer;
         private DispatcherTimer? _libraryReloadTimer;
+        private DispatcherTimer? _syncWatcherRetryTimer;
 
         private bool _librarySyncServicesStarted;
         private bool _librarySyncShuttingDown;
@@ -50,13 +51,37 @@ namespace playerr
                 return;
             }
 
-            _librarySyncServicesStarted = true;
-
             SyncRootPathText.Text =
                 _librarySourceDirectory;
 
+            string databasePath =
+                LibraryDatabase.GetDefaultDatabasePath();
+
+            // Не создаём пустую базу автоматически: если рабочая SQLite
+            // отсутствует, штатная загрузка уже сообщила об этом.
+            // Синхронизация не должна случайно начинать новую библиотеку.
+            if (!File.Exists(databasePath))
+            {
+                SyncStateBadge.Text = "Нет базы";
+                SyncStateBadge.Foreground =
+                    new SolidColorBrush(
+                        Color.FromRgb(240, 190, 130));
+
+                SyncStatusText.Text =
+                    "Рабочая база музыкальной библиотеки не найдена. " +
+                    "Автоматическое создание пустой базы отключено.";
+
+                SyncNowButton.IsEnabled = false;
+                SyncWatcherStatusText.Text =
+                    "Сначала необходимо восстановить рабочую базу.";
+
+                return;
+            }
+
+            _librarySyncServicesStarted = true;
+
             _syncDatabase =
-                new LibraryDatabase();
+                new LibraryDatabase(databasePath);
 
             _librarySynchronizer =
                 new LibrarySynchronizer(_syncDatabase);
@@ -71,6 +96,17 @@ namespace playerr
 
             EnsureLibraryFileWatcherIsRunning();
 
+            _syncWatcherRetryTimer =
+                new DispatcherTimer
+                {
+                    Interval = TimeSpan.FromSeconds(15)
+                };
+
+            _syncWatcherRetryTimer.Tick +=
+                SyncWatcherRetryTimer_Tick;
+
+            _syncWatcherRetryTimer.Start();
+
             // Первая полная проверка начинается после загрузки интерфейса.
             // Уже сохранённая SQLite-библиотека к этому моменту показана.
             _ = RunLibrarySynchronizationAsync(
@@ -84,6 +120,7 @@ namespace playerr
 
             _syncPopupCloseTimer?.Stop();
             _libraryReloadTimer?.Stop();
+            _syncWatcherRetryTimer?.Stop();
 
             if (_libraryFileWatcher != null)
             {
@@ -190,6 +227,29 @@ namespace playerr
         }
 
 
+        private void SyncWatcherRetryTimer_Tick(
+            object? sender,
+            EventArgs e)
+        {
+            if (_librarySyncShuttingDown ||
+                _libraryFileWatcher == null ||
+                _libraryFileWatcher.IsRunning)
+            {
+                return;
+            }
+
+            EnsureLibraryFileWatcherIsRunning();
+
+            // Пока наблюдатель был недоступен, уведомления могли потеряться.
+            // Как только он снова запустился, выполняем полную сверку.
+            if (_libraryFileWatcher.IsRunning)
+            {
+                _ = RunLibrarySynchronizationAsync(
+                    "Музыкальная папка снова доступна. Выполняется полная проверка.");
+            }
+        }
+
+
         // ------------------------------------------------------------
         // ЗАПРОСЫ НА СИНХРОНИЗАЦИЮ
         // ------------------------------------------------------------
@@ -236,8 +296,6 @@ namespace playerr
             finally
             {
                 _librarySyncRunning = false;
-                _syncCancellation?.Dispose();
-                _syncCancellation = null;
             }
         }
 
@@ -253,10 +311,15 @@ namespace playerr
 
             EnsureLibraryFileWatcherIsRunning();
 
-            _syncCancellation =
+            using var cancellationSource =
                 new CancellationTokenSource();
 
-            SyncStateBadge.Text = "Проверка";
+            _syncCancellation =
+                cancellationSource;
+
+            try
+            {
+                SyncStateBadge.Text = "Проверка";
             SyncStateBadge.Foreground =
                 new SolidColorBrush(
                     Color.FromRgb(240, 190, 130));
@@ -291,7 +354,7 @@ namespace playerr
                     await _librarySynchronizer.SynchronizeAsync(
                         _librarySourceDirectory,
                         recursive: true,
-                        cancellationToken: _syncCancellation.Token,
+                        cancellationToken: cancellationSource.Token,
                         progress: progress);
             }
             catch (Exception exception)
@@ -379,10 +442,20 @@ namespace playerr
 
             SyncResultPanel.Visibility = Visibility.Visible;
 
-            if (result.HasChanges)
+                if (result.HasChanges)
+                {
+                    _pendingLibraryReload = true;
+                    ScheduleLibraryReload();
+                }
+            }
+            finally
             {
-                _pendingLibraryReload = true;
-                ScheduleLibraryReload();
+                if (ReferenceEquals(
+                    _syncCancellation,
+                    cancellationSource))
+                {
+                    _syncCancellation = null;
+                }
             }
         }
 
