@@ -586,8 +586,21 @@ namespace playerr.Library
                         existingTrack,
                         discovered);
 
+                bool hasKnownPhysicalIdentity =
+                    existingTrack != null &&
+                    !string.IsNullOrWhiteSpace(
+                        existingTrack.PhysicalFileIdentity) &&
+                    string.Equals(
+                        existingTrack.PhysicalFileIdentity,
+                        discovered.PhysicalFileIdentity,
+                        StringComparison.OrdinalIgnoreCase);
+
+                // Для старых записей без физического ID хеш всегда
+                // вычисляется заново. Это не позволяет принять заменённый
+                // файл за прежний только по совпадению пути и времени.
                 bool hashCanBeReused =
                     fileMetadataUnchanged &&
+                    hasKnownPhysicalIdentity &&
                     !string.IsNullOrWhiteSpace(
                         existingTrack!.ContentHashSha256);
 
@@ -673,6 +686,35 @@ namespace playerr.Library
                             filePath));
 
                     continue;
+                }
+
+                // При первом обновлении старой базы поле PhysicalFileIdentity
+                // ещё пустое. Сохраняем старый TrackId только если совпали
+                // путь, размер, время изменения и заново вычисленный SHA-256.
+                // Если отпечаток отличается, считаем файл новым: его связи
+                // не должны перейти к другой композиции, занявшей тот же путь.
+                if (existingTrack != null &&
+                    string.IsNullOrWhiteSpace(
+                        existingTrack.PhysicalFileIdentity))
+                {
+                    bool legacyFingerprintMatches =
+                        existingTrack.FileSizeBytes ==
+                            discovered.FileSizeBytes &&
+                        existingTrack.FileLastWriteTimeUtc?.UtcDateTime ==
+                            discovered.FileLastWriteTimeUtc.UtcDateTime &&
+                        !string.IsNullOrWhiteSpace(
+                            existingTrack.ContentHashSha256) &&
+                        !string.IsNullOrWhiteSpace(contentHash) &&
+                        string.Equals(
+                            existingTrack.ContentHashSha256,
+                            contentHash,
+                            StringComparison.OrdinalIgnoreCase);
+
+                    if (!legacyFingerprintMatches)
+                    {
+                        existingTrack = null;
+                        isNew = true;
+                    }
                 }
 
 
