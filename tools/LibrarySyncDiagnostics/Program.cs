@@ -424,11 +424,57 @@ namespace LibrarySyncDiagnostics
             TrackRecord track2001 = initialByOrder[2001];
             TrackRecord track2002 = initialByOrder[2002];
 
+            // Добавляем пользовательские данные, которые должны
+            // оставаться привязанными к TrackId при перенумерации.
+            var metadataOverrides =
+                new TrackMetadataOverrideRepository(database);
+
+            foreach (TrackRecord track in initialTracks)
+            {
+                metadataOverrides.UpsertMany(
+                    new[]
+                    {
+                        new TrackMetadataOverrideRecord
+                        {
+                            TrackId = track.TrackId,
+                            HasTitleOverride = true,
+                            TitleOverride =
+                                "User title for " +
+                                track.FileOrderNumber,
+                            AddedUtc = DateTimeOffset.UtcNow,
+                            LastUpdatedUtc = DateTimeOffset.UtcNow
+                        }
+                    });
+
+                InsertDiagnosticLyrics(
+                    database,
+                    track.TrackId,
+                    "Lyrics tied to " + track.TrackId.ToString("D"));
+            }
+
             string artistLinks2001 =
                 ReadTrackArtistSignature(database, track2001.TrackId);
 
             string artistLinks2002 =
                 ReadTrackArtistSignature(database, track2002.TrackId);
+
+            string albumLinks2001 =
+                ReadAlbumTrackSignature(database, track2001.TrackId);
+
+            string albumLinks2002 =
+                ReadAlbumTrackSignature(database, track2002.TrackId);
+
+            string override2001 =
+                ReadMetadataOverrideSignature(database, track2001.TrackId);
+
+            string override2002 =
+                ReadMetadataOverrideSignature(database, track2002.TrackId);
+
+            string lyrics2001 =
+                ReadLyricsSignature(database, track2001.TrackId);
+
+            string lyrics2002 =
+                ReadLyricsSignature(database, track2002.TrackId);
 
             Ensure(
                 !string.IsNullOrWhiteSpace(artistLinks2001) &&
@@ -436,9 +482,17 @@ namespace LibrarySyncDiagnostics
                 "После импорта должны существовать связи треков с исполнителем.");
 
             Ensure(
-                ReadAlbumTrackCount(database, track2001.TrackId) > 0 &&
-                ReadAlbumTrackCount(database, track2002.TrackId) > 0,
+                !string.IsNullOrWhiteSpace(albumLinks2001) &&
+                !string.IsNullOrWhiteSpace(albumLinks2002),
                 "После импорта должны существовать связи треков с альбомом.");
+
+            Ensure(
+                !string.IsNullOrWhiteSpace(override2001) &&
+                !string.IsNullOrWhiteSpace(override2002) &&
+                !string.IsNullOrWhiteSpace(lyrics2001) &&
+                !string.IsNullOrWhiteSpace(lyrics2002),
+                "Перед перенумерацией должны существовать пользовательские " +
+                "переопределения и тексты песен.");
 
             // Повторная проверка без изменений должна быть идемпотентной.
             LibrarySynchronizationResult unchangedResult =
@@ -540,14 +594,37 @@ namespace LibrarySyncDiagnostics
                 "Связи с исполнителем должны остаться у прежних TrackId.");
 
             Ensure(
-                ReadAlbumTrackCount(database, final2000.TrackId) > 0 &&
-                ReadAlbumTrackCount(database, final2001.TrackId) > 0,
-                "Связи с альбомом должны сохраниться у обоих оставшихся TrackId.");
+                ReadAlbumTrackSignature(database, final2000.TrackId) ==
+                    albumLinks2001 &&
+                ReadAlbumTrackSignature(database, final2001.TrackId) ==
+                    albumLinks2002,
+                "Исходные AlbumId и AlbumTrackId должны сохраниться " +
+                "у прежних физических композиций.");
+
+            Ensure(
+                ReadMetadataOverrideSignature(database, final2000.TrackId) ==
+                    override2001 &&
+                ReadMetadataOverrideSignature(database, final2001.TrackId) ==
+                    override2002,
+                "Пользовательские переопределения метаданных должны " +
+                "остаться привязанными к исходным TrackId.");
+
+            Ensure(
+                ReadLyricsSignature(database, final2000.TrackId) ==
+                    lyrics2001 &&
+                ReadLyricsSignature(database, final2001.TrackId) ==
+                    lyrics2002,
+                "Тексты песен должны остаться привязанными к исходным TrackId.");
 
             Ensure(
                 ReadTrackArtistSignature(database, removedTrack.TrackId)
                     .Length == 0 &&
-                ReadAlbumTrackCount(database, removedTrack.TrackId) == 0,
+                ReadAlbumTrackSignature(database, removedTrack.TrackId)
+                    .Length == 0 &&
+                ReadMetadataOverrideSignature(database, removedTrack.TrackId)
+                    .Length == 0 &&
+                ReadLyricsSignature(database, removedTrack.TrackId)
+                    .Length == 0,
                 "Связи удалённой композиции не должны перейти другим трекам.");
         }
 
@@ -592,6 +669,199 @@ namespace LibrarySyncDiagnostics
             }
 
             return string.Join(";", values);
+        }
+
+
+        private static string ReadAlbumTrackSignature(
+            LibraryDatabase database,
+            Guid trackId)
+        {
+            var values = new List<string>();
+
+            using SqliteConnection connection =
+                database.OpenConnection();
+
+            using SqliteCommand command =
+                connection.CreateCommand();
+
+            command.CommandText =
+                """
+                SELECT
+                    AlbumId,
+                    AlbumTrackId,
+                    Position,
+                    COALESCE(DiscNumber, -1),
+                    COALESCE(TrackNumber, -1)
+                FROM AlbumTracks
+                WHERE TrackId = $TrackId
+                ORDER BY AlbumId, Position;
+                """;
+
+            command.Parameters.AddWithValue(
+                "$TrackId",
+                trackId.ToString("D"));
+
+            using SqliteDataReader reader =
+                command.ExecuteReader();
+
+            while (reader.Read())
+            {
+                values.Add(
+                    reader.GetString(0) + "|" +
+                    reader.GetString(1) + "|" +
+                    reader.GetInt32(2).ToString(
+                        CultureInfo.InvariantCulture) + "|" +
+                    reader.GetInt64(3).ToString(
+                        CultureInfo.InvariantCulture) + "|" +
+                    reader.GetInt64(4).ToString(
+                        CultureInfo.InvariantCulture));
+            }
+
+            return string.Join(";", values);
+        }
+
+
+        private static string ReadMetadataOverrideSignature(
+            LibraryDatabase database,
+            Guid trackId)
+        {
+            TrackMetadataOverrideRecord? record =
+                new TrackMetadataOverrideRepository(database)
+                    .GetByTrackId(trackId);
+
+            if (record == null)
+                return string.Empty;
+
+            return
+                record.HasTitleOverride + "|" +
+                (record.TitleOverride ?? string.Empty) + "|" +
+                record.HasArtistNamesOverride + "|" +
+                string.Join("\u001F", record.ArtistNamesOverride) + "|" +
+                record.HasAlbumTitleOverride + "|" +
+                (record.AlbumTitleOverride ?? string.Empty) + "|" +
+                record.HasAlbumArtistNamesOverride + "|" +
+                string.Join("\u001F", record.AlbumArtistNamesOverride);
+        }
+
+
+        private static string ReadLyricsSignature(
+            LibraryDatabase database,
+            Guid trackId)
+        {
+            var values = new List<string>();
+
+            using SqliteConnection connection =
+                database.OpenConnection();
+
+            using SqliteCommand command =
+                connection.CreateCommand();
+
+            command.CommandText =
+                """
+                SELECT
+                    LyricsId,
+                    Text,
+                    Format,
+                    COALESCE(LanguageCode, ''),
+                    IsPrimary,
+                    IsInstrumental,
+                    Source,
+                    COALESCE(SourceReference, '')
+                FROM Lyrics
+                WHERE TrackId = $TrackId
+                ORDER BY LyricsId;
+                """;
+
+            command.Parameters.AddWithValue(
+                "$TrackId",
+                trackId.ToString("D"));
+
+            using SqliteDataReader reader =
+                command.ExecuteReader();
+
+            while (reader.Read())
+            {
+                values.Add(
+                    reader.GetString(0) + "|" +
+                    reader.GetString(1) + "|" +
+                    reader.GetInt32(2).ToString(
+                        CultureInfo.InvariantCulture) + "|" +
+                    reader.GetString(3) + "|" +
+                    reader.GetInt32(4).ToString(
+                        CultureInfo.InvariantCulture) + "|" +
+                    reader.GetInt32(5).ToString(
+                        CultureInfo.InvariantCulture) + "|" +
+                    reader.GetInt32(6).ToString(
+                        CultureInfo.InvariantCulture) + "|" +
+                    reader.GetString(7));
+            }
+
+            return string.Join(";", values);
+        }
+
+
+        private static void InsertDiagnosticLyrics(
+            LibraryDatabase database,
+            Guid trackId,
+            string lyricsText)
+        {
+            using SqliteConnection connection =
+                database.OpenConnection();
+
+            using SqliteCommand command =
+                connection.CreateCommand();
+
+            command.CommandText =
+                """
+                INSERT INTO Lyrics
+                (
+                    LyricsId,
+                    TrackId,
+                    Text,
+                    Format,
+                    LanguageCode,
+                    IsPrimary,
+                    IsInstrumental,
+                    Source,
+                    SourceReference,
+                    AddedUtc,
+                    LastUpdatedUtc
+                )
+                VALUES
+                (
+                    $LyricsId,
+                    $TrackId,
+                    $Text,
+                    0,
+                    'en',
+                    1,
+                    0,
+                    0,
+                    NULL,
+                    $AddedUtc,
+                    NULL
+                );
+                """;
+
+            command.Parameters.AddWithValue(
+                "$LyricsId",
+                Guid.NewGuid().ToString("D"));
+
+            command.Parameters.AddWithValue(
+                "$TrackId",
+                trackId.ToString("D"));
+
+            command.Parameters.AddWithValue(
+                "$Text",
+                lyricsText);
+
+            command.Parameters.AddWithValue(
+                "$AddedUtc",
+                DateTimeOffset.UtcNow.ToString(
+                    "O",
+                    CultureInfo.InvariantCulture));
+
+            command.ExecuteNonQuery();
         }
 
 
