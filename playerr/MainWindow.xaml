@@ -693,7 +693,8 @@
                     <Path Data="M2,9 L23,9"
                           Stroke="#E8E8EC"
                           StrokeThickness="1.5"
-                          StrokeLineCap="Round"/>
+                          StrokeStartLineCap="Round"
+                          StrokeEndLineCap="Round"/>
                 </Grid>
             </Border>
         </Grid>
