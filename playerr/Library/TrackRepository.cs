@@ -110,6 +110,60 @@ namespace playerr.Library
 
                 if (records.Length > 0)
                 {
+                    // Освобождаем все старые пути входящих TrackId внутри
+                    // этой же транзакции. Это позволяет безопасно менять
+                    // нумерацию целой последовательности файлов:
+                    // 2001 -> 2000, 2002 -> 2001 и так далее.
+                    //
+                    // Временные значения содержат NUL и никогда не могут
+                    // быть настоящим путём Windows. Они не видны другим
+                    // подключениям и не переживают COMMIT: ниже каждая
+                    // запись получает окончательный проверенный FilePath.
+                    using (SqliteCommand stagePathsCommand =
+                        connection.CreateCommand())
+                    {
+                        stagePathsCommand.Transaction = transaction;
+                        stagePathsCommand.CommandText =
+                            """
+                            UPDATE Tracks
+                            SET FilePath = $TemporaryPath
+                            WHERE TrackId = $TrackId;
+                            """;
+
+                        AddParameter(
+                            stagePathsCommand,
+                            "$TemporaryPath",
+                            SqliteType.Text);
+
+                        AddParameter(
+                            stagePathsCommand,
+                            "$TrackId",
+                            SqliteType.Text);
+
+                        stagePathsCommand.Prepare();
+
+                        string batchToken =
+                            Guid.NewGuid().ToString("N");
+
+                        foreach (TrackRecord track in records)
+                        {
+                            SetParameter(
+                                stagePathsCommand,
+                                "$TemporaryPath",
+                                "\\0playerr-sync-temp:" +
+                                batchToken +
+                                ":" +
+                                track.TrackId.ToString("N"));
+
+                            SetParameter(
+                                stagePathsCommand,
+                                "$TrackId",
+                                track.TrackId.ToString("D"));
+
+                            stagePathsCommand.ExecuteNonQuery();
+                        }
+                    }
+
                     using SqliteCommand command =
                         connection.CreateCommand();
 
