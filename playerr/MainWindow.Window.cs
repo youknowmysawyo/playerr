@@ -166,6 +166,7 @@ namespace playerr
         {
             InitializeLeftReveal();
             StopScrolling();
+            StartLibrarySynchronization();
 
             var panel = FindVisualChild<ArcTrackPanel>(TrackList);
             if (panel != null)
@@ -195,6 +196,7 @@ namespace playerr
         {
             _closeTimer.Stop();
             _searchDebounceTimer.Stop();
+            StopLibrarySynchronization();
             StopLeftReveal();
 
             if (_inputManagerHooked)
@@ -281,7 +283,8 @@ namespace playerr
             }
             else
             {
-                HideWindowMenuCompletely();
+                if (!_syncPopupVisible)
+                    HideWindowMenuCompletely();
             }
 
             // Таймер считается от реального ухода курсора, в том числе
@@ -327,7 +330,9 @@ namespace playerr
             MouseEventArgs e)
         {
             CancelLeftRevealOnMouseLeave();
-            HideWindowMenuCompletely();
+
+            if (!_syncPopupVisible)
+                HideWindowMenuCompletely();
 
             if (!_searchBarPinned &&
                 string.IsNullOrWhiteSpace(SearchTextBox.Text) &&
@@ -521,6 +526,8 @@ namespace playerr
             AnimateTopIconOut(
                 WindowMenuIconButton,
                 WindowMenuIconScaleTransform);
+
+            HideSyncIconButton();
 
             var dropDownFade = new DoubleAnimation
             {
