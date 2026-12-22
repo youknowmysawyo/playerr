@@ -128,7 +128,7 @@ namespace playerr.Library
             if (!DateTimeOffset.TryParse(
                 value,
                 CultureInfo.InvariantCulture,
-                DateTimeStyles.RoundtripKind,
+                DateTimeStyles.None,
                 out DateTimeOffset syncTime))
             {
                 throw new InvalidDataException(
