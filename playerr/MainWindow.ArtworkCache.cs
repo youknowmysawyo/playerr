@@ -362,8 +362,11 @@ namespace playerr
                     completion.TrySetResult(result);
             }
 
-            if (_visibleArtworkRefreshTimer?.IsEnabled == true &&
-                generation == _visibleArtworkGeneration)
+            // Если кеш очистили при закрытии винила, а новое открытие
+            // началось до завершения старого фонового пакета, его результаты
+            // не попадут в новый кеш. Но после завершения пакета нужно сразу
+            // пересчитать актуальные видимые строки и запустить их загрузку.
+            if (_visibleArtworkRefreshTimer?.IsEnabled == true)
             {
                 RefreshVisibleArtworkBindings();
                 StartVisibleArtworkPreloadIfNeeded();
