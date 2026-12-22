@@ -269,14 +269,7 @@ namespace playerr
                         track.FilePath);
                 }
 
-                await _audioPlaybackService.PlayAsync(
-                    track.FilePath,
-                    onFadeOutStarted: () => AnimateCoverPausedState(
-                        true,
-                        AudioPlaybackService.TrackSwitchFadeOutDurationMilliseconds),
-                    onFadeInStarted: () => AnimateCoverPausedState(
-                        false,
-                        AudioPlaybackService.TrackFadeInDurationMilliseconds));
+                await _audioPlaybackService.PlayAsync(track.FilePath);
 
                 if (requestVersion != _playbackRequestVersion)
                     return false;
@@ -465,7 +458,6 @@ namespace playerr
                 }
 
                 _playbackEndTransitionPending = false;
-                AnimateCoverPausedState(false);
             }
         }
 
