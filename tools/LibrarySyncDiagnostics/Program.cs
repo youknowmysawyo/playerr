@@ -39,6 +39,14 @@ namespace LibrarySyncDiagnostics
                     ref skipped);
 
                 RunTest(
+                    "Полная синхронизация, повторная проверка и каскадная перенумерация",
+                    () => TestSuccessfulSynchronizationAndRenumbering(temporaryRoot),
+                    report,
+                    ref passed,
+                    ref failed,
+                    ref skipped);
+
+                RunTest(
                     "Новый физический файл на прежнем пути получает новый TrackId",
                     () => TestReplacementAtSamePath(temporaryRoot),
                     report,
@@ -339,6 +347,285 @@ namespace LibrarySyncDiagnostics
                 initialByIdentity[
                     RequireIdentity(shiftedLast)].FileOrderNumber == 2022,
                 "Файл, ставший №2021, должен быть прежним №2022.");
+        }
+
+
+        private static void TestSuccessfulSynchronizationAndRenumbering(
+            string temporaryRoot)
+        {
+            string testRoot = CreateTestDirectory(
+                temporaryRoot,
+                "successful-sync");
+
+            string musicDirectory =
+                Path.Combine(testRoot, "Music");
+
+            Directory.CreateDirectory(musicDirectory);
+
+            const string artist = "Playerr Sync Diagnostics Artist";
+            const string album = "Playerr Sync Diagnostics Album";
+
+            for (int number = 2000; number <= 2002; number++)
+            {
+                WriteTaggedSilentWave(
+                    Path.Combine(
+                        musicDirectory,
+                        number + ". Track " + number + ".wav"),
+                    sampleSeed: number,
+                    title: "Diagnostics Track " + number,
+                    artist: artist,
+                    album: album,
+                    trackNumber: (uint)(number - 1999));
+            }
+
+            LibraryDatabase database =
+                CreateDatabase(testRoot);
+
+            var repository = new TrackRepository(database);
+            var synchronizer = new LibrarySynchronizer(database);
+
+            LibrarySynchronizationResult firstResult =
+                synchronizer.SynchronizeAsync(musicDirectory)
+                    .GetAwaiter()
+                    .GetResult();
+
+            Ensure(
+                firstResult.Succeeded,
+                "Первичная полная синхронизация не завершилась успешно: " +
+                (firstResult.ErrorMessage ?? "причина не указана"));
+
+            Ensure(
+                firstResult.AddedTrackCount == 3 &&
+                firstResult.RemovedTrackCount == 0,
+                "Первичная синхронизация должна добавить три композиции.");
+
+            DeleteDiagnosticBackup(firstResult);
+
+            IReadOnlyList<TrackRecord> initialTracks =
+                repository.GetTracksOrdered(includeCopies: true);
+
+            Ensure(
+                initialTracks.Count == 3,
+                "После полной синхронизации в SQLite должны быть три композиции.");
+
+            var initialByOrder =
+                initialTracks.ToDictionary(
+                    track => track.FileOrderNumber ??
+                        throw new InvalidOperationException(
+                            "У тестовой композиции отсутствует FileOrderNumber."));
+
+            TrackRecord removedTrack = initialByOrder[2000];
+            TrackRecord track2001 = initialByOrder[2001];
+            TrackRecord track2002 = initialByOrder[2002];
+
+            string artistLinks2001 =
+                ReadTrackArtistSignature(database, track2001.TrackId);
+
+            string artistLinks2002 =
+                ReadTrackArtistSignature(database, track2002.TrackId);
+
+            Ensure(
+                !string.IsNullOrWhiteSpace(artistLinks2001) &&
+                !string.IsNullOrWhiteSpace(artistLinks2002),
+                "После импорта должны существовать связи треков с исполнителем.");
+
+            Ensure(
+                ReadAlbumTrackCount(database, track2001.TrackId) > 0 &&
+                ReadAlbumTrackCount(database, track2002.TrackId) > 0,
+                "После импорта должны существовать связи треков с альбомом.");
+
+            // Повторная проверка без изменений должна быть идемпотентной.
+            LibrarySynchronizationResult unchangedResult =
+                synchronizer.SynchronizeAsync(musicDirectory)
+                    .GetAwaiter()
+                    .GetResult();
+
+            Ensure(
+                unchangedResult.Succeeded,
+                "Повторная синхронизация без изменений завершилась ошибкой: " +
+                (unchangedResult.ErrorMessage ?? "причина не указана"));
+
+            Ensure(
+                !unchangedResult.HasChanges &&
+                unchangedResult.UnchangedTrackCount == 3,
+                "Повторная синхронизация не должна добавлять, обновлять или удалять треки.");
+
+            DeleteDiagnosticBackup(unchangedResult);
+
+            File.Delete(removedTrack.FilePath);
+
+            var temporaryMoves =
+                new List<(string TemporaryPath, string FinalPath)>();
+
+            for (int number = 2001; number <= 2002; number++)
+            {
+                string sourcePath = Path.Combine(
+                    musicDirectory,
+                    number + ". Track " + number + ".wav");
+
+                string temporaryPath = Path.Combine(
+                    musicDirectory,
+                    ".renumber-" + number + ".tmp.wav");
+
+                string finalPath = Path.Combine(
+                    musicDirectory,
+                    (number - 1) + ". Track " + number + ".wav");
+
+                File.Move(sourcePath, temporaryPath);
+                temporaryMoves.Add((temporaryPath, finalPath));
+            }
+
+            foreach (var move in temporaryMoves)
+            {
+                File.Move(
+                    move.TemporaryPath,
+                    move.FinalPath);
+            }
+
+            LibrarySynchronizationResult renumberResult =
+                synchronizer.SynchronizeAsync(musicDirectory)
+                    .GetAwaiter()
+                    .GetResult();
+
+            Ensure(
+                renumberResult.Succeeded,
+                "Синхронизация после каскадной перенумерации завершилась ошибкой: " +
+                (renumberResult.ErrorMessage ?? "причина не указана"));
+
+            Ensure(
+                renumberResult.AddedTrackCount == 0 &&
+                renumberResult.RemovedTrackCount == 1,
+                "После удаления №2000 должен быть удалён один TrackId, " +
+                "а новые TrackId создаваться не должны.");
+
+            DeleteDiagnosticBackup(renumberResult);
+
+            IReadOnlyList<TrackRecord> finalTracks =
+                repository.GetTracksOrdered(includeCopies: true);
+
+            Ensure(
+                finalTracks.Count == 2,
+                "После синхронизации должны остаться две композиции.");
+
+            TrackRecord final2000 =
+                finalTracks.Single(
+                    track => track.FileOrderNumber == 2000);
+
+            TrackRecord final2001 =
+                finalTracks.Single(
+                    track => track.FileOrderNumber == 2001);
+
+            Ensure(
+                final2000.TrackId == track2001.TrackId &&
+                final2001.TrackId == track2002.TrackId,
+                "После каскадного сдвига TrackId должны остаться у прежних " +
+                "физических композиций: 2001→2000 и 2002→2001.");
+
+            Ensure(
+                !finalTracks.Any(
+                    track => track.TrackId == removedTrack.TrackId),
+                "Удалённый TrackId №2000 должен исчезнуть из SQLite.");
+
+            Ensure(
+                ReadTrackArtistSignature(database, final2000.TrackId) ==
+                    artistLinks2001 &&
+                ReadTrackArtistSignature(database, final2001.TrackId) ==
+                    artistLinks2002,
+                "Связи с исполнителем должны остаться у прежних TrackId.");
+
+            Ensure(
+                ReadAlbumTrackCount(database, final2000.TrackId) > 0 &&
+                ReadAlbumTrackCount(database, final2001.TrackId) > 0,
+                "Связи с альбомом должны сохраниться у обоих оставшихся TrackId.");
+
+            Ensure(
+                ReadTrackArtistSignature(database, removedTrack.TrackId)
+                    .Length == 0 &&
+                ReadAlbumTrackCount(database, removedTrack.TrackId) == 0,
+                "Связи удалённой композиции не должны перейти другим трекам.");
+        }
+
+
+        private static string ReadTrackArtistSignature(
+            LibraryDatabase database,
+            Guid trackId)
+        {
+            var values = new List<string>();
+
+            using SqliteConnection connection =
+                database.OpenConnection();
+
+            using SqliteCommand command =
+                connection.CreateCommand();
+
+            command.CommandText =
+                """
+                SELECT
+                    ArtistId,
+                    Position,
+                    COALESCE(CreditName, '')
+                FROM TrackArtists
+                WHERE TrackId = $TrackId
+                ORDER BY Position, ArtistId;
+                """;
+
+            command.Parameters.AddWithValue(
+                "$TrackId",
+                trackId.ToString("D"));
+
+            using SqliteDataReader reader =
+                command.ExecuteReader();
+
+            while (reader.Read())
+            {
+                values.Add(
+                    reader.GetString(0) + "|" +
+                    reader.GetInt32(1).ToString(
+                        CultureInfo.InvariantCulture) + "|" +
+                    reader.GetString(2));
+            }
+
+            return string.Join(";", values);
+        }
+
+
+        private static int ReadAlbumTrackCount(
+            LibraryDatabase database,
+            Guid trackId)
+        {
+            using SqliteConnection connection =
+                database.OpenConnection();
+
+            using SqliteCommand command =
+                connection.CreateCommand();
+
+            command.CommandText =
+                """
+                SELECT COUNT(*)
+                FROM AlbumTracks
+                WHERE TrackId = $TrackId;
+                """;
+
+            command.Parameters.AddWithValue(
+                "$TrackId",
+                trackId.ToString("D"));
+
+            return Convert.ToInt32(
+                command.ExecuteScalar(),
+                CultureInfo.InvariantCulture);
+        }
+
+
+        private static void DeleteDiagnosticBackup(
+            LibrarySynchronizationResult result)
+        {
+            if (string.IsNullOrWhiteSpace(result.BackupPath) ||
+                !File.Exists(result.BackupPath))
+            {
+                return;
+            }
+
+            File.Delete(result.BackupPath);
         }
 
 
@@ -829,6 +1116,70 @@ namespace LibrarySyncDiagnostics
 
                 writer.Write((short)(value - 15000));
             }
+        }
+
+
+        private static void WriteTaggedSilentWave(
+            string path,
+            int sampleSeed,
+            string title,
+            string artist,
+            string album,
+            uint trackNumber)
+        {
+            WriteSilentWave(
+                path,
+                sampleSeed,
+                sampleCount: 1024);
+
+            using TagLib.File mediaFile =
+                TagLib.File.Create(path);
+
+            if (mediaFile.GetTag(
+                    TagLib.TagTypes.Id3v2,
+                    create: true) is not TagLib.Id3v2.Tag id3Tag)
+            {
+                throw new InvalidOperationException(
+                    "TagLibSharp не смог создать ID3v2-теги для тестового WAV.");
+            }
+
+            id3Tag.Title = title;
+            id3Tag.Performers = new[] { artist };
+            id3Tag.AlbumArtists = new[] { artist };
+            id3Tag.Album = album;
+            id3Tag.Track = trackNumber;
+            id3Tag.Year = 2024;
+
+            mediaFile.Save();
+
+            AudioTagReadResult readBack =
+                new AudioTagReader().Read(path);
+
+            Ensure(
+                string.Equals(
+                    readBack.Title,
+                    title,
+                    StringComparison.Ordinal),
+                "TagLibSharp не вернул записанное название тестовой композиции.");
+
+            Ensure(
+                readBack.ArtistNames.Contains(
+                    artist,
+                    StringComparer.OrdinalIgnoreCase),
+                "TagLibSharp не вернул исполнителя тестовой композиции.");
+
+            Ensure(
+                readBack.AlbumArtistNames.Contains(
+                    artist,
+                    StringComparer.OrdinalIgnoreCase),
+                "TagLibSharp не вернул исполнителя альбома.");
+
+            Ensure(
+                string.Equals(
+                    readBack.AlbumTitle,
+                    album,
+                    StringComparison.Ordinal),
+                "TagLibSharp не вернул название тестового альбома.");
         }
 
 
