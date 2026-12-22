@@ -317,6 +317,10 @@ namespace playerr
                 source.AlbumIds,
                 source.AlbumTrackId);
 
+            // Во время перехода сохраняем готовую миниатюру и её хеш.
+            copy.ArtworkImage = source.ArtworkImage;
+            copy.ArtworkContentHash = source.ArtworkContentHash;
+
             // При копировании переходного буфера сохраняем текущий X-сдвиг.
             // Это важно, когда плавное появление строки ещё не завершилось.
             copy.EntryTransform.X = source.EntryTransform.X;

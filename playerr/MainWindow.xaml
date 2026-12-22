@@ -158,11 +158,17 @@
                             </LinearGradientBrush>
                         </Border.Background>
 
-                        <TextBlock Text="♪"
-                                   FontSize="36"
-                                   Foreground="#DADADA"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"/>
+                        <Grid>
+                            <TextBlock Text="♪"
+                                       FontSize="36"
+                                       Foreground="#DADADA"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"/>
+
+                            <Image Source="{Binding ArtworkImage}"
+                                   Stretch="UniformToFill"
+                                   SnapsToDevicePixels="True"/>
+                        </Grid>
 
                     </Border>
 

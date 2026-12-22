@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 
 namespace playerr
 {
@@ -17,6 +18,13 @@ namespace playerr
                 typeof(double),
                 typeof(LibraryItem),
                 new PropertyMetadata(1.0));
+
+        public static readonly DependencyProperty ArtworkImageProperty =
+            DependencyProperty.Register(
+                nameof(ArtworkImage),
+                typeof(BitmapSource),
+                typeof(LibraryItem),
+                new PropertyMetadata(null));
 
         public string Title { get; set; } = string.Empty;
 
@@ -44,6 +52,14 @@ namespace playerr
         public bool IsAlbumEntry { get; set; } = false;
 
         public bool IsActive { get; set; } = true;
+
+        public BitmapSource? ArtworkImage
+        {
+            get => (BitmapSource?)GetValue(ArtworkImageProperty);
+            set => SetValue(ArtworkImageProperty, value);
+        }
+
+        public string? ArtworkContentHash { get; set; }
 
         public TranslateTransform EntryTransform { get; } =
             new TranslateTransform();

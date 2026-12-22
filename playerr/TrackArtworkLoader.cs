@@ -53,7 +53,8 @@ namespace playerr
 
         public static TrackArtworkLoadResult Load(
             string filePath,
-            string? currentContentHash)
+            string? currentContentHash,
+            Func<string, BitmapSource?>? cachedArtworkLookup = null)
         {
             if (string.IsNullOrWhiteSpace(filePath))
             {
@@ -88,7 +89,7 @@ namespace playerr
                 return new TrackArtworkLoadResult(
                     contentHash: null,
                     image: null,
-                    isSameAsCurrent: currentContentHash == null,
+                    isSameAsCurrent: false,
                     hasEmbeddedArtwork: false);
             }
 
@@ -108,6 +109,19 @@ namespace playerr
                     contentHash,
                     image: null,
                     isSameAsCurrent: true,
+                    hasEmbeddedArtwork: true);
+            }
+
+            // Повторно используем уже декодированное изображение с тем же SHA-256.
+            BitmapSource? cachedImage =
+                cachedArtworkLookup?.Invoke(contentHash);
+
+            if (cachedImage != null)
+            {
+                return new TrackArtworkLoadResult(
+                    contentHash,
+                    cachedImage,
+                    isSameAsCurrent: false,
                     hasEmbeddedArtwork: true);
             }
 
