@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -23,16 +24,27 @@ namespace playerr
         private int _playbackRequestVersion;
         private bool _playbackEndTransitionPending;
         private bool _isUpdatingVolumeSlider;
+        private bool _isVolumeSliderDragging;
         private bool _isSeekingPlaybackTimeline;
         private bool _isPlaybackTimelineHovered;
+        private bool _isPlaybackTimelineVisible;
         private bool _isVolumePanelVisible;
+        private int _volumePanelAnimationVersion;
+        private int _playbackTimelineAnimationVersion;
+
+        private DispatcherTimer? _volumeSmoothingTimer;
+        private double _displayedVolume = 1.0;
+        private double _volumeSmoothingStartValue = 1.0;
+        private double _volumeSmoothingTargetValue = 1.0;
+        private DateTime _volumeSmoothingStartTime;
 
         private const double VolumeRevealZoneWidth = 260.0;
         private const double VolumeRevealZoneHeight = 84.0;
         private const double VolumeRevealRightMargin = 24.0;
         private const double VolumeRevealBottomMargin = 26.0;
-        private const double VolumePanelAnimationMilliseconds = 170.0;
-        private const double PlaybackTimelineAnimationMilliseconds = 140.0;
+        private const double VolumeSmoothingDurationMilliseconds = 75.0;
+        private const double PlaybackTimelineRevealDistance = 22.0;
+        private const double PlaybackTimelineAnimationMilliseconds = 220.0;
         private const double PreviousTrackRestartThresholdSeconds = 2.0;
         private const double PausedCoverScale = 0.975;
 
@@ -45,10 +57,20 @@ namespace playerr
         {
             _playbackMonitorTimer = new DispatcherTimer
             {
-                Interval = TimeSpan.FromMilliseconds(50)
+                Interval = TimeSpan.FromMilliseconds(16)
             };
 
             _playbackMonitorTimer.Tick += PlaybackMonitorTimer_Tick;
+
+            _volumeSmoothingTimer = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(16)
+            };
+            _volumeSmoothingTimer.Tick += VolumeSmoothingTimer_Tick;
+
+            _displayedVolume = _audioPlaybackService.Volume;
+            _volumeSmoothingStartValue = _displayedVolume;
+            _volumeSmoothingTargetValue = _displayedVolume;
 
             _isUpdatingVolumeSlider = true;
             VolumeSlider.Value = _audioPlaybackService.Volume;
@@ -61,6 +83,7 @@ namespace playerr
         private void DisposePlayback()
         {
             _playbackMonitorTimer?.Stop();
+            _volumeSmoothingTimer?.Stop();
 
             // Результат ещё выполняющейся загрузки больше не должен
             // запускать звук после закрытия окна.
@@ -499,7 +522,125 @@ namespace playerr
             if (_isUpdatingVolumeSlider)
                 return;
 
-            _audioPlaybackService.SetVolume((float)e.NewValue);
+            if (_volumeSmoothingTimer == null)
+            {
+                _displayedVolume = e.NewValue;
+                _audioPlaybackService.SetVolume((float)e.NewValue);
+                return;
+            }
+
+            _volumeSmoothingStartValue = _displayedVolume;
+            _volumeSmoothingTargetValue = e.NewValue;
+            _volumeSmoothingStartTime = DateTime.UtcNow;
+
+            _volumeSmoothingTimer.Stop();
+            _volumeSmoothingTimer.Start();
+        }
+
+
+        private void VolumeSmoothingTimer_Tick(
+            object? sender,
+            EventArgs e)
+        {
+            double elapsed =
+                (DateTime.UtcNow - _volumeSmoothingStartTime).TotalMilliseconds;
+
+            double progress = Math.Clamp(
+                elapsed / VolumeSmoothingDurationMilliseconds,
+                0.0,
+                1.0);
+
+            // Мягкое приближение к выбранному уровню, без ощущения
+            // задержки ползунка относительно курсора.
+            double easedProgress =
+                1.0 - Math.Pow(1.0 - progress, 3.0);
+
+            _displayedVolume =
+                _volumeSmoothingStartValue +
+                (_volumeSmoothingTargetValue - _volumeSmoothingStartValue) *
+                easedProgress;
+
+            _audioPlaybackService.SetVolume((float)_displayedVolume);
+
+            if (progress >= 1.0)
+            {
+                _displayedVolume = _volumeSmoothingTargetValue;
+                _audioPlaybackService.SetVolume((float)_displayedVolume);
+                _volumeSmoothingTimer?.Stop();
+            }
+        }
+
+
+        private void VolumeSlider_PreviewMouseLeftButtonDown(
+            object sender,
+            MouseButtonEventArgs e)
+        {
+            _isVolumeSliderDragging = true;
+            VolumeSlider.CaptureMouse();
+            UpdateVolumeSliderFromPointer(e);
+            e.Handled = true;
+        }
+
+
+        private void VolumeSlider_PreviewMouseMove(
+            object sender,
+            MouseEventArgs e)
+        {
+            if (_isVolumeSliderDragging &&
+                e.LeftButton == MouseButtonState.Pressed)
+            {
+                UpdateVolumeSliderFromPointer(e);
+                e.Handled = true;
+            }
+        }
+
+
+        private void VolumeSlider_PreviewMouseLeftButtonUp(
+            object sender,
+            MouseButtonEventArgs e)
+        {
+            if (!_isVolumeSliderDragging)
+                return;
+
+            UpdateVolumeSliderFromPointer(e);
+            _isVolumeSliderDragging = false;
+
+            if (VolumeSlider.IsMouseCaptured)
+                VolumeSlider.ReleaseMouseCapture();
+
+            UpdateVolumePanelReveal(Mouse.GetPosition(this));
+            e.Handled = true;
+        }
+
+
+        private void UpdateVolumeSliderFromPointer(MouseEventArgs e)
+        {
+            Track? track =
+                VolumeSlider.Template.FindName(
+                    "PART_Track",
+                    VolumeSlider) as Track;
+
+            if (track == null || track.ActualWidth <= 0)
+                return;
+
+            Point position = e.GetPosition(track);
+            double thumbWidth = track.Thumb?.ActualWidth ?? 10.0;
+            double availableWidth = track.ActualWidth - thumbWidth;
+
+            if (availableWidth <= 0)
+                return;
+
+            double ratio = Math.Clamp(
+                (position.X - thumbWidth / 2.0) / availableWidth,
+                0.0,
+                1.0);
+
+            if (VolumeSlider.IsDirectionReversed)
+                ratio = 1.0 - ratio;
+
+            VolumeSlider.Value =
+                VolumeSlider.Minimum +
+                (VolumeSlider.Maximum - VolumeSlider.Minimum) * ratio;
         }
 
 
@@ -530,24 +671,35 @@ namespace playerr
                 return;
             }
 
+            if (!visible && VolumeSlider.IsMouseCaptureWithin)
+                return;
+
             _isVolumePanelVisible = visible;
-            VolumeGlassPanel.IsHitTestVisible = visible;
+            int animationVersion = ++_volumePanelAnimationVersion;
 
-            var animation = new DoubleAnimation(
-                VolumeGlassPanel.Opacity,
-                visible ? 1.0 : 0.0,
-                TimeSpan.FromMilliseconds(VolumePanelAnimationMilliseconds))
+            if (visible)
             {
-                EasingFunction = new CubicEase
-                {
-                    EasingMode = EasingMode.EaseInOut
-                }
-            };
-
-            VolumeGlassPanel.BeginAnimation(
-                UIElement.OpacityProperty,
-                animation,
-                HandoffBehavior.SnapshotAndReplace);
+                // Те же fade, scale, easing и длительность,
+                // что используются для иконок справа сверху.
+                VolumeGlassPanel.IsHitTestVisible = true;
+                AnimateTopIconIn(
+                    VolumeGlassPanel,
+                    VolumePanelScaleTransform);
+            }
+            else
+            {
+                AnimateTopIconOut(
+                    VolumeGlassPanel,
+                    VolumePanelScaleTransform,
+                    () =>
+                    {
+                        if (animationVersion == _volumePanelAnimationVersion &&
+                            !_isVolumePanelVisible)
+                        {
+                            VolumeGlassPanel.IsHitTestVisible = false;
+                        }
+                    });
+            }
         }
 
 
@@ -592,42 +744,97 @@ namespace playerr
         }
 
 
-        private void SetPlaybackTimelineVisible(bool visible)
+        private void UpdatePlaybackTimelineReveal(Point position)
+        {
+            bool pointerNearBottom =
+                ActualHeight > 0 &&
+                position.Y >= ActualHeight - PlaybackTimelineRevealDistance;
+
+            bool canReveal =
+                pointerNearBottom &&
+                !_isVinylOpen &&
+                !_isVinylClosing &&
+                !_isVinylAnimating;
+
+            SetPlaybackTimelineVisible(canReveal);
+        }
+
+
+        private void SetPlaybackTimelineVisible(
+            bool visible,
+            bool force = false)
         {
             if (PlaybackTimelineHitArea == null)
                 return;
 
-            PlaybackTimelineHitArea.IsHitTestVisible = visible;
+            bool shouldBeVisible =
+                visible &&
+                !_isVinylOpen &&
+                !_isVinylClosing &&
+                !_isVinylAnimating;
 
-            if (!visible)
+            if (!shouldBeVisible &&
+                _isSeekingPlaybackTimeline &&
+                !force)
             {
-                _isPlaybackTimelineHovered = false;
-                AnimatePlaybackTimelineThickness(2.0);
+                return;
             }
-            else
+
+            if (_isPlaybackTimelineVisible == shouldBeVisible)
+                return;
+
+            _isPlaybackTimelineVisible = shouldBeVisible;
+            int animationVersion = ++_playbackTimelineAnimationVersion;
+
+            if (shouldBeVisible)
             {
-                _isPlaybackTimelineHovered = PlaybackTimelineHitArea.IsMouseOver;
+                PlaybackTimelineHitArea.IsHitTestVisible = true;
+                _isPlaybackTimelineHovered =
+                    PlaybackTimelineHitArea.IsMouseOver;
+
                 AnimatePlaybackTimelineThickness(
                     _isPlaybackTimelineHovered ? 4.0 : 2.0);
             }
-
-            if (!visible && _isSeekingPlaybackTimeline)
+            else
             {
-                _isSeekingPlaybackTimeline = false;
-                if (PlaybackTimelineHitArea.IsMouseCaptured)
-                    PlaybackTimelineHitArea.ReleaseMouseCapture();
+                _isPlaybackTimelineHovered = false;
+                AnimatePlaybackTimelineThickness(2.0);
+
+                if (_isSeekingPlaybackTimeline)
+                {
+                    _isSeekingPlaybackTimeline = false;
+
+                    if (PlaybackTimelineHitArea.IsMouseCaptured)
+                        PlaybackTimelineHitArea.ReleaseMouseCapture();
+                }
+
+                // Прозрачная линия больше не должна перехватывать клики,
+                // даже пока завершается её короткое затухание.
+                PlaybackTimelineHitArea.IsHitTestVisible = false;
             }
 
             var animation = new DoubleAnimation(
                 PlaybackTimelineHitArea.Opacity,
-                visible ? 1.0 : 0.0,
-                TimeSpan.FromMilliseconds(180))
+                shouldBeVisible ? 1.0 : 0.0,
+                TimeSpan.FromMilliseconds(PlaybackTimelineAnimationMilliseconds))
             {
                 EasingFunction = new CubicEase
                 {
-                    EasingMode = EasingMode.EaseInOut
+                    EasingMode = shouldBeVisible
+                        ? EasingMode.EaseOut
+                        : EasingMode.EaseIn
                 }
             };
+
+            if (!shouldBeVisible)
+                animation.Completed += (_, _) =>
+                {
+                    if (animationVersion == _playbackTimelineAnimationVersion &&
+                        !_isPlaybackTimelineVisible)
+                    {
+                        PlaybackTimelineHitArea.Opacity = 0.0;
+                    }
+                };
 
             PlaybackTimelineHitArea.BeginAnimation(
                 UIElement.OpacityProperty,
