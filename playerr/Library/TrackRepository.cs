@@ -110,6 +110,61 @@ namespace playerr.Library
 
                 if (records.Length > 0)
                 {
+                    // Освобождаем все старые пути входящих TrackId внутри
+                    // этой же транзакции. Это позволяет безопасно менять
+                    // нумерацию целой последовательности файлов:
+                    // 2001 -> 2000, 2002 -> 2001 и так далее.
+                    //
+                    // Временные значения не являются абсолютными путями
+                    // Windows и не могут совпасть с нормализованным FilePath.
+                    // Они не видны другим подключениям и не переживают COMMIT:
+                    // ниже каждая
+                    // запись получает окончательный проверенный FilePath.
+                    using (SqliteCommand stagePathsCommand =
+                        connection.CreateCommand())
+                    {
+                        stagePathsCommand.Transaction = transaction;
+                        stagePathsCommand.CommandText =
+                            """
+                            UPDATE Tracks
+                            SET FilePath = $TemporaryPath
+                            WHERE TrackId = $TrackId;
+                            """;
+
+                        AddParameter(
+                            stagePathsCommand,
+                            "$TemporaryPath",
+                            SqliteType.Text);
+
+                        AddParameter(
+                            stagePathsCommand,
+                            "$TrackId",
+                            SqliteType.Text);
+
+                        stagePathsCommand.Prepare();
+
+                        string batchToken =
+                            Guid.NewGuid().ToString("N");
+
+                        foreach (TrackRecord track in records)
+                        {
+                            SetParameter(
+                                stagePathsCommand,
+                                "$TemporaryPath",
+                                "playerr-internal-sync-temp://" +
+                                batchToken +
+                                ":" +
+                                track.TrackId.ToString("N"));
+
+                            SetParameter(
+                                stagePathsCommand,
+                                "$TrackId",
+                                track.TrackId.ToString("D"));
+
+                            stagePathsCommand.ExecuteNonQuery();
+                        }
+                    }
+
                     using SqliteCommand command =
                         connection.CreateCommand();
 
@@ -700,7 +755,9 @@ namespace playerr.Library
                 COALESCE(
                     NULLIF(TRIM(TA.CreditName), ''),
                     A.Name
-                ) AS ArtistName
+                ) AS ArtistName,
+
+                T.PhysicalFileIdentity
 
             FROM SelectedTracks Selected
 
@@ -753,7 +810,8 @@ namespace playerr.Library
                 LastScannedUtc,
                 LastScanError,
                 ContentHashSha256,
-                AlbumArtistNamesJson
+                AlbumArtistNamesJson,
+                PhysicalFileIdentity
             )
             VALUES
             (
@@ -781,7 +839,8 @@ namespace playerr.Library
                 $LastScannedUtc,
                 $LastScanError,
                 $ContentHashSha256,
-                $AlbumArtistNamesJson
+                $AlbumArtistNamesJson,
+                $PhysicalFileIdentity
             )
             ON CONFLICT(TrackId)
             DO UPDATE SET
@@ -815,7 +874,9 @@ namespace playerr.Library
                 ),
 
                 AlbumArtistNamesJson =
-                    excluded.AlbumArtistNamesJson;
+                    excluded.AlbumArtistNamesJson,
+                PhysicalFileIdentity =
+                    excluded.PhysicalFileIdentity;
             """;
 
 
@@ -847,6 +908,7 @@ namespace playerr.Library
             AddParameter(command, "$LastScanError", SqliteType.Text);
             AddParameter(command, "$ContentHashSha256", SqliteType.Text);
             AddParameter(command, "$AlbumArtistNamesJson", SqliteType.Text);
+            AddParameter(command, "$PhysicalFileIdentity", SqliteType.Text);
         }
 
 
@@ -985,6 +1047,11 @@ namespace playerr.Library
                 "$AlbumArtistNamesJson",
                 JsonSerializer.Serialize(
                     track.AlbumArtistNames ?? Array.Empty<string>()));
+
+            SetParameter(
+                command,
+                "$PhysicalFileIdentity",
+                track.PhysicalFileIdentity);
         }
 
 
@@ -1278,7 +1345,10 @@ namespace playerr.Library
                     ReadNullableString(reader, 23),
 
                 AlbumArtistNames =
-                    ReadStringArray(reader.GetString(24))
+                    ReadStringArray(reader.GetString(24)),
+
+                PhysicalFileIdentity =
+                    ReadNullableString(reader, 26)
             };
         }
 
@@ -1341,6 +1411,8 @@ namespace playerr.Library
 
             public string? ContentHashSha256 { get; init; }
 
+            public string? PhysicalFileIdentity { get; init; }
+
             public List<string> ArtistNames { get; } = new();
 
 
@@ -1354,6 +1426,8 @@ namespace playerr.Library
                     FileOrderNumber = FileOrderNumber,
                     FileSizeBytes = FileSizeBytes,
                     FileLastWriteTimeUtc = FileLastWriteTimeUtc,
+
+                    PhysicalFileIdentity = PhysicalFileIdentity,
 
                     ContentHashSha256 = ContentHashSha256,
 

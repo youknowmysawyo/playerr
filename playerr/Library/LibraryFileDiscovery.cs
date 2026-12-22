@@ -24,6 +24,8 @@ namespace playerr.Library
         public long FileSizeBytes { get; init; }
 
         public DateTimeOffset FileLastWriteTimeUtc { get; init; }
+
+        public string PhysicalFileIdentity { get; init; } = string.Empty;
     }
 
 
@@ -156,6 +158,41 @@ namespace playerr.Library
             var errors =
                 new List<LibraryFileDiscoveryError>();
 
+            // Корневая папка тоже не должна быть перенаправлением:
+            // иначе сканирование фактически может выйти за выбранную
+            // пользователем музыкальную папку.
+            try
+            {
+                FileAttributes rootAttributes =
+                    File.GetAttributes(normalizedRoot);
+
+                if ((rootAttributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    AddError(
+                        errors,
+                        normalizedRoot,
+                        "Корневая музыкальная папка является символической " +
+                        "ссылкой или перенаправленным каталогом. " +
+                        "Полная проверка её содержимого невозможна.");
+
+                    return new LibraryFileDiscoveryResult(
+                        discoveredFiles.ToArray(),
+                        errors.ToArray());
+                }
+            }
+            catch (Exception exception) when (
+                IsFileSystemException(exception))
+            {
+                AddError(
+                    errors,
+                    normalizedRoot,
+                    exception);
+
+                return new LibraryFileDiscoveryResult(
+                    discoveredFiles.ToArray(),
+                    errors.ToArray());
+            }
+
             var visitedDirectories =
                 new HashSet<string>(
                     StringComparer.OrdinalIgnoreCase);
@@ -223,12 +260,21 @@ namespace playerr.Library
                                 FileAttributes attributes =
                                     File.GetAttributes(subdirectory);
 
-                                // Не заходим в символические ссылки
-                                // и другие перенаправленные каталоги,
-                                // чтобы избежать циклического обхода.
+                                // Перенаправленный каталог нельзя
+                                // молча пропускать: в нём могут находиться
+                                // записи, которые тогда ошибочно сочтутся
+                                // удалёнными. Фиксируем ошибку, чтобы вся
+                                // синхронизация была отменена.
                                 if ((attributes &
                                      FileAttributes.ReparsePoint) != 0)
                                 {
+                                    AddError(
+                                        errors,
+                                        subdirectory,
+                                        "Вложенная папка является символической " +
+                                        "ссылкой или перенаправленным каталогом. " +
+                                        "Полная проверка её содержимого невозможна.");
+
                                     continue;
                                 }
 
@@ -329,7 +375,11 @@ namespace playerr.Library
                                         fileInfo.Length,
 
                                     FileLastWriteTimeUtc =
-                                        lastWriteUtc
+                                        lastWriteUtc,
+
+                                    PhysicalFileIdentity =
+                                        PhysicalFileIdentityReader.Read(
+                                            normalizedFilePath)
                                 });
                         }
                         catch (Exception exception) when (

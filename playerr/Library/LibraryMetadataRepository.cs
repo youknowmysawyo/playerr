@@ -16,6 +16,9 @@ namespace playerr.Library
         private const string AlbumCatalogVersionKey =
             "AlbumCatalogVersion";
 
+        private const string LastSuccessfulSyncUtcKey =
+            "LastSuccessfulSyncUtc";
+
         private readonly LibraryDatabase _database;
         private readonly object _writeLock;
 
@@ -86,6 +89,71 @@ namespace playerr.Library
 
 
         // ------------------------------------------------------------
+        // ПОЛУЧЕНИЕ ДАТЫ ПОСЛЕДНЕЙ УСПЕШНОЙ СИНХРОНИЗАЦИИ
+        // ------------------------------------------------------------
+
+        public DateTimeOffset? GetLastSuccessfulSyncUtc()
+        {
+            _database.Initialize();
+
+            using SqliteConnection connection =
+                _database.OpenConnection();
+
+            using SqliteCommand command =
+                connection.CreateCommand();
+
+            command.CommandText =
+                """
+                SELECT MetadataValue
+                FROM LibraryMetadata
+                WHERE MetadataKey = $MetadataKey
+                LIMIT 1;
+                """;
+
+            command.Parameters.AddWithValue(
+                "$MetadataKey",
+                LastSuccessfulSyncUtcKey);
+
+            object? result =
+                command.ExecuteScalar();
+
+            if (result == null || result == DBNull.Value)
+                return null;
+
+            string value =
+                Convert.ToString(
+                    result,
+                    CultureInfo.InvariantCulture) ?? string.Empty;
+
+            if (!DateTimeOffset.TryParse(
+                value,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.None,
+                out DateTimeOffset syncTime))
+            {
+                throw new InvalidDataException(
+                    "В базе сохранена некорректная дата последней синхронизации.");
+            }
+
+            return syncTime;
+        }
+
+
+        // ------------------------------------------------------------
+        // СОХРАНЕНИЕ ДАТЫ ПОСЛЕДНЕЙ УСПЕШНОЙ СИНХРОНИЗАЦИИ
+        // ------------------------------------------------------------
+
+        public void SetLastSuccessfulSyncUtc(DateTimeOffset value)
+        {
+            SetMetadataValue(
+                LastSuccessfulSyncUtcKey,
+                value.ToUniversalTime().ToString(
+                    "O",
+                    CultureInfo.InvariantCulture));
+        }
+
+
+        // ------------------------------------------------------------
         // СОХРАНЕНИЕ ВЕРСИИ КАТАЛОГА
         // ------------------------------------------------------------
 
@@ -143,5 +211,49 @@ namespace playerr.Library
                 transaction.Commit();
             }
         }
+        private void SetMetadataValue(
+            string key,
+            string value)
+        {
+            _database.Initialize();
+
+            lock (_writeLock)
+            {
+                using SqliteConnection connection =
+                    _database.OpenConnection();
+
+                using SqliteTransaction transaction =
+                    connection.BeginTransaction();
+
+                using SqliteCommand command =
+                    connection.CreateCommand();
+
+                command.Transaction = transaction;
+                command.CommandText =
+                    """
+                    INSERT INTO LibraryMetadata
+                    (
+                        MetadataKey,
+                        MetadataValue
+                    )
+                    VALUES
+                    (
+                        $MetadataKey,
+                        $MetadataValue
+                    )
+                    ON CONFLICT(MetadataKey)
+                    DO UPDATE SET
+                        MetadataValue = excluded.MetadataValue;
+                    """;
+
+                command.Parameters.AddWithValue("$MetadataKey", key);
+                command.Parameters.AddWithValue("$MetadataValue", value);
+
+                command.ExecuteNonQuery();
+                transaction.Commit();
+            }
+        }
+
+
     }
 }

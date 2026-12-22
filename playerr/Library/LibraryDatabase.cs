@@ -1,7 +1,10 @@
 ﻿
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Data;
 using System.IO;
+using System.Threading;
 using Microsoft.Data.Sqlite;
 
 namespace playerr.Library
@@ -19,12 +22,37 @@ namespace playerr.Library
         // ВЕРСИЯ СХЕМЫ БАЗЫ
         // ------------------------------------------------------------
 
-        private const int CurrentSchemaVersion = 7;
+        private const int CurrentSchemaVersion = 8;
 
         private readonly string _connectionString;
-        private readonly object _initializationLock = new();
+        private readonly string _migrationBackupDirectory;
+        private readonly object _initializationLock;
 
         private volatile bool _isInitialized;
+
+        // Все объекты LibraryDatabase для одного физического файла
+        // используют общее состояние доступа. Это важно, поскольку
+        // интерфейс создаёт несколько экземпляров repositories/database.
+        private sealed class DatabaseAccessState
+        {
+            public object SyncRoot { get; } = new();
+
+            public object InitializationLock { get; } = new();
+
+            public SemaphoreSlim ExclusiveMutex { get; } = new(1, 1);
+
+            public int ActiveConnections;
+
+            public bool ExclusiveAccessRequested;
+
+            public bool ExclusiveAccessHeld;
+        }
+
+        private static readonly ConcurrentDictionary<string, DatabaseAccessState>
+            SharedAccessStates =
+                new(StringComparer.OrdinalIgnoreCase);
+
+        private readonly DatabaseAccessState _accessState;
 
 
         // ------------------------------------------------------------
@@ -35,12 +63,20 @@ namespace playerr.Library
 
 
         public LibraryDatabase()
-            : this(GetDefaultDatabasePath())
+            : this(GetDefaultDatabasePath(), null)
         {
         }
 
 
         public LibraryDatabase(string databasePath)
+            : this(databasePath, null)
+        {
+        }
+
+
+        public LibraryDatabase(
+            string databasePath,
+            string? migrationBackupDirectory)
         {
             if (string.IsNullOrWhiteSpace(databasePath))
             {
@@ -51,6 +87,19 @@ namespace playerr.Library
 
             DatabasePath = Path.GetFullPath(databasePath);
 
+            _migrationBackupDirectory =
+                string.IsNullOrWhiteSpace(migrationBackupDirectory)
+                    ? GetDefaultMigrationBackupDirectory()
+                    : Path.GetFullPath(migrationBackupDirectory);
+
+            _accessState =
+                SharedAccessStates.GetOrAdd(
+                    DatabasePath,
+                    _ => new DatabaseAccessState());
+
+            _initializationLock =
+                _accessState.InitializationLock;
+
             var builder = new SqliteConnectionStringBuilder
             {
                 DataSource = DatabasePath,
@@ -60,6 +109,26 @@ namespace playerr.Library
             };
 
             _connectionString = builder.ToString();
+        }
+
+
+        private static string GetDefaultMigrationBackupDirectory()
+        {
+            string localAppData =
+                Environment.GetFolderPath(
+                    Environment.SpecialFolder.LocalApplicationData);
+
+            if (string.IsNullOrWhiteSpace(localAppData))
+            {
+                throw new InvalidOperationException(
+                    "Не удалось определить папку LocalApplicationData " +
+                    "для резервной копии миграции SQLite.");
+            }
+
+            return Path.Combine(
+                localAppData,
+                "playerr",
+                "Backups");
         }
 
 
@@ -118,7 +187,7 @@ namespace playerr.Library
                 Directory.CreateDirectory(directory);
 
                 using SqliteConnection connection =
-                    OpenConnectionCore();
+                    OpenTrackedConnectionCore();
 
                 // WAL позволяет читать базу параллельно
                 // с последовательной записью.
@@ -140,6 +209,18 @@ namespace playerr.Library
                         $"Версия базы данных {schemaVersion} " +
                         $"новее поддерживаемой версии " +
                         $"{CurrentSchemaVersion}.");
+                }
+
+                // До первой миграции существующей базы создаём полную
+                // резервную копию. Этот этап выполняется при штатной
+                // загрузке библиотеки, ещё до запуска синхронизации.
+                //
+                // Если резервирование не удалось, миграции не начинаются:
+                // существующая схема и данные остаются без изменений.
+                if (schemaVersion > 0 &&
+                    schemaVersion < CurrentSchemaVersion)
+                {
+                    CreatePreMigrationBackup(schemaVersion);
                 }
 
                 // Новая база сначала получает исходную схему v1.
@@ -184,6 +265,11 @@ namespace playerr.Library
                             schemaVersion = 7;
                             break;
 
+                        case 7:
+                            MigrateSchemaV7ToV8(connection);
+                            schemaVersion = 8;
+                            break;
+
                         default:
                             throw new NotSupportedException(
                                 $"Для обновления схемы с версии " +
@@ -214,7 +300,273 @@ namespace playerr.Library
                     "Сначала необходимо вызвать Initialize().");
             }
 
-            return OpenConnectionCore();
+            return OpenTrackedConnectionCore();
+        }
+
+
+        private SqliteConnection OpenTrackedConnectionCore()
+        {
+            lock (_accessState.SyncRoot)
+            {
+                while (_accessState.ExclusiveAccessRequested ||
+                       _accessState.ExclusiveAccessHeld)
+                {
+                    Monitor.Wait(_accessState.SyncRoot);
+                }
+
+                _accessState.ActiveConnections++;
+            }
+
+            try
+            {
+                SqliteConnection connection =
+                    OpenConnectionCore();
+
+                var lease =
+                    new ConnectionAccessLease(this);
+
+                connection.StateChange += (_, args) =>
+                {
+                    if (args.CurrentState == ConnectionState.Closed)
+                        lease.Dispose();
+                };
+
+                return connection;
+            }
+            catch
+            {
+                ReleaseActiveConnection();
+                throw;
+            }
+        }
+
+
+        /// <summary>
+        /// Запрещает открытие новых подключений и ждёт закрытия
+        /// всех существующих. Используется только при атомарной
+        /// замене файла рабочей базы.
+        /// </summary>
+        internal IDisposable AcquireExclusiveAccess()
+        {
+            _accessState.ExclusiveMutex.Wait();
+
+            try
+            {
+                lock (_accessState.SyncRoot)
+                {
+                    _accessState.ExclusiveAccessRequested = true;
+
+                    while (_accessState.ActiveConnections > 0)
+                    {
+                        Monitor.Wait(_accessState.SyncRoot);
+                    }
+
+                    _accessState.ExclusiveAccessHeld = true;
+                }
+
+                return new ExclusiveAccessLease(this);
+            }
+            catch
+            {
+                lock (_accessState.SyncRoot)
+                {
+                    _accessState.ExclusiveAccessRequested = false;
+                    _accessState.ExclusiveAccessHeld = false;
+                    Monitor.PulseAll(_accessState.SyncRoot);
+                }
+
+                _accessState.ExclusiveMutex.Release();
+                throw;
+            }
+        }
+
+
+        /// <summary>
+        /// Завершает WAL-журнал перед заменой основного файла.
+        /// Вызывается только при удержании AcquireExclusiveAccess().
+        /// </summary>
+        internal void CheckpointWal()
+        {
+            using SqliteConnection connection =
+                OpenConnectionCore();
+
+            using SqliteCommand command =
+                connection.CreateCommand();
+
+            command.CommandText =
+                "PRAGMA wal_checkpoint(TRUNCATE);";
+
+            using SqliteDataReader reader =
+                command.ExecuteReader();
+
+            if (!reader.Read())
+            {
+                throw new InvalidOperationException(
+                    "SQLite не вернула результат контрольной точки WAL.");
+            }
+
+            long busy = reader.GetInt64(0);
+
+            if (busy != 0)
+            {
+                throw new IOException(
+                    "Не удалось безопасно завершить WAL-журнал SQLite. " +
+                    "Замена рабочей базы отменена.");
+            }
+        }
+
+
+        /// <summary>
+        /// Создаёт согласованную SQLite-копию текущей базы.
+        /// Операция не меняет исходную базу.
+        /// </summary>
+        internal void BackupTo(string destinationPath)
+        {
+            if (string.IsNullOrWhiteSpace(destinationPath))
+            {
+                throw new ArgumentException(
+                    "Путь резервной копии не может быть пустым.",
+                    nameof(destinationPath));
+            }
+
+            string normalizedDestination =
+                Path.GetFullPath(destinationPath);
+
+            if (string.Equals(
+                normalizedDestination,
+                DatabasePath,
+                StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ArgumentException(
+                    "Резервная копия не может совпадать с рабочей базой.",
+                    nameof(destinationPath));
+            }
+
+            string? directory =
+                Path.GetDirectoryName(normalizedDestination);
+
+            if (string.IsNullOrWhiteSpace(directory))
+            {
+                throw new InvalidOperationException(
+                    "Не удалось определить папку резервной копии.");
+            }
+
+            Directory.CreateDirectory(directory);
+
+            if (File.Exists(normalizedDestination))
+            {
+                throw new IOException(
+                    "Файл резервной копии уже существует.");
+            }
+
+            var destinationBuilder =
+                new SqliteConnectionStringBuilder
+                {
+                    DataSource = normalizedDestination,
+                    Mode = SqliteOpenMode.ReadWriteCreate,
+                    Cache = SqliteCacheMode.Private,
+                    Pooling = false
+                };
+
+            using SqliteConnection source =
+                OpenConnectionCore();
+
+            using SqliteConnection destination =
+                new SqliteConnection(
+                    destinationBuilder.ToString());
+
+            destination.Open();
+
+            source.BackupDatabase(destination);
+        }
+
+
+        private void CreatePreMigrationBackup(int currentSchemaVersion)
+        {
+            Directory.CreateDirectory(_migrationBackupDirectory);
+
+            string fileName =
+                "playerr-before-schema-v" +
+                currentSchemaVersion.ToString() +
+                "-migration-" +
+                DateTime.UtcNow.ToString("yyyyMMdd-HHmmssfff") +
+                "-" +
+                Guid.NewGuid().ToString("N") +
+                ".sqlite3";
+
+            string backupPath =
+                Path.Combine(
+                    _migrationBackupDirectory,
+                    fileName);
+
+            // BackupTo использует SQLite Backup API: копируется согласованное
+            // состояние базы, включая незаписанные страницы WAL.
+            // Рабочая БД открыта только как источник этой операции.
+            BackupTo(backupPath);
+        }
+
+
+        private void ReleaseActiveConnection()
+        {
+            lock (_accessState.SyncRoot)
+            {
+                if (_accessState.ActiveConnections > 0)
+                    _accessState.ActiveConnections--;
+
+                Monitor.PulseAll(_accessState.SyncRoot);
+            }
+        }
+
+
+        private void ReleaseExclusiveAccess()
+        {
+            lock (_accessState.SyncRoot)
+            {
+                _accessState.ExclusiveAccessHeld = false;
+                _accessState.ExclusiveAccessRequested = false;
+
+                Monitor.PulseAll(_accessState.SyncRoot);
+            }
+
+            _accessState.ExclusiveMutex.Release();
+        }
+
+
+        private sealed class ConnectionAccessLease : IDisposable
+        {
+            private LibraryDatabase? _owner;
+
+            public ConnectionAccessLease(LibraryDatabase owner)
+            {
+                _owner = owner;
+            }
+
+            public void Dispose()
+            {
+                LibraryDatabase? owner =
+                    Interlocked.Exchange(ref _owner, null);
+
+                owner?.ReleaseActiveConnection();
+            }
+        }
+
+
+        private sealed class ExclusiveAccessLease : IDisposable
+        {
+            private LibraryDatabase? _owner;
+
+            public ExclusiveAccessLease(LibraryDatabase owner)
+            {
+                _owner = owner;
+            }
+
+            public void Dispose()
+            {
+                LibraryDatabase? owner =
+                    Interlocked.Exchange(ref _owner, null);
+
+                owner?.ReleaseExclusiveAccess();
+            }
         }
 
 
@@ -775,6 +1127,52 @@ namespace playerr.Library
 
                 versionCommand.CommandText =
                     "PRAGMA user_version = 7;";
+
+                versionCommand.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+        }
+
+
+        // ------------------------------------------------------------
+        // МИГРАЦИЯ СХЕМЫ V7 -> V8
+        // ------------------------------------------------------------
+
+        /// <summary>
+        /// Добавляет устойчивую идентичность физического файла.
+        ///
+        /// Значение не зависит от имени, пути и FileOrderNumber,
+        /// поэтому TrackId можно сохранить при переименовании
+        /// и перенумерации файла.
+        /// </summary>
+        private static void MigrateSchemaV7ToV8(
+            SqliteConnection connection)
+        {
+            using SqliteTransaction transaction =
+                connection.BeginTransaction();
+
+            using (SqliteCommand command =
+                connection.CreateCommand())
+            {
+                command.Transaction = transaction;
+
+                command.CommandText =
+                    """
+                    ALTER TABLE Tracks
+                    ADD COLUMN PhysicalFileIdentity TEXT;
+                    """;
+
+                command.ExecuteNonQuery();
+            }
+
+            using (SqliteCommand versionCommand =
+                connection.CreateCommand())
+            {
+                versionCommand.Transaction = transaction;
+
+                versionCommand.CommandText =
+                    "PRAGMA user_version = 8;";
 
                 versionCommand.ExecuteNonQuery();
             }
