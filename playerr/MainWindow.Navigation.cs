@@ -112,7 +112,33 @@ namespace playerr
             {
                 // Сохраняем исходную библиотеку/выдачу для возврата
                 // после закрытия винила.
-                CaptureSearchOrigin();
+                //
+                // Если до нажатия на имя артиста был открыт альбом
+                // из обычной библиотеки, исходный контекст уже известен
+                // через _artistReturnAlbumsMode. Не сохраняем вместо него
+                // внутренний список треков открытого альбома.
+                if (_searchOriginSnapshot == null &&
+                    _isAlbumTracksMode &&
+                    _hasArtistReturnContext &&
+                    !_isSearchMode)
+                {
+                    IList<LibraryItem> originItems =
+                        _artistReturnAlbumsMode ? _albums : _tracks;
+
+                    _searchOriginSnapshot = new SearchOriginSnapshot
+                    {
+                        Items = originItems
+                            .Select(item => CopyLibraryItem(item, true, 1.0))
+                            .ToList(),
+                        AlbumsMode = _artistReturnAlbumsMode,
+                        AlbumTracksMode = false,
+                        AlbumId = null
+                    };
+                }
+                else
+                {
+                    CaptureSearchOrigin();
+                }
 
                 SearchResults results =
                     BuildArtistSearchResults(
