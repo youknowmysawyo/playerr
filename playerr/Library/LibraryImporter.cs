@@ -1991,16 +1991,8 @@ namespace playerr.Library
                     path,
                     out TrackRecord? pathMatch))
                 {
-                    if (!scanned.IsNew)
+                    if (scannedRecord.TrackId == pathMatch.TrackId)
                     {
-                        if (scannedRecord.TrackId != pathMatch.TrackId)
-                        {
-                            throw new InvalidOperationException(
-                                "Сканирование и текущая база содержат " +
-                                "разные TrackId для одного пути:\n" +
-                                scannedRecord.FilePath);
-                        }
-
                         if (!string.IsNullOrWhiteSpace(
                                 pathMatch.PhysicalFileIdentity) &&
                             !string.Equals(
@@ -2016,31 +2008,75 @@ namespace playerr.Library
 
                         existing = pathMatch;
                     }
-                    else if (scannedRecord.TrackId == pathMatch.TrackId)
+                    else if (scanned.IsNew)
                     {
+                        // Новый файл не может унаследовать TrackId только
+                        // потому, что занял путь удалённой композиции.
+                        // В штатной синхронизации устаревшая запись уже
+                        // удалена из staging-базы до вызова импортёра.
                         throw new InvalidOperationException(
-                            "Новый физический файл получил TrackId уже " +
-                            "существующей композиции:\n" +
+                            "Новый физический файл занял путь, который всё ещё " +
+                            "принадлежит другой записи SQLite. " +
+                            "Сопоставление отменено:\n" +
                             scannedRecord.FilePath);
+                    }
+                    else
+                    {
+                        // При перенумерации пути нескольких композиций могут
+                        // сдвинуться одновременно. Текущий путь тогда может
+                        // временно принадлежать другой старой записи.
+                        // Разрешаем такое смещение только если TrackId из
+                        // сканирования однозначно указывает на ту же физическую
+                        // запись по устойчивому Windows File ID.
+                        if (!existingById.TryGetValue(
+                            scannedRecord.TrackId,
+                            out TrackRecord? identityMatch) ||
+                            string.IsNullOrWhiteSpace(
+                                identityMatch.PhysicalFileIdentity) ||
+                            string.IsNullOrWhiteSpace(
+                                scannedRecord.PhysicalFileIdentity) ||
+                            !string.Equals(
+                                identityMatch.PhysicalFileIdentity,
+                                scannedRecord.PhysicalFileIdentity,
+                                StringComparison.OrdinalIgnoreCase))
+                        {
+                            throw new InvalidOperationException(
+                                "Путь композиции занят другой записью, а " +
+                                "физическую идентичность перемещённого файла " +
+                                "не удалось подтвердить:\n" +
+                                scannedRecord.FilePath);
+                        }
+
+                        if (string.Equals(
+                            pathMatch.PhysicalFileIdentity,
+                            scannedRecord.PhysicalFileIdentity,
+                            StringComparison.OrdinalIgnoreCase))
+                        {
+                            throw new InvalidOperationException(
+                                "Один физический файл связан с разными TrackId. " +
+                                "Синхронизация отменена:\n" +
+                                scannedRecord.FilePath);
+                        }
+
+                        existing = identityMatch;
                     }
                 }
 
-                // Если путь изменился, разрешаем сохранить прежний TrackId
-                // только при полном совпадении устойчивой физической
+                // Если путь изменился и не занят другим старым файлом,
+                // сохраняем TrackId только при совпадении физической
                 // идентичности. Само совпадение SHA-256 недостаточно:
                 // независимые физические копии должны оставаться разными.
-                if (existing == null &&
-                    !scanned.IsNew &&
-                    existingById.TryGetValue(
-                        scannedRecord.TrackId,
-                        out TrackRecord? idMatch))
+                if (existing == null && !scanned.IsNew)
                 {
-                    if (string.IsNullOrWhiteSpace(
-                            idMatch.PhysicalFileIdentity) ||
+                    if (!existingById.TryGetValue(
+                        scannedRecord.TrackId,
+                        out TrackRecord? identityMatch) ||
+                        string.IsNullOrWhiteSpace(
+                            identityMatch.PhysicalFileIdentity) ||
                         string.IsNullOrWhiteSpace(
                             scannedRecord.PhysicalFileIdentity) ||
                         !string.Equals(
-                            idMatch.PhysicalFileIdentity,
+                            identityMatch.PhysicalFileIdentity,
                             scannedRecord.PhysicalFileIdentity,
                             StringComparison.OrdinalIgnoreCase))
                     {
@@ -2051,7 +2087,16 @@ namespace playerr.Library
                             scannedRecord.FilePath);
                     }
 
-                    existing = idMatch;
+                    existing = identityMatch;
+                }
+
+                if (scanned.IsNew &&
+                    existingById.ContainsKey(scannedRecord.TrackId))
+                {
+                    throw new InvalidOperationException(
+                        "Новая композиция получила TrackId, который уже " +
+                        "принадлежит другой записи SQLite:\n" +
+                        scannedRecord.FilePath);
                 }
 
                 Guid effectiveTrackId =
