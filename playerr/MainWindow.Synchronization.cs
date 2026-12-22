@@ -349,7 +349,7 @@ namespace playerr
                 SyncStatusText.Text = reason;
 
                 SyncErrorText.Text = string.Empty;
-                SyncErrorText.Visibility = Visibility.Collapsed;
+                SyncErrorScrollViewer.Visibility = Visibility.Collapsed;
 
                 SyncResultPanel.Visibility = Visibility.Collapsed;
 
@@ -422,7 +422,7 @@ namespace playerr
                         result.ErrorMessage ??
                         "Причина ошибки не указана.";
 
-                    SyncErrorText.Visibility = Visibility.Visible;
+                    SyncErrorScrollViewer.Visibility = Visibility.Visible;
                     SyncProgressText.Visibility = Visibility.Collapsed;
 
                     return;
