@@ -87,6 +87,10 @@ namespace LibrarySyncDiagnostics
             }
             finally
             {
+                // Закрываем свободные подключения SQLite до удаления
+                // временных баз, включая файлы тестовых резервных копий.
+                SqliteConnection.ClearAllPools();
+
                 try
                 {
                     Directory.Delete(temporaryRoot, recursive: true);
@@ -382,7 +386,9 @@ namespace LibrarySyncDiagnostics
                 CreateDatabase(testRoot);
 
             var repository = new TrackRepository(database);
-            var synchronizer = new LibrarySynchronizer(database);
+            var synchronizer = new LibrarySynchronizer(
+                database,
+                Path.Combine(testRoot, "Backups"));
 
             LibrarySynchronizationResult firstResult =
                 synchronizer.SynchronizeAsync(musicDirectory)
@@ -808,7 +814,9 @@ namespace LibrarySyncDiagnostics
                 Encoding.ASCII.GetBytes("not a valid WAV file"));
 
             LibrarySynchronizationResult result =
-                new LibrarySynchronizer(database)
+                new LibrarySynchronizer(
+                    database,
+                    Path.Combine(testRoot, "Backups"))
                     .SynchronizeAsync(musicDirectory)
                     .GetAwaiter()
                     .GetResult();
