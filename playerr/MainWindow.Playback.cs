@@ -44,6 +44,7 @@ namespace playerr
         private string? _currentArtworkContentHash;
         private TrackArtworkLoadResult? _pendingTrackArtwork;
         private int _pendingTrackArtworkRequestVersion;
+        private int _artworkRequestVersion;
 
         private const double VolumeRevealZoneWidth = 260.0;
         private const double VolumeRevealZoneHeight = 84.0;
@@ -442,11 +443,17 @@ namespace playerr
             if (!_isSearchMode)
                 CenterButtonText.Text = GetCenterButtonLabel();
 
+            // Версия изображения меняется только после успешного старта
+            // новой композиции. Неудачная попытка переключения не должна
+            // отменять загрузку обложки текущего звучащего трека.
+            int artworkRequestVersion =
+                ++_artworkRequestVersion;
+
             // Чтение тегов, хеширование и декодирование выполняются
             // в фоне и не задерживают запуск аудио.
             _ = UpdateCurrentTrackArtworkAsync(
                 track.FilePath,
-                requestVersion);
+                artworkRequestVersion);
         }
 
 
@@ -544,7 +551,7 @@ namespace playerr
         {
             // При быстром переключении старый запрос не имеет права
             // перезаписывать изображение уже запущенной композиции.
-            if (requestVersion != _playbackRequestVersion)
+            if (requestVersion != _artworkRequestVersion)
                 return;
 
             // Если новая композиция использует уже показанную картинку,
@@ -584,7 +591,7 @@ namespace playerr
             _pendingTrackArtworkRequestVersion = 0;
 
             if (pending == null ||
-                requestVersion != _playbackRequestVersion)
+                requestVersion != _artworkRequestVersion)
             {
                 return;
             }
@@ -599,7 +606,7 @@ namespace playerr
             TrackArtworkLoadResult result,
             int requestVersion)
         {
-            if (requestVersion != _playbackRequestVersion)
+            if (requestVersion != _artworkRequestVersion)
                 return;
 
             if (!result.HasEmbeddedArtwork ||
