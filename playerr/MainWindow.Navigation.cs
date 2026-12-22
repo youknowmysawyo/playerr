@@ -73,6 +73,8 @@ namespace playerr
                 return;
             }
 
+            _isArtistBrowseMode = true;
+
             bool sameArtistSearch =
                 _isSearchMode &&
                 string.Equals(
