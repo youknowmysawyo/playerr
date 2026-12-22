@@ -235,12 +235,23 @@ namespace playerr.Library
                 CreateStagingDatabasePath();
 
             LibraryDatabase? stagingDatabase = null;
+            SqliteConnection? sourceVersionConnection = null;
+            long sourceDataVersion = 0;
             string? backupPath = null;
             bool committed = false;
 
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
+
+                // Сохраняем PRAGMA data_version на том же подключении.
+                // Перед заменой проверим, не успела ли другая операция
+                // изменить рабочую SQLite во время длительного сканирования.
+                sourceVersionConnection =
+                    _database.OpenConnection();
+
+                sourceDataVersion =
+                    ReadDataVersion(sourceVersionConnection);
 
                 Report(
                     progress,
@@ -512,30 +523,56 @@ namespace playerr.Library
 
                 backupPath = completedBackupPath;
 
-                using (_database.AcquireExclusiveAccess())
+                // Репозитории используют тот же lock для всех операций записи.
+                // Поэтому после проверки data_version никакая запись приложения
+                // не сможет вклиниться между проверкой и заменой рабочей базы.
+                lock (LibraryWriteCoordinator.GetLock(
+                    _database.DatabasePath))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
 
-                    // Резервная копия создаётся непосредственно перед
-                    // заменой, когда все подключения рабочей базы закрыты.
-                    _database.BackupTo(completedBackupPath);
+                    long currentDataVersion =
+                        ReadDataVersion(sourceVersionConnection!);
 
-                    cancellationToken.ThrowIfCancellationRequested();
+                    if (currentDataVersion != sourceDataVersion)
+                    {
+                        throw new InvalidOperationException(
+                            "Рабочая музыкальная база изменилась во время " +
+                            "синхронизации. Подготовленная копия не будет " +
+                            "устанавливается поверх новых данных. Повторите проверку.");
+                    }
 
-                    _database.CheckpointWal();
-                    SqliteConnection.ClearAllPools();
-                    DeleteSqliteSidecars(_database.DatabasePath);
+                    // Закрываем контрольное подключение до эксклюзивного
+                    // доступа. После этого все репозитории ждут завершения
+                    // короткой атомарной замены.
+                    sourceVersionConnection.Dispose();
+                    sourceVersionConnection = null;
 
-                    // staging и рабочая база лежат на одном томе.
-                    // File.Replace заменяет файл атомарно; до этого момента
-                    // рабочая база не изменялась.
-                    File.Replace(
-                        stagingPath,
-                        _database.DatabasePath,
-                        destinationBackupFileName: null,
-                        ignoreMetadataErrors: true);
+                    using (_database.AcquireExclusiveAccess())
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
 
-                    committed = true;
+                        // Резервная копия создаётся непосредственно перед
+                        // заменой, когда все подключения рабочей базы закрыты.
+                        _database.BackupTo(completedBackupPath);
+
+                        cancellationToken.ThrowIfCancellationRequested();
+
+                        _database.CheckpointWal();
+                        SqliteConnection.ClearAllPools();
+                        DeleteSqliteSidecars(_database.DatabasePath);
+
+                        // staging и рабочая база лежат на одном томе.
+                        // File.Replace заменяет файл атомарно; до этого момента
+                        // рабочая база не изменялась.
+                        File.Replace(
+                            stagingPath,
+                            _database.DatabasePath,
+                            destinationBackupFileName: null,
+                            ignoreMetadataErrors: true);
+
+                        committed = true;
+                    }
                 }
 
                 Report(
@@ -553,6 +590,8 @@ namespace playerr.Library
             }
             finally
             {
+                sourceVersionConnection?.Dispose();
+
                 if (!committed)
                 {
                     SqliteConnection.ClearAllPools();
@@ -581,6 +620,31 @@ namespace playerr.Library
                     }
                 }
             }
+        }
+
+
+        private static long ReadDataVersion(
+            SqliteConnection connection)
+        {
+            using SqliteCommand command =
+                connection.CreateCommand();
+
+            command.CommandText =
+                "PRAGMA data_version;";
+
+            object? result =
+                command.ExecuteScalar();
+
+            if (result == null ||
+                result == DBNull.Value)
+            {
+                throw new InvalidDataException(
+                    "SQLite не вернула версию данных рабочей базы.");
+            }
+
+            return Convert.ToInt64(
+                result,
+                CultureInfo.InvariantCulture);
         }
 
 
