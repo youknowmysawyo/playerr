@@ -1,4 +1,5 @@
 using playerr.Library;
+using playerr.Controls;
 using System;
 using System.IO;
 using System.Threading;
