@@ -27,6 +27,8 @@ namespace playerr
         private DispatcherTimer? _syncPopupCloseTimer;
         private DispatcherTimer? _libraryReloadTimer;
         private DispatcherTimer? _syncWatcherRetryTimer;
+        private DispatcherTimer? _syncToastTimer;
+        private int _syncToastAnimationVersion;
 
         private bool _librarySyncServicesStarted;
         private bool _librarySyncShuttingDown;
@@ -121,6 +123,8 @@ namespace playerr
             _syncPopupCloseTimer?.Stop();
             _libraryReloadTimer?.Stop();
             _syncWatcherRetryTimer?.Stop();
+            _syncToastTimer?.Stop();
+            _syncToastAnimationVersion++;
 
             if (_libraryFileWatcher != null)
             {
@@ -462,6 +466,8 @@ namespace playerr
 
                 if (result.HasChanges)
                 {
+                    ShowLibrarySynchronizationToast(result);
+
                     _pendingLibraryReload = true;
                     ScheduleLibraryReload();
                 }
@@ -573,6 +579,116 @@ namespace playerr
 
 
         // ------------------------------------------------------------
+        // КОРОТКОЕ УВЕДОМЛЕНИЕ ОБ УСПЕШНОМ ОБНОВЛЕНИИ
+        // ------------------------------------------------------------
+
+        private void ShowLibrarySynchronizationToast(
+            LibrarySynchronizationResult result)
+        {
+            string message =
+                "Медиатека обновлена";
+
+            var details = new System.Collections.Generic.List<string>();
+
+            if (result.AddedTrackCount > 0)
+                details.Add("+" + result.AddedTrackCount + " добавлено");
+
+            if (result.UpdatedTrackCount > 0)
+                details.Add(result.UpdatedTrackCount + " обновлено");
+
+            if (result.RemovedTrackCount > 0)
+                details.Add(result.RemovedTrackCount + " удалено");
+
+            if (details.Count > 0)
+                message += " · " + string.Join(" · ", details);
+
+            SyncToastText.Text = message;
+
+            int animationVersion =
+                ++_syncToastAnimationVersion;
+
+            _syncToastTimer ??=
+                new DispatcherTimer
+                {
+                    Interval = TimeSpan.FromSeconds(3)
+                };
+
+            _syncToastTimer.Tick -=
+                SyncToastTimer_Tick;
+
+            _syncToastTimer.Tick +=
+                SyncToastTimer_Tick;
+
+            _syncToastTimer.Stop();
+
+            SyncToastPanel.BeginAnimation(
+                UIElement.OpacityProperty,
+                null);
+
+            SyncToastPanel.Visibility =
+                Visibility.Visible;
+
+            var fadeIn = new DoubleAnimation
+            {
+                From = 0.0,
+                To = 1.0,
+                Duration = TimeSpan.FromMilliseconds(190),
+                EasingFunction = new CubicEase
+                {
+                    EasingMode = EasingMode.EaseOut
+                }
+            };
+
+            fadeIn.Completed += (_, _) =>
+            {
+                if (animationVersion == _syncToastAnimationVersion)
+                    SyncToastPanel.Opacity = 1.0;
+            };
+
+            SyncToastPanel.BeginAnimation(
+                UIElement.OpacityProperty,
+                fadeIn);
+
+            _syncToastTimer.Start();
+        }
+
+
+        private void SyncToastTimer_Tick(
+            object? sender,
+            EventArgs e)
+        {
+            _syncToastTimer?.Stop();
+
+            int animationVersion =
+                _syncToastAnimationVersion;
+
+            var fadeOut = new DoubleAnimation
+            {
+                From = SyncToastPanel.Opacity,
+                To = 0.0,
+                Duration = TimeSpan.FromMilliseconds(240),
+                EasingFunction = new CubicEase
+                {
+                    EasingMode = EasingMode.EaseInOut
+                }
+            };
+
+            fadeOut.Completed += (_, _) =>
+            {
+                if (animationVersion == _syncToastAnimationVersion)
+                {
+                    SyncToastPanel.Visibility =
+                        Visibility.Collapsed;
+                }
+            };
+
+            SyncToastPanel.BeginAnimation(
+                UIElement.OpacityProperty,
+                fadeOut);
+        }
+
+
+        // ------------------------------------------------------------
         // ОТЛОЖЕННОЕ ОБНОВЛЕНИЕ ИНТЕРФЕЙСА ПОСЛЕ СИНХРОНИЗАЦИИ
         // ------------------------------------------------------------
 
@@ -615,7 +731,13 @@ namespace playerr
                 _isAlbumTracksMode ||
                 _searchBarPinned ||
                 _searchUpdateWorkerRunning ||
-                _isBrakingForListSwitch)
+                _isBrakingForListSwitch ||
+                _renderingScrollActive ||
+                Math.Abs(_scrollVelocity) > 0.1 ||
+                _isSnapping ||
+                _isWaitingToSwitchAfterScroll ||
+                _hasArtistReturnContext ||
+                _transitionCarryOverList)
             {
                 return;
             }
