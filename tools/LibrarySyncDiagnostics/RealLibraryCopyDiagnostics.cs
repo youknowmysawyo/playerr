@@ -33,6 +33,8 @@ namespace LibrarySyncDiagnostics
         private const long RequiredFreeSpaceMarginBytes =
             256L * 1024L * 1024L;
 
+        private const int ExpectedDatabaseSchemaVersion = 8;
+
         private static readonly HashSet<string> SupportedAudioExtensions =
             new(StringComparer.OrdinalIgnoreCase)
             {
@@ -211,6 +213,9 @@ namespace LibrarySyncDiagnostics
             string backupDirectory =
                 Path.Combine(temporaryRoot, "Backups");
 
+            string migrationBackupDirectory =
+                Path.Combine(temporaryRoot, "MigrationBackups");
+
             Directory.CreateDirectory(temporaryRoot);
 
             try
@@ -249,10 +254,49 @@ namespace LibrarySyncDiagnostics
                     sourceDatabasePath,
                     copiedDatabasePath);
 
+                int originalSchemaVersion =
+                    ReadDatabaseSchemaVersion(copiedDatabasePath);
+
                 var copiedDatabase =
-                    new LibraryDatabase(copiedDatabasePath);
+                    new LibraryDatabase(
+                        copiedDatabasePath,
+                        migrationBackupDirectory);
 
                 copiedDatabase.Initialize();
+
+                int migratedSchemaVersion =
+                    ReadDatabaseSchemaVersion(copiedDatabasePath);
+
+                Ensure(
+                    migratedSchemaVersion ==
+                        ExpectedDatabaseSchemaVersion,
+                    "Копия SQLite не перешла на ожидаемую версию схемы v" +
+                    ExpectedDatabaseSchemaVersion.ToString(
+                        CultureInfo.InvariantCulture) +
+                    ".");
+
+                if (originalSchemaVersion > 0 &&
+                    originalSchemaVersion < ExpectedDatabaseSchemaVersion)
+                {
+                    string[] migrationBackups =
+                        Directory.Exists(migrationBackupDirectory)
+                            ? Directory.GetFiles(
+                                migrationBackupDirectory,
+                                "*.sqlite3",
+                                SearchOption.TopDirectoryOnly)
+                            : Array.Empty<string>();
+
+                    Ensure(
+                        migrationBackups.Length == 1,
+                        "Перед миграцией копии SQLite не была создана " +
+                        "отдельная резервная копия.");
+
+                    Ensure(
+                        ReadDatabaseSchemaVersion(migrationBackups[0]) ==
+                            originalSchemaVersion,
+                        "Резервная копия миграции не сохранила исходную " +
+                        "версию схемы SQLite.");
+                }
 
                 IReadOnlyList<TrackRecord> originalDatabaseTracks =
                     new TrackRepository(copiedDatabase)
@@ -1311,6 +1355,23 @@ namespace LibrarySyncDiagnostics
             }
 
             source.BackupDatabase(destination);
+        }
+
+
+        private static int ReadDatabaseSchemaVersion(
+            string databasePath)
+        {
+            using SqliteConnection connection =
+                OpenReadOnlyConnection(databasePath);
+
+            using SqliteCommand command =
+                connection.CreateCommand();
+
+            command.CommandText = "PRAGMA user_version;";
+
+            return Convert.ToInt32(
+                command.ExecuteScalar(),
+                CultureInfo.InvariantCulture);
         }
 
 
