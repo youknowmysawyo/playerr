@@ -469,6 +469,16 @@ namespace playerr.Library
 
                 cancellationToken.ThrowIfCancellationRequested();
 
+                // Перед заменой убеждаемся, что исходная папка не изменилась
+                // после первоначального обнаружения и чтения тегов.
+                ValidateSourceSnapshotStillCurrent(
+                    rootDirectory,
+                    recursive,
+                    scanResult,
+                    cancellationToken);
+
+                cancellationToken.ThrowIfCancellationRequested();
+
                 // ----------------------------------------------------
                 // 6. ПРОВЕРКА ЦЕЛОСТНОСТИ ВРЕМЕННОЙ БАЗЫ
                 // ----------------------------------------------------
@@ -497,7 +507,10 @@ namespace playerr.Library
                     progress,
                     "Сохранение обновлённой библиотеки");
 
-                backupPath = CreateBackupPath();
+                string completedBackupPath =
+                    CreateBackupPath();
+
+                backupPath = completedBackupPath;
 
                 using (_database.AcquireExclusiveAccess())
                 {
@@ -505,7 +518,7 @@ namespace playerr.Library
 
                     // Резервная копия создаётся непосредственно перед
                     // заменой, когда все подключения рабочей базы закрыты.
-                    _database.BackupTo(backupPath);
+                    _database.BackupTo(completedBackupPath);
 
                     cancellationToken.ThrowIfCancellationRequested();
 
@@ -536,7 +549,7 @@ namespace playerr.Library
                     updatedTrackCount,
                     staleTrackIds.Length,
                     unchangedTrackCount,
-                    backupPath);
+                    completedBackupPath);
             }
             finally
             {
@@ -703,6 +716,92 @@ namespace playerr.Library
 
             cancellationToken.ThrowIfCancellationRequested();
             transaction.Commit();
+        }
+
+
+        // ------------------------------------------------------------
+        // ПОВТОРНАЯ ПРОВЕРКА ИСХОДНОЙ ПАПКИ
+        // ------------------------------------------------------------
+
+        private static void ValidateSourceSnapshotStillCurrent(
+            string rootDirectory,
+            bool recursive,
+            LibraryScanResult scanResult,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            LibraryFileDiscoveryResult finalDiscovery =
+                new LibraryFileDiscovery().Discover(
+                    rootDirectory,
+                    recursive,
+                    cancellationToken);
+
+            if (finalDiscovery.Errors.Count > 0)
+            {
+                string details =
+                    string.Join(
+                        Environment.NewLine,
+                        finalDiscovery.Errors
+                            .Take(8)
+                            .Select(error =>
+                                error.Path + " — " + error.Message));
+
+                throw new InvalidOperationException(
+                    "При контрольной проверке обнаружены ошибки доступа " +
+                    "к музыкальной папке. Рабочая база не изменена." +
+                    Environment.NewLine +
+                    Environment.NewLine +
+                    details);
+            }
+
+            var scannedByPath =
+                scanResult.Tracks.ToDictionary(
+                    item => Path.GetFullPath(item.Track.FilePath),
+                    item => item,
+                    StringComparer.OrdinalIgnoreCase);
+
+            if (finalDiscovery.Files.Count != scannedByPath.Count)
+            {
+                throw new IOException(
+                    "Состав музыкальной папки изменился во время синхронизации. " +
+                    "Рабочая база не изменена. Повторите проверку.");
+            }
+
+            foreach (DiscoveredAudioFile currentFile
+                in finalDiscovery.Files)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                string currentPath =
+                    Path.GetFullPath(currentFile.FilePath);
+
+                if (!scannedByPath.TryGetValue(
+                    currentPath,
+                    out LibraryScannedTrack? scanned))
+                {
+                    throw new IOException(
+                        "Во время синхронизации появился или переместился файл: " +
+                        currentFile.FilePath +
+                        ". Рабочая база не изменена.");
+                }
+
+                TrackRecord scannedTrack =
+                    scanned.Track;
+
+                if (!string.Equals(
+                        scannedTrack.PhysicalFileIdentity,
+                        currentFile.PhysicalFileIdentity,
+                        StringComparison.OrdinalIgnoreCase) ||
+                    scannedTrack.FileSizeBytes != currentFile.FileSizeBytes ||
+                    scannedTrack.FileLastWriteTimeUtc?.UtcDateTime !=
+                        currentFile.FileLastWriteTimeUtc.UtcDateTime)
+                {
+                    throw new IOException(
+                        "Файл изменился после чтения. Рабочая база не изменена:\n" +
+                        currentFile.FilePath);
+                }
+            }
         }
 
 
