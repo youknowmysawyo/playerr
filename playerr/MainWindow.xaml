@@ -1070,7 +1070,7 @@
 
         <!-- Полоса длительности на самом нижнем краю окна. -->
         <Grid x:Name="PlaybackTimelineHitArea"
-              Height="20"
+              Height="12"
               HorizontalAlignment="Stretch"
               VerticalAlignment="Bottom"
               Panel.ZIndex="300"
