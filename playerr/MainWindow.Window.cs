@@ -233,6 +233,7 @@ namespace playerr
 
             Point position = e.GetPosition(this);
 
+            UpdateVolumePanelReveal(position);
             UpdateLeftReveal(position);
 
             // Поисковая зона находится сверху по центру.
@@ -870,7 +871,7 @@ namespace playerr
                 IsElementWithin(source, SearchPanel) ||
                 IsElementWithin(source, WindowMenuHost) ||
                 IsElementWithin(source, AlbumCover) ||
-                IsElementWithin(source, VolumeRevealZone) ||
+                IsElementWithin(source, VolumeGlassPanel) ||
                 IsElementWithin(source, PlaybackTimelineHitArea) ||
                 IsInsideButton(source);
 
