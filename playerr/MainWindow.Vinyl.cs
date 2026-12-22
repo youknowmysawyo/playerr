@@ -125,15 +125,21 @@ namespace playerr
                 OpenVinyl();
         }
 
-        private void OpenVinyl()
+        private void OpenVinyl(bool restoreClosedList = false)
         {
             _closeTimer.Stop();
             CancelPendingVinylClose();
-            _restoreSearchOriginAfterVinylClose = false;
-            _searchClosingWithVinyl = false;
 
             if (_isVinylOpen && !_isVinylClosing)
                 return;
+
+            if (restoreClosedList)
+                RestoreClosedVinylListContext();
+            else
+                _closedVinylListContext = null;
+
+            _restoreSearchOriginAfterVinylClose = false;
+            _searchClosingWithVinyl = false;
 
             bool wasClosing = _isVinylClosing;
 
@@ -156,6 +162,236 @@ namespace playerr
                 reverseFromActiveMotion: wasClosing);
         }
 
+        private void CaptureClosedVinylListContext()
+        {
+            SaveCurrentListPosition();
+
+            List<LibraryItem> searchTracks =
+                _searchTrackResults
+                    .Select(item => CopyLibraryItem(item, true, 1.0))
+                    .ToList();
+
+            List<LibraryItem> searchAlbums =
+                _searchAlbumResults
+                    .Select(item => CopyLibraryItem(item, true, 1.0))
+                    .ToList();
+
+            List<LibraryItem> albumTracks =
+                _currentAlbumTracks
+                    .Select(item => CopyLibraryItem(item, true, 1.0))
+                    .ToList();
+
+            _closedVinylListContext = new VinylListContextSnapshot
+            {
+                AlbumsMode = _isAlbumsMode,
+                AlbumTracksMode = _isAlbumTracksMode,
+                AlbumId = _openAlbumId,
+
+                IsSearchMode = _isSearchMode,
+                IsArtistBrowseMode = _isArtistBrowseMode,
+                SearchArtistId = _searchArtistId,
+                SearchArtistName = _searchArtistName,
+                SearchShowsAlbums = _searchShowsAlbums,
+
+                SearchTrackResults = searchTracks,
+                SearchAlbumResults = searchAlbums,
+                CurrentAlbumTracks = albumTracks,
+
+                HasArtistReturnContext = _hasArtistReturnContext,
+                ArtistReturnAlbumsMode = _artistReturnAlbumsMode,
+
+                HasSearchAlbumReturnContext = _hasSearchAlbumReturnContext,
+                SearchAlbumReturnArtistId = _searchAlbumReturnArtistId,
+                SearchAlbumReturnArtistName = _searchAlbumReturnArtistName,
+                SearchAlbumReturnShowsAlbums = _searchAlbumReturnShowsAlbums,
+                SearchAlbumReturnTrackResults =
+                    _searchAlbumReturnTrackResults
+                        .Select(item => CopyLibraryItem(item, true, 1.0))
+                        .ToList(),
+                SearchAlbumReturnAlbumResults =
+                    _searchAlbumReturnAlbumResults
+                        .Select(item => CopyLibraryItem(item, true, 1.0))
+                        .ToList(),
+
+                SearchOrigin = CloneSearchOriginSnapshot(_searchOriginSnapshot),
+
+                CurrentSearchQuery = _currentSearchQuery,
+                PendingSearchQuery = _pendingSearchQuery,
+                LastAppliedSearchQuery = _lastAppliedSearchQuery,
+
+                ActiveOffset = GetCurrentStoredOffset(),
+                TracksListOffset = _tracksListOffset,
+                AlbumsListOffset = _albumsListOffset,
+                SearchTrackListOffset = _searchTrackListOffset,
+                SearchAlbumListOffset = _searchAlbumListOffset,
+                AlbumListOffsets =
+                    new Dictionary<string, double>(
+                        _albumListOffsets,
+                        StringComparer.OrdinalIgnoreCase)
+            };
+        }
+
+
+        private SearchOriginSnapshot? CloneSearchOriginSnapshot(
+            SearchOriginSnapshot? source)
+        {
+            if (source == null)
+                return null;
+
+            return new SearchOriginSnapshot
+            {
+                Items = source.Items
+                    .Select(item => CopyLibraryItem(item, true, 1.0))
+                    .ToList(),
+                AlbumsMode = source.AlbumsMode,
+                AlbumTracksMode = source.AlbumTracksMode,
+                AlbumId = source.AlbumId,
+                HasArtistReturnContext = source.HasArtistReturnContext,
+                ArtistReturnAlbumsMode = source.ArtistReturnAlbumsMode,
+                HasSearchAlbumReturnContext = source.HasSearchAlbumReturnContext,
+                SearchAlbumReturnArtistId = source.SearchAlbumReturnArtistId,
+                SearchAlbumReturnArtistName = source.SearchAlbumReturnArtistName,
+                SearchAlbumReturnShowsAlbums = source.SearchAlbumReturnShowsAlbums,
+                SearchAlbumReturnTrackResults =
+                    source.SearchAlbumReturnTrackResults
+                        .Select(item => CopyLibraryItem(item, true, 1.0))
+                        .ToList(),
+                SearchAlbumReturnAlbumResults =
+                    source.SearchAlbumReturnAlbumResults
+                        .Select(item => CopyLibraryItem(item, true, 1.0))
+                        .ToList()
+            };
+        }
+
+
+        private void RestoreClosedVinylListContext()
+        {
+            VinylListContextSnapshot? snapshot =
+                _closedVinylListContext;
+
+            if (snapshot == null)
+                return;
+
+            _closedVinylListContext = null;
+
+            _tracksListOffset = snapshot.TracksListOffset;
+            _albumsListOffset = snapshot.AlbumsListOffset;
+            _searchTrackListOffset = snapshot.SearchTrackListOffset;
+            _searchAlbumListOffset = snapshot.SearchAlbumListOffset;
+
+            _albumListOffsets.Clear();
+            foreach (var offset in snapshot.AlbumListOffsets)
+                _albumListOffsets[offset.Key] = offset.Value;
+
+            _searchTrackResults = snapshot.SearchTrackResults;
+            _searchAlbumResults = snapshot.SearchAlbumResults;
+            _currentAlbumTracks = snapshot.CurrentAlbumTracks;
+
+            _isSearchMode = snapshot.IsSearchMode;
+            _isArtistBrowseMode = snapshot.IsArtistBrowseMode;
+            _searchArtistId = snapshot.SearchArtistId;
+            _searchArtistName = snapshot.SearchArtistName;
+            _searchShowsAlbums = snapshot.SearchShowsAlbums;
+
+            _isAlbumsMode = snapshot.AlbumsMode;
+            _isAlbumTracksMode = snapshot.AlbumTracksMode;
+            _openAlbumId = snapshot.AlbumId;
+
+            _hasArtistReturnContext = snapshot.HasArtistReturnContext;
+            _artistReturnAlbumsMode = snapshot.ArtistReturnAlbumsMode;
+
+            _hasSearchAlbumReturnContext =
+                snapshot.HasSearchAlbumReturnContext;
+            _searchAlbumReturnArtistId =
+                snapshot.SearchAlbumReturnArtistId;
+            _searchAlbumReturnArtistName =
+                snapshot.SearchAlbumReturnArtistName;
+            _searchAlbumReturnShowsAlbums =
+                snapshot.SearchAlbumReturnShowsAlbums;
+            _searchAlbumReturnTrackResults =
+                snapshot.SearchAlbumReturnTrackResults;
+            _searchAlbumReturnAlbumResults =
+                snapshot.SearchAlbumReturnAlbumResults;
+
+            _searchOriginSnapshot = snapshot.SearchOrigin;
+
+            _currentSearchQuery = snapshot.CurrentSearchQuery;
+            _pendingSearchQuery = snapshot.PendingSearchQuery;
+            _lastAppliedSearchQuery = snapshot.LastAppliedSearchQuery;
+
+            _transitionCarryOverList = false;
+
+            IList<LibraryItem> targetItems;
+
+            if (_isSearchMode)
+            {
+                targetItems = _searchShowsAlbums
+                    ? _searchAlbumResults
+                    : _searchTrackResults;
+
+                _isAlbumsMode = false;
+                _isAlbumTracksMode = false;
+                _openAlbumId = null;
+                _currentAlbumTracks = new List<LibraryItem>();
+            }
+            else if (_isAlbumTracksMode)
+            {
+                targetItems = _currentAlbumTracks;
+                _isAlbumsMode = false;
+            }
+            else
+            {
+                targetItems = _isAlbumsMode
+                    ? _albums
+                    : _tracks;
+
+                _isAlbumTracksMode = false;
+                _openAlbumId = null;
+                _currentAlbumTracks = new List<LibraryItem>();
+            }
+
+            if (targetItems.Count == 0)
+                return;
+
+            TrackList.ItemsSource = targetItems;
+            TrackList.UpdateLayout();
+
+            ArcTrackPanel? panel =
+                FindVisualChild<ArcTrackPanel>(TrackList);
+
+            if (panel != null)
+            {
+                panel.BeginAnimation(
+                    ArcTrackPanel.VerticalOffsetProperty,
+                    null);
+
+                double restoredOffset =
+                    ClampListOffset(
+                        snapshot.ActiveOffset,
+                        targetItems.Count,
+                        panel);
+
+                panel.VerticalOffset = restoredOffset;
+                StoreCurrentListOffset(restoredOffset);
+
+                double spacing =
+                    (panel.EndY - panel.StartY) / 6.0;
+
+                _closedListFirstVisibleIndex =
+                    spacing > 0
+                        ? Math.Max(
+                            0,
+                            (int)Math.Floor(
+                                restoredOffset / spacing + 0.000001))
+                        : 0;
+
+                _hasClosedListFirstVisibleIndex = true;
+            }
+
+            CenterButtonText.Text = GetCenterButtonLabel();
+        }
+
+
         private void CloseVinyl(bool duringListTransition = false)
         {
             _closeTimer.Stop();
@@ -165,6 +401,11 @@ namespace playerr
             {
                 return;
             }
+
+            // Сохраняем именно тот список и тот режим, которые пользователь
+            // видел в момент закрытия. Это не зависит от того, является ли
+            // список общей библиотекой, альбомом, артистом или поиском.
+            CaptureClosedVinylListContext();
 
             // Поисковая строка является частью открытой поисковой пластинки.
             // Поэтому при любом закрытии такой пластинки скрываем строку,
