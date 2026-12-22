@@ -70,9 +70,7 @@ namespace playerr.Audio
         /// </summary>
         public async Task PlayAsync(
             string filePath,
-            CancellationToken cancellationToken = default,
-            Action? onFadeOutStarted = null,
-            Action? onFadeInStarted = null)
+            CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(filePath))
             {
@@ -96,7 +94,7 @@ namespace playerr.Audio
             {
                 ThrowIfDisposed();
 
-                await ReleaseCurrentPlaybackAsync(onFadeOutStarted);
+                await ReleaseCurrentPlaybackAsync();
 
                 AudioFileReader? newAudioFile = null;
                 WasapiPlayer? newOutputDevice = null;
@@ -131,8 +129,6 @@ namespace playerr.Audio
                     // Владение ресурсами передано полям сервиса.
                     newAudioFile = null;
                     newOutputDevice = null;
-
-                    onFadeInStarted?.Invoke();
 
                     await FadeVolumeAsync(
                         _audioFile!,
@@ -330,8 +326,7 @@ namespace playerr.Audio
         }
 
 
-        private async Task ReleaseCurrentPlaybackAsync(
-            Action? onFadeOutStarted = null)
+        private async Task ReleaseCurrentPlaybackAsync()
         {
             WasapiPlayer? outputDevice = _outputDevice;
             AudioFileReader? audioFile = _audioFile;
@@ -347,8 +342,6 @@ namespace playerr.Audio
                 if (audioFile != null &&
                     outputDevice?.PlaybackState == PlaybackState.Playing)
                 {
-                    onFadeOutStarted?.Invoke();
-
                     await FadeVolumeAsync(
                         audioFile,
                         audioFile.Volume,
