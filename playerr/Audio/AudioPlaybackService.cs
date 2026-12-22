@@ -417,9 +417,28 @@ namespace playerr.Audio
                     .ConfigureAwait(false);
 
                 float linearProgress = (float)step / steps;
-                float easedProgress =
-                    linearProgress * linearProgress *
-                    (3.0f - 2.0f * linearProgress);
+                float easedProgress;
+
+                // Повторяем CubicEase с EaseInOut, который используется
+                // для обложки: визуальный масштаб и громкость проходят
+                // переход с одинаковым темпом.
+                if (linearProgress < 0.5f)
+                {
+                    float doubledProgress = linearProgress * 2.0f;
+                    easedProgress =
+                        0.5f * doubledProgress *
+                        doubledProgress * doubledProgress;
+                }
+                else
+                {
+                    float doubledRemaining =
+                        (1.0f - linearProgress) * 2.0f;
+
+                    easedProgress =
+                        1.0f -
+                        0.5f * doubledRemaining *
+                        doubledRemaining * doubledRemaining;
+                }
 
                 float volume =
                     startVolume +
