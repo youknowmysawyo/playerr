@@ -30,7 +30,8 @@ namespace playerr
         {
             e.Handled = true;
 
-            await OpenAlbumAsync(_coverAlbumId);
+            if (!string.IsNullOrWhiteSpace(_coverAlbumId))
+                await OpenAlbumAsync(_coverAlbumId);
         }
 
         private async void LibraryItem_Click(
@@ -57,6 +58,124 @@ namespace playerr
                 await StartPlaybackFromClickedItemAsync(item);
             }
         }
+
+        private async Task OpenArtistAsync(
+            string artistId,
+            string artistName,
+            bool showAlbums)
+        {
+            if (!Guid.TryParse(artistId, out _) ||
+                string.IsNullOrWhiteSpace(artistName) ||
+                _isSwitchingList ||
+                _isWaitingToSwitchAfterScroll ||
+                _transitionCarryOverList)
+            {
+                return;
+            }
+
+            bool sameArtistSearch =
+                _isSearchMode &&
+                string.Equals(
+                    _searchArtistId,
+                    artistId,
+                    StringComparison.OrdinalIgnoreCase);
+
+            if (sameArtistSearch &&
+                _searchShowsAlbums == showAlbums)
+            {
+                if (_isVinylClosing)
+                {
+                    OpenVinyl();
+                    await WaitForVinylMotionAsync();
+                }
+                else if (!_isVinylOpen)
+                {
+                    OpenVinyl();
+                }
+                else if (_isVinylAnimating)
+                {
+                    await WaitForVinylMotionAsync();
+                }
+
+                return;
+            }
+
+            List<LibraryItem> artistTracks;
+            List<LibraryItem> artistAlbums;
+
+            if (sameArtistSearch)
+            {
+                artistTracks = _searchTrackResults;
+                artistAlbums = _searchAlbumResults;
+            }
+            else
+            {
+                // Сохраняем исходную библиотеку/выдачу для возврата
+                // после закрытия винила.
+                CaptureSearchOrigin();
+
+                SearchResults results =
+                    BuildArtistSearchResults(
+                        artistId,
+                        artistName);
+
+                artistTracks = results.TrackResults;
+                artistAlbums = results.AlbumResults;
+            }
+
+            IList<LibraryItem> targetItems =
+                showAlbums ? artistAlbums : artistTracks;
+
+            if (targetItems.Count == 0)
+                return;
+
+            if (_isVinylClosing)
+            {
+                OpenVinyl();
+                await WaitForVinylMotionAsync();
+            }
+            else if (_isVinylOpen && _isVinylAnimating)
+            {
+                await WaitForVinylMotionAsync();
+            }
+
+            if (_isVinylOpen &&
+                !_isVinylClosing &&
+                !_isVinylAnimating)
+            {
+                await SwitchListAsync(
+                    targetItems,
+                    targetAlbumsMode: false,
+                    targetAlbumTracksMode: false,
+                    targetAlbumId: null,
+                    targetSearchMode: true,
+                    targetSearchArtistId: artistId,
+                    targetSearchAlbumsMode: showAlbums,
+                    resetSearchOffsets: !sameArtistSearch,
+                    targetSearchTrackResults: artistTracks,
+                    targetSearchAlbumResults: artistAlbums,
+                    targetSearchArtistName: artistName);
+
+                return;
+            }
+
+            ApplyListImmediately(
+                targetItems,
+                targetAlbumsMode: false,
+                targetAlbumTracksMode: false,
+                targetAlbumId: null,
+                targetSearchMode: true,
+                targetSearchArtistId: artistId,
+                targetSearchAlbumsMode: showAlbums,
+                resetSearchOffsets: !sameArtistSearch,
+                targetSearchTrackResults: artistTracks,
+                targetSearchAlbumResults: artistAlbums,
+                targetSearchArtistName: artistName);
+
+            if (!_isVinylOpen)
+                OpenVinyl();
+        }
+
 
         private async Task OpenAlbumAsync(string albumId)
         {
@@ -328,7 +447,12 @@ namespace playerr
                 return _searchShowsAlbums ? "TRACKS" : "ALBUMS";
             }
 
-            return _isAlbumsMode ? "ALBUMS" : "THE STROKES";
+            if (_isAlbumsMode)
+                return "ALBUMS";
+
+            return string.IsNullOrWhiteSpace(_currentPlaybackArtistName)
+                ? "THE STROKES"
+                : _currentPlaybackArtistName.ToUpperInvariant();
         }
 
         private void ApplyListImmediately(
