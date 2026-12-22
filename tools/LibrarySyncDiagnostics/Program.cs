@@ -436,6 +436,9 @@ namespace LibrarySyncDiagnostics
             var expectedAlbumLinks =
                 new Dictionary<Guid, string>();
 
+            var expectedAlbumArtistLinks =
+                new Dictionary<Guid, string>();
+
             var expectedOverrides =
                 new Dictionary<Guid, string>();
 
@@ -471,6 +474,11 @@ namespace LibrarySyncDiagnostics
 
                 expectedAlbumLinks[track.TrackId] =
                     ReadAlbumTrackSignature(
+                        database,
+                        track.TrackId);
+
+                expectedAlbumArtistLinks[track.TrackId] =
+                    ReadAlbumArtistSignature(
                         database,
                         track.TrackId);
 
@@ -611,6 +619,12 @@ namespace LibrarySyncDiagnostics
                     oldNumber + ".");
 
                 Ensure(
+                    ReadAlbumArtistSignature(database, trackId) ==
+                        expectedAlbumArtistLinks[trackId],
+                    "Связь альбома с исполнителем изменилась у прежнего трека №" +
+                    oldNumber + ".");
+
+                Ensure(
                     ReadMetadataOverrideSignature(database, trackId) ==
                         expectedOverrides[trackId],
                     "Пользовательские переопределения изменились у прежнего трека №" +
@@ -656,6 +670,7 @@ namespace LibrarySyncDiagnostics
             command.CommandText =
                 """
                 SELECT
+                    TrackArtistId,
                     ArtistId,
                     Position,
                     COALESCE(CreditName, '')
@@ -675,9 +690,62 @@ namespace LibrarySyncDiagnostics
             {
                 values.Add(
                     reader.GetString(0) + "|" +
-                    reader.GetInt32(1).ToString(
+                    reader.GetString(1) + "|" +
+                    reader.GetInt32(2).ToString(
                         CultureInfo.InvariantCulture) + "|" +
-                    reader.GetString(2));
+                    reader.GetString(3));
+            }
+
+            return string.Join(";", values);
+        }
+
+
+        private static string ReadAlbumArtistSignature(
+            LibraryDatabase database,
+            Guid trackId)
+        {
+            var values = new List<string>();
+
+            using SqliteConnection connection =
+                database.OpenConnection();
+
+            using SqliteCommand command =
+                connection.CreateCommand();
+
+            command.CommandText =
+                """
+                SELECT
+                    AA.AlbumId,
+                    AA.AlbumArtistId,
+                    AA.ArtistId,
+                    AA.Position,
+                    COALESCE(AA.CreditName, '')
+                FROM AlbumArtists AA
+                WHERE AA.AlbumId IN
+                (
+                    SELECT AlbumId
+                    FROM AlbumTracks
+                    WHERE TrackId = $TrackId
+                )
+                ORDER BY AA.AlbumId, AA.Position;
+                """;
+
+            command.Parameters.AddWithValue(
+                "$TrackId",
+                trackId.ToString("D"));
+
+            using SqliteDataReader reader =
+                command.ExecuteReader();
+
+            while (reader.Read())
+            {
+                values.Add(
+                    reader.GetString(0) + "|" +
+                    reader.GetString(1) + "|" +
+                    reader.GetString(2) + "|" +
+                    reader.GetInt32(3).ToString(
+                        CultureInfo.InvariantCulture) + "|" +
+                    reader.GetString(4));
             }
 
             return string.Join(";", values);
