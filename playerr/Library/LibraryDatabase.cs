@@ -19,7 +19,7 @@ namespace playerr.Library
         // ВЕРСИЯ СХЕМЫ БАЗЫ
         // ------------------------------------------------------------
 
-        private const int CurrentSchemaVersion = 7;
+        private const int CurrentSchemaVersion = 8;
 
         private readonly string _connectionString;
         private readonly object _initializationLock = new();
@@ -182,6 +182,11 @@ namespace playerr.Library
                         case 6:
                             MigrateSchemaV6ToV7(connection);
                             schemaVersion = 7;
+                            break;
+
+                        case 7:
+                            MigrateSchemaV7ToV8(connection);
+                            schemaVersion = 8;
                             break;
 
                         default:
@@ -775,6 +780,52 @@ namespace playerr.Library
 
                 versionCommand.CommandText =
                     "PRAGMA user_version = 7;";
+
+                versionCommand.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+        }
+
+
+        // ------------------------------------------------------------
+        // МИГРАЦИЯ СХЕМЫ V7 -> V8
+        // ------------------------------------------------------------
+
+        /// <summary>
+        /// Добавляет устойчивую идентичность физического файла.
+        ///
+        /// Значение не зависит от имени, пути и FileOrderNumber,
+        /// поэтому TrackId можно сохранить при переименовании
+        /// и перенумерации файла.
+        /// </summary>
+        private static void MigrateSchemaV7ToV8(
+            SqliteConnection connection)
+        {
+            using SqliteTransaction transaction =
+                connection.BeginTransaction();
+
+            using (SqliteCommand command =
+                connection.CreateCommand())
+            {
+                command.Transaction = transaction;
+
+                command.CommandText =
+                    """
+                    ALTER TABLE Tracks
+                    ADD COLUMN PhysicalFileIdentity TEXT;
+                    """;
+
+                command.ExecuteNonQuery();
+            }
+
+            using (SqliteCommand versionCommand =
+                connection.CreateCommand())
+            {
+                versionCommand.Transaction = transaction;
+
+                versionCommand.CommandText =
+                    "PRAGMA user_version = 8;";
 
                 versionCommand.ExecuteNonQuery();
             }
