@@ -116,10 +116,13 @@ namespace playerr
             if (!IsPointerInLeftRevealZone())
                 return;
 
-            if (_isVinylClosing ||
-                (!_isVinylOpen && !_isVinylAnimating))
+            if (_isVinylClosing)
             {
                 OpenVinyl();
+            }
+            else if (!_isVinylOpen && !_isVinylAnimating)
+            {
+                OpenVinyl(restoreClosedList: true);
             }
         }
 
