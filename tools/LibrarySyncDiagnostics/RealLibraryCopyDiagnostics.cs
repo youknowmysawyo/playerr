@@ -34,6 +34,8 @@ namespace LibrarySyncDiagnostics
             256L * 1024L * 1024L;
 
         private const int ExpectedDatabaseSchemaVersion = 8;
+        private const string DiagnosticBuildId =
+            "REAL-COPY-MIGRATION-BACKUP-2026-12-22-R1";
 
         private static readonly HashSet<string> SupportedAudioExtensions =
             new(StringComparer.OrdinalIgnoreCase)
@@ -275,6 +277,8 @@ namespace LibrarySyncDiagnostics
                         CultureInfo.InvariantCulture) +
                     ".");
 
+                string migrationBackupStatus;
+
                 if (originalSchemaVersion > 0 &&
                     originalSchemaVersion < ExpectedDatabaseSchemaVersion)
                 {
@@ -291,11 +295,36 @@ namespace LibrarySyncDiagnostics
                         "Перед миграцией копии SQLite не была создана " +
                         "отдельная резервная копия.");
 
+                    int backupSchemaVersion =
+                        ReadDatabaseSchemaVersion(migrationBackups[0]);
+
                     Ensure(
-                        ReadDatabaseSchemaVersion(migrationBackups[0]) ==
-                            originalSchemaVersion,
+                        backupSchemaVersion == originalSchemaVersion,
                         "Резервная копия миграции не сохранила исходную " +
                         "версию схемы SQLite.");
+
+                    string backupRoot =
+                        EnsureTrailingSeparator(migrationBackupDirectory);
+
+                    Ensure(
+                        Path.GetFullPath(migrationBackups[0]).StartsWith(
+                            backupRoot,
+                            StringComparison.OrdinalIgnoreCase),
+                        "Резервная копия миграции создана за пределами " +
+                        "временной папки диагностики.");
+
+                    migrationBackupStatus =
+                        "создана и проверена (исходная схема v" +
+                        backupSchemaVersion.ToString(
+                            CultureInfo.InvariantCulture) +
+                        ")";
+                }
+                else
+                {
+                    migrationBackupStatus =
+                        "не требовалась: исходная база уже имела схему v" +
+                        originalSchemaVersion.ToString(
+                            CultureInfo.InvariantCulture);
                 }
 
                 IReadOnlyList<TrackRecord> originalDatabaseTracks =
@@ -864,7 +893,17 @@ namespace LibrarySyncDiagnostics
                     100);
 
                 return
-                    "Скопировано файлов: " +
+                    "Версия диагностики: " +
+                    DiagnosticBuildId +
+                    "; схема SQLite: v" +
+                    originalSchemaVersion.ToString(
+                        CultureInfo.InvariantCulture) +
+                    " → v" +
+                    migratedSchemaVersion.ToString(
+                        CultureInfo.InvariantCulture) +
+                    "; резервная копия до миграции: " +
+                    migrationBackupStatus +
+                    "; скопировано файлов: " +
                     originalFolderSnapshot.Length.ToString(
                         CultureInfo.InvariantCulture) +
                     "; музыкальных файлов: " +
