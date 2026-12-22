@@ -93,9 +93,12 @@ namespace playerr
             _playbackMonitorTimer?.Stop();
             _volumeSmoothingTimer?.Stop();
 
-            // Результат ещё выполняющейся загрузки больше не должен
-            // запускать звук после закрытия окна.
+            // Результаты незавершённых запросов не должны менять
+            // состояние окна после его закрытия.
             _playbackRequestVersion++;
+            _artworkRequestVersion++;
+            _pendingTrackArtwork = null;
+            _pendingTrackArtworkRequestVersion = 0;
 
             _ = _audioPlaybackService.DisposeAsync();
         }
