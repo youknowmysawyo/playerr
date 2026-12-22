@@ -215,17 +215,10 @@ namespace playerr
                             temporaryPath,
                             imageBytes);
 
-                        try
-                        {
-                            File.Move(
-                                temporaryPath,
-                                cachePath);
-                        }
-                        catch (IOException) when (File.Exists(cachePath))
-                        {
-                            // Другой запрос мог сохранить тот же хеш
-                            // раньше. В таком случае используем готовый файл.
-                        }
+                        File.Move(
+                            temporaryPath,
+                            cachePath,
+                            overwrite: true);
                     }
                     finally
                     {
