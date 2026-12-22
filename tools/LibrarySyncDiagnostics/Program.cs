@@ -1240,41 +1240,84 @@ namespace LibrarySyncDiagnostics
             string linkDirectory =
                 Path.Combine(musicDirectory, "LinkedFolder");
 
-            Directory.CreateDirectory(musicDirectory);
-            Directory.CreateDirectory(targetDirectory);
-
-            CreateDirectoryJunction(
-                linkDirectory,
-                targetDirectory);
-
-            LibraryFileDiscoveryResult discovery =
-                new LibraryFileDiscovery().Discover(musicDirectory);
-
-            Ensure(
-                discovery.Errors.Any(
-                    error => string.Equals(
-                        Path.GetFullPath(error.Path),
-                        Path.GetFullPath(linkDirectory),
-                        StringComparison.OrdinalIgnoreCase)),
-                "Перенаправленная вложенная папка не попала в список ошибок.");
-
             string linkedRoot =
                 Path.Combine(testRoot, "MusicRootLink");
 
-            CreateDirectoryJunction(
-                linkedRoot,
-                targetDirectory);
+            Directory.CreateDirectory(musicDirectory);
+            Directory.CreateDirectory(targetDirectory);
 
-            LibraryFileDiscoveryResult rootDiscovery =
-                new LibraryFileDiscovery().Discover(linkedRoot);
+            try
+            {
+                CreateDirectoryJunction(
+                    linkDirectory,
+                    targetDirectory);
 
-            Ensure(
-                rootDiscovery.Errors.Any(
-                    error => string.Equals(
-                        Path.GetFullPath(error.Path),
-                        Path.GetFullPath(linkedRoot),
-                        StringComparison.OrdinalIgnoreCase)),
-                "Перенаправленная корневая папка не попала в список ошибок.");
+                LibraryFileDiscoveryResult discovery =
+                    new LibraryFileDiscovery().Discover(musicDirectory);
+
+                Ensure(
+                    discovery.Errors.Any(
+                        error => string.Equals(
+                            Path.GetFullPath(error.Path),
+                            Path.GetFullPath(linkDirectory),
+                            StringComparison.OrdinalIgnoreCase)),
+                    "Перенаправленная вложенная папка не попала в список ошибок.");
+
+                CreateDirectoryJunction(
+                    linkedRoot,
+                    targetDirectory);
+
+                LibraryFileDiscoveryResult rootDiscovery =
+                    new LibraryFileDiscovery().Discover(linkedRoot);
+
+                Ensure(
+                    rootDiscovery.Errors.Any(
+                        error => string.Equals(
+                            Path.GetFullPath(error.Path),
+                            Path.GetFullPath(linkedRoot),
+                            StringComparison.OrdinalIgnoreCase)),
+                    "Перенаправленная корневая папка не попала в список ошибок.");
+            }
+            finally
+            {
+                // Junction удаляется как отдельная точка перенаправления.
+                // Содержимое целевой папки не обходится и не удаляется.
+                DeleteDirectoryJunctionIfPresent(linkedRoot);
+                DeleteDirectoryJunctionIfPresent(linkDirectory);
+            }
+        }
+
+
+        private static void DeleteDirectoryJunctionIfPresent(
+            string junctionPath)
+        {
+            FileAttributes attributes;
+
+            try
+            {
+                attributes =
+                    File.GetAttributes(junctionPath);
+            }
+            catch (FileNotFoundException)
+            {
+                return;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                return;
+            }
+
+            if ((attributes & FileAttributes.ReparsePoint) == 0)
+            {
+                throw new InvalidOperationException(
+                    "Отказ от удаления пути, который не является " +
+                    "перенаправлением каталога: " +
+                    junctionPath);
+            }
+
+            // Не используем recursive: true. Удаляется только junction,
+            // а не целевой каталог.
+            Directory.Delete(junctionPath);
         }
 
 
