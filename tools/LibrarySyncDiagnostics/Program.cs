@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Globalization;
 using System.Linq;
@@ -1242,22 +1243,9 @@ namespace LibrarySyncDiagnostics
             Directory.CreateDirectory(musicDirectory);
             Directory.CreateDirectory(targetDirectory);
 
-            try
-            {
-                Directory.CreateSymbolicLink(
-                    linkDirectory,
-                    targetDirectory);
-            }
-            catch (Exception exception) when (
-                exception is UnauthorizedAccessException ||
-                exception is IOException ||
-                exception is PlatformNotSupportedException ||
-                exception is NotSupportedException)
-            {
-                throw new DiagnosticSkippedException(
-                    "Windows не разрешила создать тестовую символическую ссылку: " +
-                    exception.Message);
-            }
+            CreateDirectoryJunction(
+                linkDirectory,
+                targetDirectory);
 
             LibraryFileDiscoveryResult discovery =
                 new LibraryFileDiscovery().Discover(musicDirectory);
@@ -1273,22 +1261,9 @@ namespace LibrarySyncDiagnostics
             string linkedRoot =
                 Path.Combine(testRoot, "MusicRootLink");
 
-            try
-            {
-                Directory.CreateSymbolicLink(
-                    linkedRoot,
-                    targetDirectory);
-            }
-            catch (Exception exception) when (
-                exception is UnauthorizedAccessException ||
-                exception is IOException ||
-                exception is PlatformNotSupportedException ||
-                exception is NotSupportedException)
-            {
-                throw new DiagnosticSkippedException(
-                    "Windows не разрешила создать тестовую ссылку на корневую папку: " +
-                    exception.Message);
-            }
+            CreateDirectoryJunction(
+                linkedRoot,
+                targetDirectory);
 
             LibraryFileDiscoveryResult rootDiscovery =
                 new LibraryFileDiscovery().Discover(linkedRoot);
@@ -1300,6 +1275,82 @@ namespace LibrarySyncDiagnostics
                         Path.GetFullPath(linkedRoot),
                         StringComparison.OrdinalIgnoreCase)),
                 "Перенаправленная корневая папка не попала в список ошибок.");
+        }
+
+
+        private static void CreateDirectoryJunction(
+            string junctionPath,
+            string targetPath)
+        {
+            // Обычные Windows junction (точки соединения каталогов)
+            // также имеют атрибут ReparsePoint, но их создание не требует
+            // привилегии создания символических ссылок.
+            var startInfo = new ProcessStartInfo
+            {
+                FileName =
+                    Environment.GetEnvironmentVariable("ComSpec") ??
+                    "cmd.exe",
+
+                Arguments =
+                    "/d /c mklink /J \"" +
+                    junctionPath +
+                    "\" \"" +
+                    targetPath +
+                    "\"",
+
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+
+            Process? process;
+
+            try
+            {
+                process = Process.Start(startInfo);
+            }
+            catch (Exception exception)
+            {
+                throw new DiagnosticSkippedException(
+                    "Не удалось запустить Windows mklink для создания " +
+                    "тестовой junction: " +
+                    exception.Message);
+            }
+
+            if (process == null)
+            {
+                throw new DiagnosticSkippedException(
+                    "Windows не запустила команду создания тестовой junction.");
+            }
+
+            using (process)
+            {
+                string standardOutput =
+                    process.StandardOutput.ReadToEnd();
+
+                string standardError =
+                    process.StandardError.ReadToEnd();
+
+                process.WaitForExit();
+
+                if (process.ExitCode != 0 ||
+                    !Directory.Exists(junctionPath))
+                {
+                    string details =
+                        string.Join(
+                            Environment.NewLine,
+                            new[] { standardOutput, standardError }
+                                .Where(value =>
+                                    !string.IsNullOrWhiteSpace(value)));
+
+                    throw new DiagnosticSkippedException(
+                        "Windows не разрешила создать тестовую junction." +
+                        (string.IsNullOrWhiteSpace(details)
+                            ? string.Empty
+                            : Environment.NewLine + details));
+                }
+            }
         }
 
 
