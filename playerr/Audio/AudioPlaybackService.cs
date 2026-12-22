@@ -110,6 +110,10 @@ namespace playerr.Audio
                     newOutputDevice =
                         new WasapiPlayerBuilder().Build();
 
+                    // Новая композиция начинает звучать с нулевой громкости,
+                    // после чего плавно выходит на обычный уровень.
+                    openedAudioFile.Volume = 0.0f;
+
                     newOutputDevice.Init(openedAudioFile);
                     newOutputDevice.Play();
 
@@ -120,6 +124,11 @@ namespace playerr.Audio
                     // Владение ресурсами передано полям сервиса.
                     newAudioFile = null;
                     newOutputDevice = null;
+
+                    await FadeVolumeAsync(
+                        _audioFile!,
+                        startVolume: 0.0f,
+                        targetVolume: 1.0f);
                 }
                 catch
                 {
@@ -269,18 +278,32 @@ namespace playerr.Audio
             _audioFile = null;
             _currentFilePath = null;
 
-            // Сначала полностью завершаем аудиопоток, и только после
-            // этого закрываем файл, который он мог читать.
+            // Сначала плавно убираем громкость, затем завершаем
+            // аудиопоток и только после этого закрываем читаемый файл.
             try
             {
-                if (outputDevice != null)
+                if (audioFile != null &&
+                    outputDevice?.PlaybackState == PlaybackState.Playing)
                 {
-                    await outputDevice.DisposeAsync();
+                    await FadeVolumeAsync(
+                        audioFile,
+                        audioFile.Volume,
+                        targetVolume: 0.0f);
                 }
             }
             finally
             {
-                audioFile?.Dispose();
+                try
+                {
+                    if (outputDevice != null)
+                    {
+                        await outputDevice.DisposeAsync();
+                    }
+                }
+                finally
+                {
+                    audioFile?.Dispose();
+                }
             }
         }
 
@@ -306,6 +329,32 @@ namespace playerr.Audio
             {
                 audioFile?.Dispose();
             }
+        }
+
+
+        private static async Task FadeVolumeAsync(
+            AudioFileReader audioFile,
+            float startVolume,
+            float targetVolume)
+        {
+            const int steps = 8;
+            const int delayMilliseconds = 15;
+
+            for (int step = 1; step <= steps; step++)
+            {
+                await Task.Delay(delayMilliseconds);
+
+                float progress = (float)step / steps;
+                float volume =
+                    startVolume +
+                    (targetVolume - startVolume) * progress;
+
+                audioFile.Volume = Math.Clamp(volume, 0.0f, 1.0f);
+            }
+
+            // Фиксируем точное конечное значение, чтобы погрешность
+            // вычислений не оставляла тихий остаточный звук.
+            audioFile.Volume = targetVolume;
         }
 
 
