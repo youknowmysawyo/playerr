@@ -27,6 +27,80 @@
             <GradientStop Color="#101012" Offset="1"/>
         </LinearGradientBrush>
 
+        <LinearGradientBrush x:Key="PlaybackAccentBrush"
+                              StartPoint="0,0"
+                              EndPoint="1,0">
+            <GradientStop Color="#52647D" Offset="0"/>
+            <GradientStop Color="#A34B3D" Offset="1"/>
+        </LinearGradientBrush>
+
+        <Style x:Key="GlassVolumeSliderStyle"
+               TargetType="{x:Type Slider}">
+            <Setter Property="Height" Value="24"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="IsMoveToPointEnabled" Value="True"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type Slider}">
+                        <Grid Height="24"
+                              Background="Transparent">
+                            <Track x:Name="PART_Track"
+                                   VerticalAlignment="Center"
+                                   IsDirectionReversed="{TemplateBinding IsDirectionReversed}">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="Slider.DecreaseLarge"
+                                                  Focusable="False"
+                                                  IsTabStop="False"
+                                                  Background="Transparent"
+                                                  BorderThickness="0">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="{x:Type RepeatButton}">
+                                                <Border Height="2"
+                                                        CornerRadius="1"
+                                                        Background="#E5E5EA"
+                                                        VerticalAlignment="Center"/>
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb x:Name="VolumeSliderThumb"
+                                           Width="10"
+                                           Height="10"
+                                           Focusable="False">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="{x:Type Thumb}">
+                                                <Ellipse Fill="#F0F0F2"
+                                                         Stroke="#FFFFFF"
+                                                         StrokeThickness="0.6"/>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="Slider.IncreaseLarge"
+                                                  Focusable="False"
+                                                  IsTabStop="False"
+                                                  Background="Transparent"
+                                                  BorderThickness="0">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="{x:Type RepeatButton}">
+                                                <Border Height="2"
+                                                        CornerRadius="1"
+                                                        Background="#666671"
+                                                        VerticalAlignment="Center"/>
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="TrackButtonStyle" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
@@ -960,6 +1034,77 @@
                            VerticalAlignment="Center"/>
             </StackPanel>
         </Border>
+
+        <!-- Компактная стеклянная панель громкости появляется при наведении. -->
+        <Grid x:Name="VolumeRevealZone"
+              Width="260"
+              Height="84"
+              HorizontalAlignment="Right"
+              VerticalAlignment="Bottom"
+              Margin="0,0,24,26"
+              Panel.ZIndex="350"
+              Background="Transparent"
+              MouseEnter="VolumeRevealZone_MouseEnter"
+              MouseLeave="VolumeRevealZone_MouseLeave">
+            <Border x:Name="VolumeGlassPanel"
+                    Width="220"
+                    Height="42"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Bottom"
+                    CornerRadius="18"
+                    Background="#29292F"
+                    BorderBrush="#45454D"
+                    BorderThickness="1"
+                    Padding="14,0"
+                    Opacity="0"
+                    RenderTransformOrigin="1,1">
+                <Border.Effect>
+                    <DropShadowEffect Color="#000000"
+                                      BlurRadius="18"
+                                      ShadowDepth="2"
+                                      Opacity="0.28"/>
+                </Border.Effect>
+                <Slider x:Name="VolumeSlider"
+                        Style="{StaticResource GlassVolumeSliderStyle}"
+                        Minimum="0"
+                        Maximum="1"
+                        Value="1"
+                        SmallChange="0.01"
+                        LargeChange="0.08"
+                        VerticalAlignment="Center"
+                        ValueChanged="VolumeSlider_ValueChanged"/>
+            </Border>
+        </Grid>
+
+        <!-- Полоса длительности на самом нижнем краю окна. -->
+        <Grid x:Name="PlaybackTimelineHitArea"
+              Height="20"
+              HorizontalAlignment="Stretch"
+              VerticalAlignment="Bottom"
+              Panel.ZIndex="300"
+              Background="Transparent"
+              Cursor="Hand"
+              Opacity="1"
+              MouseEnter="PlaybackTimelineHitArea_MouseEnter"
+              MouseLeave="PlaybackTimelineHitArea_MouseLeave"
+              MouseLeftButtonDown="PlaybackTimelineHitArea_MouseLeftButtonDown"
+              MouseMove="PlaybackTimelineHitArea_MouseMove"
+              MouseLeftButtonUp="PlaybackTimelineHitArea_MouseLeftButtonUp">
+            <Grid x:Name="PlaybackTimelineTrack"
+                  Height="2"
+                  HorizontalAlignment="Stretch"
+                  VerticalAlignment="Bottom"
+                  ClipToBounds="True"
+                  IsHitTestVisible="False"
+                  SizeChanged="PlaybackTimelineTrack_SizeChanged">
+                <Border Background="#5B5B65"
+                        Opacity="0.50"/>
+                <Border x:Name="PlaybackTimelineProgress"
+                        Width="0"
+                        HorizontalAlignment="Left"
+                        Background="{StaticResource PlaybackAccentBrush}"/>
+            </Grid>
+        </Grid>
     </Grid>
 
 </Window>
