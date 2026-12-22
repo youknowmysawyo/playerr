@@ -1977,6 +1977,10 @@ namespace playerr.Library
             var result =
                 new List<PreparedTrack>(scannedTracks.Count);
 
+            var scannedByTrackId =
+                scannedTracks.ToDictionary(
+                    item => item.Track.TrackId);
+
             var legacyHashCounts =
                 existingById.Values
                     .Where(track =>
@@ -2064,15 +2068,37 @@ namespace playerr.Library
                     }
                     else if (scanned.IsNew)
                     {
-                        // Новый файл не может унаследовать TrackId только
-                        // потому, что занял путь удалённой композиции.
-                        // В штатной синхронизации устаревшая запись уже
-                        // удалена из staging-базы до вызова импортёра.
-                        throw new InvalidOperationException(
-                            "Новый физический файл занял путь, который всё ещё " +
-                            "принадлежит другой записи SQLite. " +
-                            "Сопоставление отменено:\n" +
-                            scannedRecord.FilePath);
+                        // Новый файл может занять прежний путь только тогда,
+                        // когда старый владелец этого пути сам найден в
+                        // текущем сканировании по другому пути и его физическая
+                        // идентичность подтверждена.
+                        //
+                        // В таком случае новый файл получает свой новый
+                        // TrackId, а старый сохраняет собственный TrackId
+                        // на новом пути. Связи между ними не смешиваются.
+                        bool pathOwnerMovesAway =
+                            scannedByTrackId.TryGetValue(
+                                pathMatch.TrackId,
+                                out LibraryScannedTrack? movedOwner) &&
+                            !string.Equals(
+                                NormalizePath(movedOwner.Track.FilePath),
+                                path,
+                                StringComparison.OrdinalIgnoreCase) &&
+                            HasConfirmedIdentity(
+                                pathMatch,
+                                movedOwner.Track);
+
+                        if (!pathOwnerMovesAway)
+                        {
+                            throw new InvalidOperationException(
+                                "Новый файл занял путь старой композиции, " +
+                                "но прежний владелец не найден по другому пути. " +
+                                "Сопоставление отменено:\n" +
+                                scannedRecord.FilePath);
+                        }
+
+                        // Это самостоятельный новый физический файл.
+                        // existing намеренно остаётся null.
                     }
                     else
                     {
