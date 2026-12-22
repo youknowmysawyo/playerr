@@ -272,6 +272,12 @@
                 </Border.Background>
 
                 <Grid>
+                    <Grid.Clip>
+                        <RectangleGeometry Rect="0,0,460,460"
+                                            RadiusX="11"
+                                            RadiusY="11"/>
+                    </Grid.Clip>
+
                     <Image x:Name="AlbumCoverImage"
                            Stretch="UniformToFill"
                            Visibility="Collapsed"
