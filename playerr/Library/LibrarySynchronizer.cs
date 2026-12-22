@@ -155,12 +155,20 @@ namespace playerr.Library
         private const int DeleteChunkSize = 400;
 
         private readonly LibraryDatabase _database;
+        private readonly string? _backupDirectory;
         private readonly SemaphoreSlim _synchronizationGate = new(1, 1);
 
-        public LibrarySynchronizer(LibraryDatabase database)
+        public LibrarySynchronizer(
+            LibraryDatabase database,
+            string? backupDirectory = null)
         {
             _database = database ??
                 throw new ArgumentNullException(nameof(database));
+
+            _backupDirectory =
+                string.IsNullOrWhiteSpace(backupDirectory)
+                    ? null
+                    : Path.GetFullPath(backupDirectory);
         }
 
 
@@ -763,24 +771,33 @@ namespace playerr.Library
         }
 
 
-        private static string CreateBackupPath()
+        private string CreateBackupPath()
         {
-            string localAppData =
-                Environment.GetFolderPath(
-                    Environment.SpecialFolder.LocalApplicationData);
+            string directory;
 
-            if (string.IsNullOrWhiteSpace(localAppData))
+            if (!string.IsNullOrWhiteSpace(_backupDirectory))
             {
-                throw new InvalidOperationException(
-                    "Не удалось определить папку LocalApplicationData " +
-                    "для резервной копии базы.");
+                directory = _backupDirectory;
             }
+            else
+            {
+                string localAppData =
+                    Environment.GetFolderPath(
+                        Environment.SpecialFolder.LocalApplicationData);
 
-            string directory =
-                Path.Combine(
-                    localAppData,
-                    "playerr",
-                    "Backups");
+                if (string.IsNullOrWhiteSpace(localAppData))
+                {
+                    throw new InvalidOperationException(
+                        "Не удалось определить папку LocalApplicationData " +
+                        "для резервной копии базы.");
+                }
+
+                directory =
+                    Path.Combine(
+                        localAppData,
+                        "playerr",
+                        "Backups");
+            }
 
             Directory.CreateDirectory(directory);
 
