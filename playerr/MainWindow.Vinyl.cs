@@ -28,8 +28,6 @@ namespace playerr
         private DateTime _coverMotionStartTime;
         private double _coverMotionDuration;
 
-        // Закрытие ждёт, пока выбранный трек и его изображение будут готовы.
-        private bool _closeAfterArtworkLoad;
 
         // ------------------------------------------------------------
         // ЗАПРОС ЗАКРЫТИЯ ПЛАСТИНКИ
@@ -87,7 +85,6 @@ namespace playerr
             _closeRequestedDuringListSwitch = false;
             _closeAfterScrollBrake = false;
             _isBrakingBeforeVinylClose = false;
-            _closeAfterArtworkLoad = false;
         }
 
         // ------------------------------------------------------------
@@ -431,18 +428,6 @@ namespace playerr
             {
                 return;
             }
-
-            // Не начинаем убирать пластинку, пока не завершилось переключение
-            // композиции и не готова её обложка. Иначе результат загрузки
-            // может попасть уже на открытую часть изображения.
-            if (_isVinylOpen &&
-                (_isPlaybackSelectionPending || _isTrackArtworkLoading))
-            {
-                _closeAfterArtworkLoad = true;
-                return;
-            }
-
-            _closeAfterArtworkLoad = false;
 
             // Сохраняем именно тот список и тот режим, которые пользователь
             // видел в момент закрытия. Это не зависит от того, является ли
@@ -978,41 +963,6 @@ namespace playerr
                 }
             }
         }
-
-        // ------------------------------------------------------------
-        // ЗАВЕРШЕНИЕ ОТЛОЖЕННОГО ЗАКРЫТИЯ ПОСЛЕ ЗАГРУЗКИ ОБЛОЖКИ
-        // ------------------------------------------------------------
-
-        private void ResumeDeferredVinylCloseAfterArtwork()
-        {
-            if (!_closeAfterArtworkLoad ||
-                _isPlaybackSelectionPending ||
-                _isTrackArtworkLoading)
-            {
-                return;
-            }
-
-            _closeAfterArtworkLoad = false;
-
-            if (!_isVinylOpen || _isVinylClosing)
-                return;
-
-            // Если пользователь вернул курсор в одну из зон удержания,
-            // оставляем пластинку открытой. При следующем уходе курсора
-            // сработает обычный таймер автоскрытия.
-            if (VinylPanel.IsMouseOver ||
-                IsPointerInSearchRevealZone() ||
-                IsPointerInLeftRevealZone() ||
-                SearchPanel.IsMouseOver ||
-                SearchTextBox.IsKeyboardFocusWithin ||
-                IsPointerOverAlbumCoverInteractionArea())
-            {
-                return;
-            }
-
-            RequestCloseVinyl();
-        }
-
 
         // ------------------------------------------------------------
         // АВТОСКРЫТИЕ

@@ -43,8 +43,6 @@ namespace playerr
         private string _currentPlaybackArtistName = string.Empty;
         private string? _currentArtworkContentHash;
         private int _artworkRequestVersion;
-        private bool _isPlaybackSelectionPending;
-        private bool _isTrackArtworkLoading;
 
         private const double VolumeRevealZoneWidth = 260.0;
         private const double VolumeRevealZoneHeight = 84.0;
@@ -97,8 +95,6 @@ namespace playerr
             // состояние окна после его закрытия.
             _playbackRequestVersion++;
             _artworkRequestVersion++;
-            _isPlaybackSelectionPending = false;
-            _isTrackArtworkLoading = false;
 
             _ = _audioPlaybackService.DisposeAsync();
         }
@@ -302,7 +298,6 @@ namespace playerr
             Guid trackId = _playbackQueue[queueIndex];
             int previousQueueIndex = _playbackQueueIndex;
             int requestVersion = ++_playbackRequestVersion;
-            _isPlaybackSelectionPending = true;
 
             _playbackQueueIndex = queueIndex;
             _playbackEndTransitionPending = true;
@@ -338,6 +333,15 @@ namespace playerr
                         track.FilePath);
                 }
 
+                // Начинаем извлекать обложку до запуска аудио.
+                // Загрузка и запуск воспроизведения идут параллельно,
+                // поэтому изображение обычно готово ещё до начала ухода винила.
+                int artworkRequestVersion = ++_artworkRequestVersion;
+                Task<TrackArtworkLoadResult> artworkTask =
+                    LoadTrackArtworkAsync(
+                        track.FilePath,
+                        _currentArtworkContentHash);
+
                 await _audioPlaybackService.PlayAsync(track.FilePath);
 
                 if (requestVersion != _playbackRequestVersion)
@@ -345,10 +349,15 @@ namespace playerr
 
                 UpdateNowPlayingDisplay(track, requestVersion);
 
-                // К этому моменту запрос изображения уже запущен.
-                // Снимаем ожидание запуска, но винил всё ещё ждёт саму обложку.
-                _isPlaybackSelectionPending = false;
-                ResumeDeferredVinylCloseAfterArtwork();
+                TrackArtworkLoadResult artworkResult =
+                    await artworkTask;
+
+                if (artworkRequestVersion == _artworkRequestVersion)
+                {
+                    PresentTrackArtworkWhenSafe(
+                        artworkResult,
+                        artworkRequestVersion);
+                }
 
                 _playbackEndTransitionPending = false;
                 _playbackMonitorTimer?.Start();
@@ -361,8 +370,6 @@ namespace playerr
                 if (requestVersion == _playbackRequestVersion)
                 {
                     _playbackEndTransitionPending = false;
-                    _isPlaybackSelectionPending = false;
-                    ResumeDeferredVinylCloseAfterArtwork();
 
                     if (_audioPlaybackService.HasCurrentTrack)
                     {
@@ -454,17 +461,7 @@ namespace playerr
             if (!_isSearchMode)
                 CenterButtonText.Text = GetCenterButtonLabel();
 
-            // Версия изображения меняется только после успешного старта
-            // новой композиции. Неудачная попытка переключения не должна
-            // отменять загрузку обложки текущего звучащего трека.
-            int artworkRequestVersion =
-                ++_artworkRequestVersion;
 
-            // Чтение тегов, хеширование и декодирование выполняются
-            // в фоне и не задерживают запуск аудио.
-            _ = UpdateCurrentTrackArtworkAsync(
-                track.FilePath,
-                artworkRequestVersion);
         }
 
 
@@ -520,54 +517,28 @@ namespace playerr
         }
 
 
-        private async Task UpdateCurrentTrackArtworkAsync(
+        private async Task<TrackArtworkLoadResult> LoadTrackArtworkAsync(
             string filePath,
-            int requestVersion)
+            string? currentContentHash)
         {
-            _isTrackArtworkLoading = true;
-
-            string? currentHash = _currentArtworkContentHash;
-
-            TrackArtworkLoadResult result;
-
             try
             {
-                result = await Task.Run(() =>
+                // Извлечение тегов, хеширование и декодирование выполняются
+                // в фоне и не блокируют интерфейс или запуск воспроизведения.
+                return await Task.Run(() =>
                     TrackArtworkLoader.Load(
                         filePath,
-                        currentHash));
+                        currentContentHash));
             }
             catch
             {
                 // Ошибка чтения обложки не должна влиять на звук.
-                // Но и старую картинку предыдущего трека не оставляем.
-                if (requestVersion != _artworkRequestVersion)
-                    return;
-
-                _isTrackArtworkLoading = false;
-
-                PresentTrackArtworkWhenSafe(
-                    new TrackArtworkLoadResult(
-                        contentHash: null,
-                        image: null,
-                        isSameAsCurrent: false,
-                        hasEmbeddedArtwork: false),
-                    requestVersion);
-
-                ResumeDeferredVinylCloseAfterArtwork();
-                return;
+                return new TrackArtworkLoadResult(
+                    contentHash: null,
+                    image: null,
+                    isSameAsCurrent: false,
+                    hasEmbeddedArtwork: false);
             }
-
-            if (requestVersion != _artworkRequestVersion)
-                return;
-
-            _isTrackArtworkLoading = false;
-
-            PresentTrackArtworkWhenSafe(
-                result,
-                requestVersion);
-
-            ResumeDeferredVinylCloseAfterArtwork();
         }
 
 
