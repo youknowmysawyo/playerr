@@ -22,7 +22,12 @@ namespace playerr
         private int _playbackQueueIndex = -1;
         private int _playbackRequestVersion;
         private bool _playbackEndTransitionPending;
+        private bool _isUpdatingVolumeSlider;
+        private bool _isSeekingPlaybackTimeline;
+        private bool _isPlaybackTimelineHovered;
 
+        private const double VolumePanelAnimationMilliseconds = 170.0;
+        private const double PlaybackTimelineAnimationMilliseconds = 140.0;
         private const double PreviousTrackRestartThresholdSeconds = 2.0;
         private const double PausedCoverScale = 0.975;
 
@@ -39,6 +44,12 @@ namespace playerr
             };
 
             _playbackMonitorTimer.Tick += PlaybackMonitorTimer_Tick;
+
+            _isUpdatingVolumeSlider = true;
+            VolumeSlider.Value = _audioPlaybackService.Volume;
+            _isUpdatingVolumeSlider = false;
+
+            UpdatePlaybackTimeline();
         }
 
 
@@ -106,8 +117,12 @@ namespace playerr
 
             // Открытая пластинка и её список остаются выше скрытых зон:
             // там по-прежнему можно выбирать композиции и прокручивать список.
-            if (IsDescendantOf(source, VinylPanel))
+            if (IsDescendantOf(source, VinylPanel) ||
+                IsDescendantOf(source, VolumeRevealZone) ||
+                IsDescendantOf(source, PlaybackTimelineHitArea))
+            {
                 return;
+            }
 
             Point position = e.GetPosition(this);
 
@@ -276,6 +291,7 @@ namespace playerr
 
                 _playbackEndTransitionPending = false;
                 _playbackMonitorTimer?.Start();
+                UpdatePlaybackTimeline();
 
                 return true;
             }
@@ -344,6 +360,8 @@ namespace playerr
                         false,
                         AudioPlaybackService.ResumeFadeDurationMilliseconds));
             }
+
+            UpdatePlaybackTimeline();
         }
 
 
@@ -400,6 +418,8 @@ namespace playerr
             object? sender,
             EventArgs e)
         {
+            UpdatePlaybackTimeline();
+
             if (_playbackEndTransitionPending)
                 return;
 
@@ -450,6 +470,7 @@ namespace playerr
                 try
                 {
                     await _audioPlaybackService.StopAsync();
+                    UpdatePlaybackTimeline();
                 }
                 catch
                 {
@@ -459,6 +480,238 @@ namespace playerr
 
                 _playbackEndTransitionPending = false;
             }
+        }
+
+
+        // ------------------------------------------------------------
+        // ГРОМКОСТЬ И ПОЛОСА ПРОГРЕССА
+        // ------------------------------------------------------------
+
+        private void VolumeSlider_ValueChanged(
+            object sender,
+            RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_isUpdatingVolumeSlider)
+                return;
+
+            _audioPlaybackService.SetVolume((float)e.NewValue);
+        }
+
+
+        private void VolumeRevealZone_MouseEnter(
+            object sender,
+            MouseEventArgs e)
+        {
+            SetVolumePanelVisible(true);
+        }
+
+
+        private void VolumeRevealZone_MouseLeave(
+            object sender,
+            MouseEventArgs e)
+        {
+            if (VolumeSlider.IsMouseCaptureWithin)
+                return;
+
+            SetVolumePanelVisible(false);
+        }
+
+
+        private void SetVolumePanelVisible(bool visible)
+        {
+            if (VolumeGlassPanel == null)
+                return;
+
+            var animation = new DoubleAnimation(
+                VolumeGlassPanel.Opacity,
+                visible ? 1.0 : 0.0,
+                TimeSpan.FromMilliseconds(VolumePanelAnimationMilliseconds))
+            {
+                EasingFunction = new CubicEase
+                {
+                    EasingMode = EasingMode.EaseInOut
+                }
+            };
+
+            VolumeGlassPanel.BeginAnimation(
+                UIElement.OpacityProperty,
+                animation,
+                HandoffBehavior.SnapshotAndReplace);
+        }
+
+
+        private void PlaybackTimelineHitArea_MouseEnter(
+            object sender,
+            MouseEventArgs e)
+        {
+            _isPlaybackTimelineHovered = true;
+            AnimatePlaybackTimelineThickness(4.0);
+        }
+
+
+        private void PlaybackTimelineHitArea_MouseLeave(
+            object sender,
+            MouseEventArgs e)
+        {
+            if (_isSeekingPlaybackTimeline)
+                return;
+
+            _isPlaybackTimelineHovered = false;
+            AnimatePlaybackTimelineThickness(2.0);
+        }
+
+
+        private void AnimatePlaybackTimelineThickness(double height)
+        {
+            var animation = new DoubleAnimation(
+                PlaybackTimelineTrack.Height,
+                height,
+                TimeSpan.FromMilliseconds(PlaybackTimelineAnimationMilliseconds))
+            {
+                EasingFunction = new CubicEase
+                {
+                    EasingMode = EasingMode.EaseOut
+                }
+            };
+
+            PlaybackTimelineTrack.BeginAnimation(
+                FrameworkElement.HeightProperty,
+                animation,
+                HandoffBehavior.SnapshotAndReplace);
+        }
+
+
+        private void SetPlaybackTimelineVisible(bool visible)
+        {
+            if (PlaybackTimelineHitArea == null)
+                return;
+
+            PlaybackTimelineHitArea.IsHitTestVisible = visible;
+
+            if (!visible && _isSeekingPlaybackTimeline)
+            {
+                _isSeekingPlaybackTimeline = false;
+                if (PlaybackTimelineHitArea.IsMouseCaptured)
+                    PlaybackTimelineHitArea.ReleaseMouseCapture();
+            }
+
+            var animation = new DoubleAnimation(
+                PlaybackTimelineHitArea.Opacity,
+                visible ? 1.0 : 0.0,
+                TimeSpan.FromMilliseconds(180))
+            {
+                EasingFunction = new CubicEase
+                {
+                    EasingMode = EasingMode.EaseInOut
+                }
+            };
+
+            PlaybackTimelineHitArea.BeginAnimation(
+                UIElement.OpacityProperty,
+                animation,
+                HandoffBehavior.SnapshotAndReplace);
+        }
+
+
+        private void PlaybackTimelineTrack_SizeChanged(
+            object sender,
+            SizeChangedEventArgs e)
+        {
+            UpdatePlaybackTimeline();
+        }
+
+
+        private void UpdatePlaybackTimeline()
+        {
+            if (PlaybackTimelineTrack == null ||
+                PlaybackTimelineProgress == null)
+            {
+                return;
+            }
+
+            double progress = 0.0;
+
+            if (_audioPlaybackService.HasCurrentTrack)
+            {
+                TimeSpan duration = _audioPlaybackService.Duration;
+
+                if (duration > TimeSpan.Zero)
+                {
+                    progress = Math.Clamp(
+                        _audioPlaybackService.Position.TotalSeconds /
+                        duration.TotalSeconds,
+                        0.0,
+                        1.0);
+                }
+            }
+
+            PlaybackTimelineProgress.Width =
+                PlaybackTimelineTrack.ActualWidth * progress;
+        }
+
+
+        private void PlaybackTimelineHitArea_MouseLeftButtonDown(
+            object sender,
+            MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+
+            _isSeekingPlaybackTimeline = true;
+            PlaybackTimelineHitArea.CaptureMouse();
+            SeekPlaybackFromPointer(e);
+        }
+
+
+        private void PlaybackTimelineHitArea_MouseMove(
+            object sender,
+            MouseEventArgs e)
+        {
+            if (_isSeekingPlaybackTimeline &&
+                e.LeftButton == MouseButtonState.Pressed)
+            {
+                SeekPlaybackFromPointer(e);
+            }
+        }
+
+
+        private void PlaybackTimelineHitArea_MouseLeftButtonUp(
+            object sender,
+            MouseButtonEventArgs e)
+        {
+            if (!_isSeekingPlaybackTimeline)
+                return;
+
+            SeekPlaybackFromPointer(e);
+            _isSeekingPlaybackTimeline = false;
+
+            if (PlaybackTimelineHitArea.IsMouseCaptured)
+                PlaybackTimelineHitArea.ReleaseMouseCapture();
+
+            e.Handled = true;
+        }
+
+
+        private void SeekPlaybackFromPointer(MouseEventArgs e)
+        {
+            if (!_audioPlaybackService.HasCurrentTrack ||
+                PlaybackTimelineTrack.ActualWidth <= 0)
+            {
+                return;
+            }
+
+            TimeSpan duration = _audioPlaybackService.Duration;
+            if (duration <= TimeSpan.Zero)
+                return;
+
+            Point position = e.GetPosition(PlaybackTimelineTrack);
+            double ratio = Math.Clamp(
+                position.X / PlaybackTimelineTrack.ActualWidth,
+                0.0,
+                1.0);
+
+            long targetTicks = (long)(duration.Ticks * ratio);
+            _audioPlaybackService.Seek(TimeSpan.FromTicks(targetTicks));
+            UpdatePlaybackTimeline();
         }
 
 
