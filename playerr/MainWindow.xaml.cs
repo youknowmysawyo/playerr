@@ -43,6 +43,48 @@ namespace playerr
             public List<LibraryItem> SearchAlbumReturnAlbumResults { get; set; } = new();
         }
 
+        private sealed class VinylListContextSnapshot
+        {
+            public bool AlbumsMode { get; set; }
+            public bool AlbumTracksMode { get; set; }
+            public string? AlbumId { get; set; }
+
+            public bool IsSearchMode { get; set; }
+            public bool IsArtistBrowseMode { get; set; }
+            public string? SearchArtistId { get; set; }
+            public string SearchArtistName { get; set; } = string.Empty;
+            public bool SearchShowsAlbums { get; set; }
+
+            public List<LibraryItem> SearchTrackResults { get; set; } = new();
+            public List<LibraryItem> SearchAlbumResults { get; set; } = new();
+            public List<LibraryItem> CurrentAlbumTracks { get; set; } = new();
+
+            public bool HasArtistReturnContext { get; set; }
+            public bool ArtistReturnAlbumsMode { get; set; }
+
+            public bool HasSearchAlbumReturnContext { get; set; }
+            public string? SearchAlbumReturnArtistId { get; set; }
+            public string SearchAlbumReturnArtistName { get; set; } = string.Empty;
+            public bool SearchAlbumReturnShowsAlbums { get; set; }
+            public List<LibraryItem> SearchAlbumReturnTrackResults { get; set; } = new();
+            public List<LibraryItem> SearchAlbumReturnAlbumResults { get; set; } = new();
+
+            public SearchOriginSnapshot? SearchOrigin { get; set; }
+
+            public string CurrentSearchQuery { get; set; } = string.Empty;
+            public string PendingSearchQuery { get; set; } = string.Empty;
+            public string LastAppliedSearchQuery { get; set; } = string.Empty;
+
+            public double ActiveOffset { get; set; }
+            public double TracksListOffset { get; set; }
+            public double AlbumsListOffset { get; set; }
+            public double SearchTrackListOffset { get; set; }
+            public double SearchAlbumListOffset { get; set; }
+            public Dictionary<string, double> AlbumListOffsets { get; set; } =
+                new(StringComparer.OrdinalIgnoreCase);
+        }
+
+
         private sealed class SearchResults
         {
             public List<LibraryItem> TrackResults { get; set; } = new();
@@ -126,6 +168,7 @@ namespace playerr
         private bool _artistReturnAlbumsMode = false;
 
         private bool _hasDisplayedVinylList = false;
+        private VinylListContextSnapshot? _closedVinylListContext;
 
         private int _closedListFirstVisibleIndex = 0;
         private bool _hasClosedListFirstVisibleIndex = false;
