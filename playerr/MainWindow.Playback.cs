@@ -25,7 +25,6 @@ namespace playerr
 
         private const double PreviousTrackRestartThresholdSeconds = 2.0;
         private const double PausedCoverScale = 0.975;
-        private const double CoverScaleAnimationMilliseconds = 460.0;
 
 
         // ------------------------------------------------------------
@@ -270,14 +269,20 @@ namespace playerr
                         track.FilePath);
                 }
 
-                await _audioPlaybackService.PlayAsync(track.FilePath);
+                await _audioPlaybackService.PlayAsync(
+                    track.FilePath,
+                    onFadeOutStarted: () => AnimateCoverPausedState(
+                        true,
+                        AudioPlaybackService.TrackSwitchFadeOutDurationMilliseconds),
+                    onFadeInStarted: () => AnimateCoverPausedState(
+                        false,
+                        AudioPlaybackService.TrackFadeInDurationMilliseconds));
 
                 if (requestVersion != _playbackRequestVersion)
                     return false;
 
                 _playbackEndTransitionPending = false;
                 _playbackMonitorTimer?.Start();
-                AnimateCoverPausedState(false);
 
                 return true;
             }
@@ -334,13 +339,17 @@ namespace playerr
 
             if (wasPlaying)
             {
-                await _audioPlaybackService.PauseAsync();
-                AnimateCoverPausedState(true);
+                await _audioPlaybackService.PauseAsync(
+                    () => AnimateCoverPausedState(
+                        true,
+                        AudioPlaybackService.PauseFadeDurationMilliseconds));
             }
             else
             {
-                await _audioPlaybackService.ResumeAsync();
-                AnimateCoverPausedState(false);
+                await _audioPlaybackService.ResumeAsync(
+                    () => AnimateCoverPausedState(
+                        false,
+                        AudioPlaybackService.ResumeFadeDurationMilliseconds));
             }
         }
 
@@ -465,7 +474,9 @@ namespace playerr
         // ВИЗУАЛЬНОЕ СОСТОЯНИЕ ОБЛОЖКИ ПРИ ПАУЗЕ
         // ------------------------------------------------------------
 
-        private void AnimateCoverPausedState(bool paused)
+        private void AnimateCoverPausedState(
+            bool paused,
+            int durationMilliseconds)
         {
             if (CoverScaleTransform == null)
                 return;
@@ -488,8 +499,7 @@ namespace playerr
             var scaleX = new DoubleAnimation(
                 currentScaleX,
                 targetScale,
-                TimeSpan.FromMilliseconds(
-                    CoverScaleAnimationMilliseconds))
+                TimeSpan.FromMilliseconds(durationMilliseconds))
             {
                 EasingFunction = easing
             };
@@ -497,8 +507,7 @@ namespace playerr
             var scaleY = new DoubleAnimation(
                 currentScaleY,
                 targetScale,
-                TimeSpan.FromMilliseconds(
-                    CoverScaleAnimationMilliseconds))
+                TimeSpan.FromMilliseconds(durationMilliseconds))
             {
                 EasingFunction = easing
             };
