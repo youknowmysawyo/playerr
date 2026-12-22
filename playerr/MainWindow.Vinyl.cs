@@ -353,6 +353,10 @@ namespace playerr
             if (targetItems.Count == 0)
                 return;
 
+            // Сначала возвращаем нужную последовательность и её смещение,
+            // затем используем общий путь немедленного применения списка.
+            // Так сохраняются обычные правила ArcTrackPanel, включая
+            // продолжение строк и корректный индекс первого видимого элемента.
             TrackList.ItemsSource = targetItems;
             TrackList.UpdateLayout();
 
@@ -368,26 +372,46 @@ namespace playerr
                 double restoredOffset =
                     ClampListOffset(
                         snapshot.ActiveOffset,
-                        targetItems.Count,
+                        GetCurrentActiveItemCount(),
                         panel);
 
                 panel.VerticalOffset = restoredOffset;
                 StoreCurrentListOffset(restoredOffset);
-
-                double spacing =
-                    (panel.EndY - panel.StartY) / 6.0;
-
-                _closedListFirstVisibleIndex =
-                    spacing > 0
-                        ? Math.Max(
-                            0,
-                            (int)Math.Floor(
-                                restoredOffset / spacing + 0.000001))
-                        : 0;
-
-                _hasClosedListFirstVisibleIndex = true;
             }
 
+            ApplyListImmediately(
+                targetItems,
+                _isAlbumsMode,
+                _isAlbumTracksMode,
+                _openAlbumId,
+                targetSearchMode: _isSearchMode,
+                targetSearchArtistId: _searchArtistId,
+                targetSearchAlbumsMode: _searchShowsAlbums,
+                targetSearchTrackResults: _searchTrackResults,
+                targetSearchAlbumResults: _searchAlbumResults,
+                targetSearchArtistName: _searchArtistName);
+
+            // SetListContext сбрасывает возвратный контекст для нового
+            // поискового списка. Здесь возвращаем именно те связи,
+            // которые существовали до закрытия пластинки.
+            _hasArtistReturnContext = snapshot.HasArtistReturnContext;
+            _artistReturnAlbumsMode = snapshot.ArtistReturnAlbumsMode;
+
+            _hasSearchAlbumReturnContext =
+                snapshot.HasSearchAlbumReturnContext;
+            _searchAlbumReturnArtistId =
+                snapshot.SearchAlbumReturnArtistId;
+            _searchAlbumReturnArtistName =
+                snapshot.SearchAlbumReturnArtistName;
+            _searchAlbumReturnShowsAlbums =
+                snapshot.SearchAlbumReturnShowsAlbums;
+            _searchAlbumReturnTrackResults =
+                snapshot.SearchAlbumReturnTrackResults;
+            _searchAlbumReturnAlbumResults =
+                snapshot.SearchAlbumReturnAlbumResults;
+
+            _searchOriginSnapshot = snapshot.SearchOrigin;
+            _isArtistBrowseMode = snapshot.IsArtistBrowseMode;
             CenterButtonText.Text = GetCenterButtonLabel();
         }
 
