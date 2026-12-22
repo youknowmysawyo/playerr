@@ -747,6 +747,13 @@ namespace playerr
 
             try
             {
+                // Сохраняем текущую позицию и после обновления возвращаемся
+                // к ней, ограничивая значение новым размером списка.
+                SaveCurrentListPosition();
+
+                double previousOffset =
+                    GetCurrentStoredOffset();
+
                 bool showAlbums =
                     _isAlbumsMode;
 
@@ -757,6 +764,26 @@ namespace playerr
                     showAlbums
                         ? _albums
                         : _tracks;
+
+                TrackList.UpdateLayout();
+
+                ArcTrackPanel? refreshedPanel =
+                    FindVisualChild<ArcTrackPanel>(TrackList);
+
+                if (refreshedPanel != null)
+                {
+                    double restoredOffset =
+                        ClampListOffset(
+                            previousOffset,
+                            GetCurrentActiveItemCount(),
+                            refreshedPanel);
+
+                    refreshedPanel.VerticalOffset =
+                        restoredOffset;
+
+                    StoreCurrentListOffset(
+                        restoredOffset);
+                }
             }
             catch (Exception exception)
             {
