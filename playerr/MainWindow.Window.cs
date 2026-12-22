@@ -349,6 +349,9 @@ namespace playerr
         {
             CancelLeftRevealOnMouseLeave();
 
+            if (!VolumeSlider.IsMouseCaptureWithin)
+                SetVolumePanelVisible(false);
+
             if (!_syncPopupVisible)
                 HideWindowMenuCompletely();
 
