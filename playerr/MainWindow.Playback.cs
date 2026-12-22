@@ -42,8 +42,6 @@ namespace playerr
         private string? _currentPlaybackArtistId;
         private string _currentPlaybackArtistName = string.Empty;
         private string? _currentArtworkContentHash;
-        private TrackArtworkLoadResult? _pendingTrackArtwork;
-        private int _pendingTrackArtworkRequestVersion;
         private int _artworkRequestVersion;
 
         private const double VolumeRevealZoneWidth = 260.0;
@@ -97,8 +95,6 @@ namespace playerr
             // состояние окна после его закрытия.
             _playbackRequestVersion++;
             _artworkRequestVersion++;
-            _pendingTrackArtwork = null;
-            _pendingTrackArtworkRequestVersion = 0;
 
             _ = _audioPlaybackService.DisposeAsync();
         }
@@ -558,49 +554,16 @@ namespace playerr
                 return;
 
             // Если новая композиция использует уже показанную картинку,
-            // отменяем более старую ожидающую замену.
+            // менять её повторно не нужно.
             if (result.IsSameAsCurrent)
-            {
-                _pendingTrackArtwork = null;
-                _pendingTrackArtworkRequestVersion = 0;
                 return;
-            }
 
-            // Пока пластинка открыта или движется, не меняем изображение
-            // под ней. Новая обложка применяется только после полного
-            // завершения закрытия винила.
-            if (_isVinylOpen || _isVinylClosing || _isVinylAnimating)
-            {
-                _pendingTrackArtwork = result;
-                _pendingTrackArtworkRequestVersion = requestVersion;
-                return;
-            }
-
+            // Обложка находится под винилом (ZIndex винила выше).
+            // Поэтому сразу обновляем изображение даже при открытой
+            // или движущейся пластинке: новая картинка успевает смениться
+            // за диском и открывается по мере его ухода.
             ApplyTrackArtworkResult(
                 result,
-                requestVersion);
-        }
-
-
-        private void ApplyPendingTrackArtworkAfterVinylClose()
-        {
-            TrackArtworkLoadResult? pending =
-                _pendingTrackArtwork;
-
-            int requestVersion =
-                _pendingTrackArtworkRequestVersion;
-
-            _pendingTrackArtwork = null;
-            _pendingTrackArtworkRequestVersion = 0;
-
-            if (pending == null ||
-                requestVersion != _artworkRequestVersion)
-            {
-                return;
-            }
-
-            ApplyTrackArtworkResult(
-                pending,
                 requestVersion);
         }
 

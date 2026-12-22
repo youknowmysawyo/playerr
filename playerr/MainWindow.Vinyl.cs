@@ -219,6 +219,15 @@ namespace playerr
                 PendingSearchQuery = _pendingSearchQuery,
                 LastAppliedSearchQuery = _lastAppliedSearchQuery,
 
+                DisplayedSequence =
+                    GetDisplayedItems()
+                        .Select(item => CopyLibraryItem(
+                            item,
+                            item.IsActive,
+                            item.ItemOpacity))
+                        .ToList(),
+                TransitionCarryOverList = _transitionCarryOverList,
+
                 ActiveOffset = GetCurrentStoredOffset(),
                 TracksListOffset = _tracksListOffset,
                 AlbumsListOffset = _albumsListOffset,
@@ -319,7 +328,7 @@ namespace playerr
             _pendingSearchQuery = snapshot.PendingSearchQuery;
             _lastAppliedSearchQuery = snapshot.LastAppliedSearchQuery;
 
-            _transitionCarryOverList = false;
+            _transitionCarryOverList = snapshot.TransitionCarryOverList;
 
             IList<LibraryItem> targetItems;
 
@@ -353,11 +362,16 @@ namespace playerr
             if (targetItems.Count == 0)
                 return;
 
-            // Сначала возвращаем нужную последовательность и её смещение,
-            // затем используем общий путь немедленного применения списка.
-            // Так сохраняются обычные правила ArcTrackPanel, включая
-            // продолжение строк и корректный индекс первого видимого элемента.
-            TrackList.ItemsSource = targetItems;
+            // Возвращаем именно сохранённую визуальную последовательность.
+            // Повторно собирать её через ApplyListImmediately нельзя:
+            // тогда прежний хвост может быть ошибочно взят из уже изменённого
+            // списка и продублировать активные строки вместо продолжения артиста.
+            IList<LibraryItem> restoredSequence =
+                snapshot.DisplayedSequence.Count > 0
+                    ? snapshot.DisplayedSequence
+                    : targetItems;
+
+            TrackList.ItemsSource = restoredSequence;
             TrackList.UpdateLayout();
 
             ArcTrackPanel? panel =
@@ -378,18 +392,6 @@ namespace playerr
                 panel.VerticalOffset = restoredOffset;
                 StoreCurrentListOffset(restoredOffset);
             }
-
-            ApplyListImmediately(
-                targetItems,
-                _isAlbumsMode,
-                _isAlbumTracksMode,
-                _openAlbumId,
-                targetSearchMode: _isSearchMode,
-                targetSearchArtistId: _searchArtistId,
-                targetSearchAlbumsMode: _searchShowsAlbums,
-                targetSearchTrackResults: _searchTrackResults,
-                targetSearchAlbumResults: _searchAlbumResults,
-                targetSearchArtistName: _searchArtistName);
 
             // SetListContext сбрасывает возвратный контекст для нового
             // поискового списка. Здесь возвращаем именно те связи,
@@ -945,10 +947,6 @@ namespace playerr
             }
             else
             {
-                // Винил уже полностью скрыт. Только теперь безопасно
-                // показываем обложку нового трека.
-                ApplyPendingTrackArtworkAfterVinylClose();
-
                 // После закрытия винила линия показывается только в том
                 // случае, если курсор действительно находится у нижнего края.
                 UpdatePlaybackTimelineReveal(Mouse.GetPosition(this));

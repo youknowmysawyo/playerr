@@ -75,6 +75,11 @@ namespace playerr
             public string PendingSearchQuery { get; set; } = string.Empty;
             public string LastAppliedSearchQuery { get; set; } = string.Empty;
 
+            // Точная последовательность, которую пользователь видел перед закрытием:
+            // активные элементы и тусклое продолжение предыдущего списка.
+            public List<LibraryItem> DisplayedSequence { get; set; } = new();
+            public bool TransitionCarryOverList { get; set; }
+
             public double ActiveOffset { get; set; }
             public double TracksListOffset { get; set; }
             public double AlbumsListOffset { get; set; }
