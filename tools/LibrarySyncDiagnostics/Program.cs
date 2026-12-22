@@ -505,7 +505,36 @@ namespace LibrarySyncDiagnostics
                     track.FileOrderNumber);
             }
 
-            // Повторная проверка без изменений должна быть идемпотентной.
+            // После записи пользовательских переопределений первый импорт
+            // должен перенести их эффективные значения в Tracks.
+            // Это ожидаемое обновление, а не повторная проверка без изменений.
+            LibrarySynchronizationResult overridesApplyResult =
+                synchronizer.SynchronizeAsync(musicDirectory)
+                    .GetAwaiter()
+                    .GetResult();
+
+            Ensure(
+                overridesApplyResult.Succeeded,
+                "Применение пользовательских переопределений завершилось ошибкой: " +
+                (overridesApplyResult.ErrorMessage ?? "причина не указана"));
+
+            Ensure(
+                overridesApplyResult.AddedTrackCount == 0 &&
+                overridesApplyResult.UpdatedTrackCount == 23 &&
+                overridesApplyResult.RemovedTrackCount == 0,
+                "Первое применение переопределений должно обновить 23 существующие композиции. " +
+                "Получено: добавлено " +
+                overridesApplyResult.AddedTrackCount +
+                ", обновлено " +
+                overridesApplyResult.UpdatedTrackCount +
+                ", удалено " +
+                overridesApplyResult.RemovedTrackCount +
+                ".");
+
+            DeleteDiagnosticBackup(overridesApplyResult);
+
+            // После применения переопределений следующая проверка уже
+            // обязана быть полностью идемпотентной.
             LibrarySynchronizationResult unchangedResult =
                 synchronizer.SynchronizeAsync(musicDirectory)
                     .GetAwaiter()
@@ -519,7 +548,16 @@ namespace LibrarySyncDiagnostics
             Ensure(
                 !unchangedResult.HasChanges &&
                 unchangedResult.UnchangedTrackCount == 23,
-                "Повторная синхронизация не должна добавлять, обновлять или удалять треки.");
+                "Повторная синхронизация не должна добавлять, обновлять или удалять треки. " +
+                "Получено: добавлено " +
+                unchangedResult.AddedTrackCount +
+                ", обновлено " +
+                unchangedResult.UpdatedTrackCount +
+                ", удалено " +
+                unchangedResult.RemovedTrackCount +
+                ", без изменений " +
+                unchangedResult.UnchangedTrackCount +
+                ".");
 
             DeleteDiagnosticBackup(unchangedResult);
 
