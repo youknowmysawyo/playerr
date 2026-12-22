@@ -882,10 +882,12 @@
                         </StackPanel>
                     </Button>
 
-                    <TextBlock Text="Автоматическое наблюдение включено"
+                    <TextBlock x:Name="SyncWatcherStatusText"
+                               Text="Автоматическое наблюдение включено"
                                Foreground="#85858D"
                                FontSize="10"
                                TextAlignment="Center"
+                               TextWrapping="Wrap"
                                Margin="0,9,0,0"/>
                     <TextBlock Text="Исходные файлы не изменяются"
                                Foreground="#85858D"
