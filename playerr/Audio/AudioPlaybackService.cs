@@ -26,8 +26,8 @@ namespace playerr.Audio
         /// <summary>
         /// Текущее состояние аудиоустройства.
         /// </summary>
-        public PlaybackState PlaybackState =>
-            _outputDevice?.PlaybackState ?? PlaybackState.Stopped;
+        public PlaybackState State =>
+            _outputDevice?.PlaybackState ?? NAudio.Wave.PlaybackState.Stopped;
 
 
         /// <summary>
@@ -83,16 +83,13 @@ namespace playerr.Audio
                     normalizedPath);
             }
 
-            await _operationGate
-                .WaitAsync(cancellationToken)
-                .ConfigureAwait(false);
+            await _operationGate.WaitAsync(cancellationToken);
 
             try
             {
                 ThrowIfDisposed();
 
-                await ReleaseCurrentPlaybackAsync()
-                    .ConfigureAwait(false);
+                await ReleaseCurrentPlaybackAsync();
 
                 AudioFileReader? newAudioFile = null;
                 WasapiPlayer? newOutputDevice = null;
@@ -101,9 +98,11 @@ namespace playerr.Audio
                 {
                     // Открытие файла и чтение его заголовка выполняются
                     // вне UI-потока.
-                    newAudioFile = await Task.Run(
+                    AudioFileReader openedAudioFile = await Task.Run(
                         () => new AudioFileReader(normalizedPath),
-                        cancellationToken).ConfigureAwait(false);
+                        cancellationToken);
+
+                    newAudioFile = openedAudioFile;
 
                     // Shared mode позволяет Windows сводить звук playerr
                     // с другими приложениями и автоматически согласовывать
@@ -111,7 +110,7 @@ namespace playerr.Audio
                     newOutputDevice =
                         new WasapiPlayerBuilder().Build();
 
-                    newOutputDevice.Init(newAudioFile);
+                    newOutputDevice.Init(openedAudioFile);
                     newOutputDevice.Play();
 
                     _audioFile = newAudioFile;
@@ -126,8 +125,7 @@ namespace playerr.Audio
                 {
                     if (newOutputDevice != null)
                     {
-                        await newOutputDevice.DisposeAsync()
-                            .ConfigureAwait(false);
+                        await newOutputDevice.DisposeAsync();
                     }
 
                     newAudioFile?.Dispose();
@@ -200,14 +198,13 @@ namespace playerr.Audio
         /// </summary>
         public async Task StopAsync()
         {
-            await _operationGate.WaitAsync().ConfigureAwait(false);
+            await _operationGate.WaitAsync();
 
             try
             {
                 ThrowIfDisposed();
 
-                await ReleaseCurrentPlaybackAsync()
-                    .ConfigureAwait(false);
+                await ReleaseCurrentPlaybackAsync();
             }
             finally
             {
@@ -274,13 +271,17 @@ namespace playerr.Audio
 
             // Сначала полностью завершаем аудиопоток, и только после
             // этого закрываем файл, который он мог читать.
-            if (outputDevice != null)
+            try
             {
-                await outputDevice.DisposeAsync()
-                    .ConfigureAwait(false);
+                if (outputDevice != null)
+                {
+                    await outputDevice.DisposeAsync();
+                }
             }
-
-            audioFile?.Dispose();
+            finally
+            {
+                audioFile?.Dispose();
+            }
         }
 
 
@@ -293,13 +294,18 @@ namespace playerr.Audio
             _audioFile = null;
             _currentFilePath = null;
 
-            if (outputDevice != null)
+            try
             {
-                outputDevice.Stop();
-                outputDevice.Dispose();
+                if (outputDevice != null)
+                {
+                    outputDevice.Stop();
+                    outputDevice.Dispose();
+                }
             }
-
-            audioFile?.Dispose();
+            finally
+            {
+                audioFile?.Dispose();
+            }
         }
 
 
