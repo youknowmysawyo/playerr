@@ -700,7 +700,9 @@ namespace playerr.Library
                 COALESCE(
                     NULLIF(TRIM(TA.CreditName), ''),
                     A.Name
-                ) AS ArtistName
+                ) AS ArtistName,
+
+                T.PhysicalFileIdentity
 
             FROM SelectedTracks Selected
 
@@ -753,7 +755,8 @@ namespace playerr.Library
                 LastScannedUtc,
                 LastScanError,
                 ContentHashSha256,
-                AlbumArtistNamesJson
+                AlbumArtistNamesJson,
+                PhysicalFileIdentity
             )
             VALUES
             (
@@ -781,7 +784,8 @@ namespace playerr.Library
                 $LastScannedUtc,
                 $LastScanError,
                 $ContentHashSha256,
-                $AlbumArtistNamesJson
+                $AlbumArtistNamesJson,
+                $PhysicalFileIdentity
             )
             ON CONFLICT(TrackId)
             DO UPDATE SET
@@ -815,7 +819,9 @@ namespace playerr.Library
                 ),
 
                 AlbumArtistNamesJson =
-                    excluded.AlbumArtistNamesJson;
+                    excluded.AlbumArtistNamesJson,
+                PhysicalFileIdentity =
+                    excluded.PhysicalFileIdentity;
             """;
 
 
@@ -847,6 +853,7 @@ namespace playerr.Library
             AddParameter(command, "$LastScanError", SqliteType.Text);
             AddParameter(command, "$ContentHashSha256", SqliteType.Text);
             AddParameter(command, "$AlbumArtistNamesJson", SqliteType.Text);
+            AddParameter(command, "$PhysicalFileIdentity", SqliteType.Text);
         }
 
 
@@ -985,6 +992,11 @@ namespace playerr.Library
                 "$AlbumArtistNamesJson",
                 JsonSerializer.Serialize(
                     track.AlbumArtistNames ?? Array.Empty<string>()));
+
+            SetParameter(
+                command,
+                "$PhysicalFileIdentity",
+                track.PhysicalFileIdentity);
         }
 
 
@@ -1278,7 +1290,10 @@ namespace playerr.Library
                     ReadNullableString(reader, 23),
 
                 AlbumArtistNames =
-                    ReadStringArray(reader.GetString(24))
+                    ReadStringArray(reader.GetString(24)),
+
+                PhysicalFileIdentity =
+                    ReadNullableString(reader, 26)
             };
         }
 
@@ -1341,6 +1356,8 @@ namespace playerr.Library
 
             public string? ContentHashSha256 { get; init; }
 
+            public string? PhysicalFileIdentity { get; init; }
+
             public List<string> ArtistNames { get; } = new();
 
 
@@ -1354,6 +1371,8 @@ namespace playerr.Library
                     FileOrderNumber = FileOrderNumber,
                     FileSizeBytes = FileSizeBytes,
                     FileLastWriteTimeUtc = FileLastWriteTimeUtc,
+
+                    PhysicalFileIdentity = PhysicalFileIdentity,
 
                     ContentHashSha256 = ContentHashSha256,
 
