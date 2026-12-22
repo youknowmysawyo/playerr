@@ -342,127 +342,127 @@ namespace playerr
             try
             {
                 SyncStateBadge.Text = "Проверка";
-            SyncStateBadge.Foreground =
-                new SolidColorBrush(
-                    Color.FromRgb(240, 190, 130));
-
-            SyncStatusText.Text = reason;
-
-            SyncErrorText.Text = string.Empty;
-            SyncErrorText.Visibility = Visibility.Collapsed;
-
-            SyncResultPanel.Visibility = Visibility.Collapsed;
-
-            SyncProgressBar.Visibility = Visibility.Visible;
-            SyncProgressBar.Value = 0;
-
-            SyncProgressText.Visibility = Visibility.Visible;
-            SyncProgressText.Text = "Подготовка";
-
-            SyncCurrentFileText.Visibility = Visibility.Collapsed;
-            SyncCurrentFileText.Text = string.Empty;
-
-            SyncNowButton.IsEnabled = false;
-
-            var progress =
-                new Progress<LibrarySynchronizationProgress>(
-                    UpdateLibrarySynchronizationProgress);
-
-            LibrarySynchronizationResult result;
-
-            try
-            {
-                result =
-                    await _librarySynchronizer.SynchronizeAsync(
-                        _librarySourceDirectory,
-                        recursive: true,
-                        cancellationToken: cancellationSource.Token,
-                        progress: progress);
-            }
-            catch (Exception exception)
-            {
-                result =
-                    LibrarySynchronizationResult.Failure(
-                        exception.Message);
-            }
-
-            if (_librarySyncShuttingDown)
-                return;
-
-            SyncNowButton.IsEnabled = true;
-
-            SyncProgressBar.Visibility = Visibility.Collapsed;
-            SyncCurrentFileText.Visibility = Visibility.Collapsed;
-
-            if (result.WasCancelled)
-            {
-                SyncStateBadge.Text = "Отменено";
                 SyncStateBadge.Foreground =
                     new SolidColorBrush(
                         Color.FromRgb(240, 190, 130));
 
-                SyncStatusText.Text =
-                    "Проверка отменена. Рабочая библиотека не изменена.";
+                SyncStatusText.Text = reason;
 
-                SyncProgressText.Visibility = Visibility.Collapsed;
-                return;
-            }
+                SyncErrorText.Text = string.Empty;
+                SyncErrorText.Visibility = Visibility.Collapsed;
 
-            if (!result.Succeeded)
-            {
-                SyncStateBadge.Text = "Ошибка";
+                SyncResultPanel.Visibility = Visibility.Collapsed;
+
+                SyncProgressBar.Visibility = Visibility.Visible;
+                SyncProgressBar.Value = 0;
+
+                SyncProgressText.Visibility = Visibility.Visible;
+                SyncProgressText.Text = "Подготовка";
+
+                SyncCurrentFileText.Visibility = Visibility.Collapsed;
+                SyncCurrentFileText.Text = string.Empty;
+
+                SyncNowButton.IsEnabled = false;
+
+                var progress =
+                    new Progress<LibrarySynchronizationProgress>(
+                        UpdateLibrarySynchronizationProgress);
+
+                LibrarySynchronizationResult result;
+
+                try
+                {
+                    result =
+                        await _librarySynchronizer.SynchronizeAsync(
+                            _librarySourceDirectory,
+                            recursive: true,
+                            cancellationToken: cancellationSource.Token,
+                            progress: progress);
+                }
+                catch (Exception exception)
+                {
+                    result =
+                        LibrarySynchronizationResult.Failure(
+                            exception.Message);
+                }
+
+                if (_librarySyncShuttingDown)
+                    return;
+
+                SyncNowButton.IsEnabled = true;
+
+                SyncProgressBar.Visibility = Visibility.Collapsed;
+                SyncCurrentFileText.Visibility = Visibility.Collapsed;
+
+                if (result.WasCancelled)
+                {
+                    SyncStateBadge.Text = "Отменено";
+                    SyncStateBadge.Foreground =
+                        new SolidColorBrush(
+                            Color.FromRgb(240, 190, 130));
+
+                    SyncStatusText.Text =
+                        "Проверка отменена. Рабочая библиотека не изменена.";
+
+                    SyncProgressText.Visibility = Visibility.Collapsed;
+                    return;
+                }
+
+                if (!result.Succeeded)
+                {
+                    SyncStateBadge.Text = "Ошибка";
+                    SyncStateBadge.Foreground =
+                        new SolidColorBrush(
+                            Color.FromRgb(240, 166, 166));
+
+                    SyncStatusText.Text =
+                        "Синхронизация не выполнена. База осталась без изменений.";
+
+                    SyncErrorText.Text =
+                        result.ErrorMessage ??
+                        "Причина ошибки не указана.";
+
+                    SyncErrorText.Visibility = Visibility.Visible;
+                    SyncProgressText.Visibility = Visibility.Collapsed;
+
+                    return;
+                }
+
+                SyncStateBadge.Text =
+                    result.HasChanges
+                        ? "Обновлено"
+                        : "Актуальна";
+
                 SyncStateBadge.Foreground =
                     new SolidColorBrush(
-                        Color.FromRgb(240, 166, 166));
+                        Color.FromRgb(141, 201, 168));
 
                 SyncStatusText.Text =
-                    "Синхронизация не выполнена. База осталась без изменений.";
+                    result.HasChanges
+                        ? "Музыкальная библиотека обновлена"
+                        : "Медиатека актуальна";
 
-                SyncErrorText.Text =
-                    result.ErrorMessage ??
-                    "Причина ошибки не указана.";
+                SyncLastSuccessText.Text =
+                    "Последняя успешная проверка: " +
+                    result.CompletedUtc
+                        .ToLocalTime()
+                        .ToString("dd.MM.yyyy HH:mm");
 
-                SyncErrorText.Visibility = Visibility.Visible;
                 SyncProgressText.Visibility = Visibility.Collapsed;
 
-                return;
-            }
+                SyncAddedText.Text =
+                    result.AddedTrackCount.ToString();
 
-            SyncStateBadge.Text =
-                result.HasChanges
-                    ? "Обновлено"
-                    : "Актуальна";
+                SyncUpdatedText.Text =
+                    result.UpdatedTrackCount.ToString();
 
-            SyncStateBadge.Foreground =
-                new SolidColorBrush(
-                    Color.FromRgb(141, 201, 168));
+                SyncRemovedText.Text =
+                    result.RemovedTrackCount.ToString();
 
-            SyncStatusText.Text =
-                result.HasChanges
-                    ? "Музыкальная библиотека обновлена"
-                    : "Медиатека актуальна";
+                SyncUnchangedText.Text =
+                    result.UnchangedTrackCount.ToString();
 
-            SyncLastSuccessText.Text =
-                "Последняя успешная проверка: " +
-                result.CompletedUtc
-                    .ToLocalTime()
-                    .ToString("dd.MM.yyyy HH:mm");
-
-            SyncProgressText.Visibility = Visibility.Collapsed;
-
-            SyncAddedText.Text =
-                result.AddedTrackCount.ToString();
-
-            SyncUpdatedText.Text =
-                result.UpdatedTrackCount.ToString();
-
-            SyncRemovedText.Text =
-                result.RemovedTrackCount.ToString();
-
-            SyncUnchangedText.Text =
-                result.UnchangedTrackCount.ToString();
-
-            SyncResultPanel.Visibility = Visibility.Visible;
+                SyncResultPanel.Visibility = Visibility.Visible;
 
                 if (result.HasChanges)
                 {
