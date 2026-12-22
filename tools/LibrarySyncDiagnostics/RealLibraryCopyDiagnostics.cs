@@ -460,6 +460,11 @@ namespace LibrarySyncDiagnostics
                         copiedDatabase,
                         unchangedContentTrackIds);
 
+                Dictionary<Guid, string> stableAlbumRelationsBefore =
+                    CaptureStableAlbumRelatedSignatures(
+                        copiedDatabase,
+                        unchangedContentTrackIds);
+
                 reportProgress(
                     "Запуск полной синхронизации только на копиях…",
                     61);
@@ -592,6 +597,11 @@ namespace LibrarySyncDiagnostics
                         copiedDatabase,
                         unchangedContentTrackIds);
 
+                Dictionary<Guid, string> stableAlbumRelationsAfter =
+                    CaptureStableAlbumRelatedSignatures(
+                        copiedDatabase,
+                        unchangedContentTrackIds);
+
                 EnsureSignaturesEqual(
                     trackCoreBefore,
                     trackCoreAfter,
@@ -603,6 +613,15 @@ namespace LibrarySyncDiagnostics
                     trackRelationsAfter,
                     unchangedContentTrackIds,
                     "связи композиций с исполнителями и другие связи TrackId");
+
+                HashSet<Guid> stableAlbumIds =
+                    stableAlbumRelationsBefore.Keys.ToHashSet();
+
+                EnsureSignaturesEqual(
+                    stableAlbumRelationsBefore,
+                    stableAlbumRelationsAfter,
+                    stableAlbumIds,
+                    "каталог альбомов и связи AlbumArtists / AlbumTracks / AlbumArtwork");
 
                 ValidateDatabase(copiedDatabase);
 
@@ -1434,6 +1453,161 @@ namespace LibrarySyncDiagnostics
             }
 
             return rowsByTrack.ToDictionary(
+                pair => pair.Key,
+                pair => string.Join(
+                    Environment.NewLine,
+                    pair.Value.OrderBy(
+                        value => value,
+                        StringComparer.Ordinal)));
+        }
+
+
+        private static Dictionary<Guid, string> CaptureStableAlbumRelatedSignatures(
+            LibraryDatabase database,
+            IReadOnlySet<Guid> unchangedTrackIds)
+        {
+            using SqliteConnection connection =
+                database.OpenConnection();
+
+            string[] albumTrackColumns =
+                ReadColumnNames(connection, "AlbumTracks");
+
+            int albumTrackIdIndex =
+                Array.FindIndex(
+                    albumTrackColumns,
+                    column => string.Equals(
+                        column,
+                        "TrackId",
+                        StringComparison.OrdinalIgnoreCase));
+
+            int albumIdIndex =
+                Array.FindIndex(
+                    albumTrackColumns,
+                    column => string.Equals(
+                        column,
+                        "AlbumId",
+                        StringComparison.OrdinalIgnoreCase));
+
+            Ensure(
+                albumTrackIdIndex >= 0 && albumIdIndex >= 0,
+                "В таблице AlbumTracks отсутствуют TrackId или AlbumId.");
+
+            var tracksByAlbum =
+                new Dictionary<Guid, HashSet<Guid>>();
+
+            using (SqliteCommand linksCommand =
+                connection.CreateCommand())
+            {
+                linksCommand.CommandText =
+                    "SELECT AlbumId, TrackId FROM AlbumTracks;";
+
+                using SqliteDataReader reader =
+                    linksCommand.ExecuteReader();
+
+                while (reader.Read())
+                {
+                    if (!Guid.TryParse(
+                            Convert.ToString(
+                                reader.GetValue(0),
+                                CultureInfo.InvariantCulture),
+                            out Guid albumId) ||
+                        !Guid.TryParse(
+                            Convert.ToString(
+                                reader.GetValue(1),
+                                CultureInfo.InvariantCulture),
+                            out Guid trackId))
+                    {
+                        continue;
+                    }
+
+                    if (!tracksByAlbum.TryGetValue(
+                            albumId,
+                            out HashSet<Guid>? albumTrackIds))
+                    {
+                        albumTrackIds = new HashSet<Guid>();
+                        tracksByAlbum.Add(albumId, albumTrackIds);
+                    }
+
+                    albumTrackIds.Add(trackId);
+                }
+            }
+
+            HashSet<Guid> stableAlbumIds =
+                tracksByAlbum
+                    .Where(pair =>
+                        pair.Value.Count > 0 &&
+                        pair.Value.All(unchangedTrackIds.Contains))
+                    .Select(pair => pair.Key)
+                    .ToHashSet();
+
+            var rowsByAlbum =
+                stableAlbumIds.ToDictionary(
+                    albumId => albumId,
+                    _ => new List<string>());
+
+            if (stableAlbumIds.Count == 0)
+            {
+                return rowsByAlbum.ToDictionary(
+                    pair => pair.Key,
+                    _ => string.Empty);
+            }
+
+            foreach (string tableName in ReadTableNames(connection))
+            {
+                string[] columns =
+                    ReadColumnNames(connection, tableName);
+
+                int albumIdColumnIndex =
+                    Array.FindIndex(
+                        columns,
+                        column => string.Equals(
+                            column,
+                            "AlbumId",
+                            StringComparison.OrdinalIgnoreCase));
+
+                if (albumIdColumnIndex < 0)
+                    continue;
+
+                string orderBy =
+                    " ORDER BY " +
+                    string.Join(
+                        ", ",
+                        columns.Select(QuoteIdentifier));
+
+                using SqliteCommand command =
+                    connection.CreateCommand();
+
+                command.CommandText =
+                    "SELECT * FROM " +
+                    QuoteIdentifier(tableName) +
+                    orderBy +
+                    ";";
+
+                using SqliteDataReader reader =
+                    command.ExecuteReader();
+
+                while (reader.Read())
+                {
+                    if (!Guid.TryParse(
+                            Convert.ToString(
+                                reader.GetValue(albumIdColumnIndex),
+                                CultureInfo.InvariantCulture),
+                            out Guid albumId) ||
+                        !rowsByAlbum.TryGetValue(
+                            albumId,
+                            out List<string>? signatures))
+                    {
+                        continue;
+                    }
+
+                    var row = new StringBuilder();
+                    row.Append(tableName).Append('|');
+                    AppendSerializedRow(row, reader);
+                    signatures.Add(row.ToString());
+                }
+            }
+
+            return rowsByAlbum.ToDictionary(
                 pair => pair.Key,
                 pair => string.Join(
                     Environment.NewLine,
