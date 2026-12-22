@@ -246,9 +246,17 @@ namespace playerr.Library
                 _pendingReason = string.Empty;
             }
 
-            ChangeDetected?.Invoke(
-                this,
-                new LibraryFileSystemChangeEventArgs(reason));
+            try
+            {
+                ChangeDetected?.Invoke(
+                    this,
+                    new LibraryFileSystemChangeEventArgs(reason));
+            }
+            catch
+            {
+                // Ошибка подписчика не должна завершить поток таймера
+                // или остановить последующее наблюдение за папкой.
+            }
         }
 
 
