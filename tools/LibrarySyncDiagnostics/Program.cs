@@ -1177,7 +1177,7 @@ namespace LibrarySyncDiagnostics
                 "Эта проверка должна завершиться ошибкой, а не отменой.");
 
             string[] after =
-                CreateDatabaseSnapshot(repository);
+                CreateDatabaseSnapshot(database);
 
             Ensure(
                 before.SequenceEqual(after, StringComparer.Ordinal),
