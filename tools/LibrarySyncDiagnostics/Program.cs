@@ -1231,6 +1231,37 @@ namespace LibrarySyncDiagnostics
                         Path.GetFullPath(linkDirectory),
                         StringComparison.OrdinalIgnoreCase)),
                 "Перенаправленная вложенная папка не попала в список ошибок.");
+
+            string linkedRoot =
+                Path.Combine(testRoot, "MusicRootLink");
+
+            try
+            {
+                Directory.CreateSymbolicLink(
+                    linkedRoot,
+                    targetDirectory);
+            }
+            catch (Exception exception) when (
+                exception is UnauthorizedAccessException ||
+                exception is IOException ||
+                exception is PlatformNotSupportedException ||
+                exception is NotSupportedException)
+            {
+                throw new DiagnosticSkippedException(
+                    "Windows не разрешила создать тестовую ссылку на корневую папку: " +
+                    exception.Message);
+            }
+
+            LibraryFileDiscoveryResult rootDiscovery =
+                new LibraryFileDiscovery().Discover(linkedRoot);
+
+            Ensure(
+                rootDiscovery.Errors.Any(
+                    error => string.Equals(
+                        Path.GetFullPath(error.Path),
+                        Path.GetFullPath(linkedRoot),
+                        StringComparison.OrdinalIgnoreCase)),
+                "Перенаправленная корневая папка не попала в список ошибок.");
         }
 
 
