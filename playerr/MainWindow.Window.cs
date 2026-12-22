@@ -672,7 +672,7 @@ namespace playerr
             int animationVersion =
                 ++_windowMenuDropDownAnimationVersion;
 
-            AnimateMenuBranchIconOut(
+            AnimateTopIconOut(
                 WindowMenuDropDown,
                 WindowMenuDropDownScaleTransform,
                 () =>
@@ -763,13 +763,13 @@ namespace playerr
         }
 
 
-        private static void AnimateMenuBranchIconOut(
+        private static void AnimateTopIconOut(
             FrameworkElement element,
             ScaleTransform scale,
             Action? completed = null)
         {
-            // Обратная анимация появления: используем текущие значения,
-            // чтобы корректно развернуть движение даже при повторном наведении.
+            // Точная обратная версия AnimateTopIconIn:
+            // те же длительности и масштаб, но движение EaseIn к исходному состоянию.
             double currentOpacity = element.Opacity;
             double currentScaleX = scale.ScaleX;
             double currentScaleY = scale.ScaleY;
@@ -819,52 +819,6 @@ namespace playerr
             scale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleY);
         }
 
-
-        private static void AnimateTopIconOut(
-            FrameworkElement element,
-            ScaleTransform scale,
-            Action? completed = null)
-        {
-            var fade = new DoubleAnimation
-            {
-                From = element.Opacity,
-                To = 0.0,
-                Duration = TimeSpan.FromMilliseconds(220),
-                EasingFunction = new CubicEase
-                {
-                    EasingMode = EasingMode.EaseInOut
-                }
-            };
-
-            var scaleX = new DoubleAnimation
-            {
-                From = scale.ScaleX,
-                To = 0.94,
-                Duration = TimeSpan.FromMilliseconds(220),
-                EasingFunction = new CubicEase
-                {
-                    EasingMode = EasingMode.EaseInOut
-                }
-            };
-
-            var scaleY = new DoubleAnimation
-            {
-                From = scale.ScaleY,
-                To = 0.94,
-                Duration = TimeSpan.FromMilliseconds(220),
-                EasingFunction = new CubicEase
-                {
-                    EasingMode = EasingMode.EaseInOut
-                }
-            };
-
-            if (completed != null)
-                scaleY.Completed += (_, _) => completed();
-
-            element.BeginAnimation(UIElement.OpacityProperty, fade);
-            scale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleX);
-            scale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleY);
-        }
 
         private void CloseApplication_Click(
             object sender,
