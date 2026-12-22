@@ -474,13 +474,22 @@ namespace LibrarySyncDiagnostics
                         copiedDatabase,
                         backupDirectory);
 
+                int synchronizationPass = 1;
+
                 var synchronizationProgress =
                     new Progress<LibrarySynchronizationProgress>(value =>
                     {
+                        int currentPass =
+                            Volatile.Read(ref synchronizationPass);
+
                         double percentage =
-                            value.TotalFiles > 0
-                                ? 61 + value.Percentage * 0.34
-                                : 61;
+                            currentPass == 1
+                                ? (value.TotalFiles > 0
+                                    ? 61 + value.Percentage * 0.28
+                                    : 61)
+                                : (value.TotalFiles > 0
+                                    ? 96 + value.Percentage * 0.04
+                                    : 96);
 
                         string message =
                             value.Stage;
@@ -515,6 +524,10 @@ namespace LibrarySyncDiagnostics
                     (firstResult.ErrorMessage ??
                      "Причина не указана."));
 
+                reportProgress(
+                    "Первый проход завершён. Проверка результатов SQLite…",
+                    90);
+
                 int expectedRemoved =
                     originalDatabaseTrackCount -
                     sourceScan.ExistingTrackCount;
@@ -529,6 +542,10 @@ namespace LibrarySyncDiagnostics
                     firstResult.RemovedTrackCount == expectedRemoved,
                     "Количество удалённых устаревших записей не совпало " +
                     "с результатом предварительной проверки.");
+
+                reportProgress(
+                    "Подсчёт сохранённых композиций и проверка TrackId…",
+                    91);
 
                 IReadOnlyList<TrackRecord> tracksAfterFirstSync =
                     new TrackRepository(copiedDatabase)
@@ -551,11 +568,23 @@ namespace LibrarySyncDiagnostics
                         trackId.ToString("D"));
                 }
 
+                reportProgress(
+                    "Проверка путей и физических идентификаторов копий…",
+                    92);
+
                 string copiedRootWithSeparator =
                     EnsureTrailingSeparator(copiedMusicRoot);
 
-                foreach (TrackRecord track in tracksAfterFirstSync)
+                var expectedCopiedIdentities =
+                    copiedIdentities.ToDictionary(
+                        item => item.TrackId,
+                        item => item.PhysicalFileIdentity);
+
+                for (int index = 0;
+                     index < tracksAfterFirstSync.Count;
+                     index++)
                 {
+                    TrackRecord track = tracksAfterFirstSync[index];
                     string fullPath = Path.GetFullPath(track.FilePath);
 
                     Ensure(
@@ -573,34 +602,85 @@ namespace LibrarySyncDiagnostics
                         Environment.NewLine +
                         fullPath);
 
-                    string actualIdentity =
-                        ReadPhysicalFileIdentity(fullPath);
+                    if (expectedCopiedIdentities.TryGetValue(
+                            track.TrackId,
+                            out string? expectedIdentity))
+                    {
+                        Ensure(
+                            string.Equals(
+                                expectedIdentity,
+                                track.PhysicalFileIdentity,
+                                StringComparison.OrdinalIgnoreCase),
+                            "PhysicalFileIdentity изменился после синхронизации " +
+                            "для скопированного файла:" +
+                            Environment.NewLine +
+                            fullPath);
+                    }
+                    else
+                    {
+                        string actualIdentity =
+                            ReadPhysicalFileIdentity(fullPath);
 
-                    Ensure(
-                        string.Equals(
-                            actualIdentity,
-                            track.PhysicalFileIdentity,
-                            StringComparison.OrdinalIgnoreCase),
-                        "PhysicalFileIdentity не совпадает с физическим " +
-                        "идентификатором скопированного файла:" +
-                        Environment.NewLine +
-                        fullPath);
+                        Ensure(
+                            string.Equals(
+                                actualIdentity,
+                                track.PhysicalFileIdentity,
+                                StringComparison.OrdinalIgnoreCase),
+                            "PhysicalFileIdentity нового файла не совпадает " +
+                            "с его физическим идентификатором:" +
+                            Environment.NewLine +
+                            fullPath);
+                    }
+
+                    if (index % 50 == 0 ||
+                        index == tracksAfterFirstSync.Count - 1)
+                    {
+                        double percentage =
+                            92 +
+                            (index + 1) * 0.8 /
+                            Math.Max(1, tracksAfterFirstSync.Count);
+
+                        reportProgress(
+                            "Проверка файлов: " +
+                            (index + 1).ToString(
+                                CultureInfo.InvariantCulture) +
+                            " из " +
+                            tracksAfterFirstSync.Count.ToString(
+                                CultureInfo.InvariantCulture),
+                            percentage);
+                    }
                 }
+
+                reportProgress(
+                    "Сравнение метаданных и связей композиций…",
+                    93);
 
                 Dictionary<Guid, string> trackCoreAfter =
                     CaptureTrackCoreSignatures(
                         copiedDatabase,
                         unchangedContentTrackIds);
 
+                reportProgress(
+                    "Проверка связей с исполнителями, текстов и переопределений…",
+                    93.5);
+
                 Dictionary<Guid, string> trackRelationsAfter =
                     CaptureTrackRelatedSignatures(
                         copiedDatabase,
                         unchangedContentTrackIds);
 
+                reportProgress(
+                    "Проверка стабильных связей альбомного каталога…",
+                    94);
+
                 Dictionary<Guid, string> stableAlbumRelationsAfter =
                     CaptureStableAlbumRelatedSignatures(
                         copiedDatabase,
                         unchangedContentTrackIds);
+
+                reportProgress(
+                    "Сравнение результатов проверки данных…",
+                    94.5);
 
                 EnsureSignaturesEqual(
                     trackCoreBefore,
@@ -623,14 +703,20 @@ namespace LibrarySyncDiagnostics
                     stableAlbumIds,
                     "каталог альбомов и связи AlbumArtists / AlbumTracks / AlbumArtwork");
 
+                reportProgress(
+                    "Проверка целостности и резервной копии SQLite…",
+                    95);
+
                 ValidateDatabase(copiedDatabase);
 
                 EnsureBackupIsIsolated(
                     firstResult.BackupPath,
                     backupDirectory);
 
+                Interlocked.Exchange(ref synchronizationPass, 2);
+
                 reportProgress(
-                    "Повторная синхронизация: проверка отсутствия изменений…",
+                    "Первый проход и проверки завершены. Начинается повторная синхронизация…",
                     96);
 
                 LibrarySynchronizationResult secondResult =
@@ -674,6 +760,10 @@ namespace LibrarySyncDiagnostics
                             tracksAfterFirstSync.Select(
                                 track => track.TrackId)),
                     "TrackId изменились после повторной синхронизации.");
+
+                reportProgress(
+                    "Повторный проход завершён. Контрольная проверка базы…",
+                    99);
 
                 ValidateDatabase(copiedDatabase);
 
