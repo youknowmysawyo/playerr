@@ -212,7 +212,7 @@ namespace playerr
         private const double VinylReverseReturnDuration = 0.62;
 
         private const double CoverMotionCloseDelayRatio = 0.10;
-        private const double CoverMotionOpenDelayRatio = 0.78;
+        private const double CoverMotionOpenDelayRatio = 0.60;
         private const double IncomingSlideDistance = 42.0;
 
         private const string DemoArtistId = "the-strokes";
