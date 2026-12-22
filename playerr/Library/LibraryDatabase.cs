@@ -25,6 +25,7 @@ namespace playerr.Library
         private const int CurrentSchemaVersion = 8;
 
         private readonly string _connectionString;
+        private readonly string _migrationBackupDirectory;
         private readonly object _initializationLock;
 
         private volatile bool _isInitialized;
@@ -62,12 +63,20 @@ namespace playerr.Library
 
 
         public LibraryDatabase()
-            : this(GetDefaultDatabasePath())
+            : this(GetDefaultDatabasePath(), null)
         {
         }
 
 
         public LibraryDatabase(string databasePath)
+            : this(databasePath, null)
+        {
+        }
+
+
+        public LibraryDatabase(
+            string databasePath,
+            string? migrationBackupDirectory)
         {
             if (string.IsNullOrWhiteSpace(databasePath))
             {
@@ -77,6 +86,11 @@ namespace playerr.Library
             }
 
             DatabasePath = Path.GetFullPath(databasePath);
+
+            _migrationBackupDirectory =
+                string.IsNullOrWhiteSpace(migrationBackupDirectory)
+                    ? GetDefaultMigrationBackupDirectory()
+                    : Path.GetFullPath(migrationBackupDirectory);
 
             _accessState =
                 SharedAccessStates.GetOrAdd(
@@ -95,6 +109,26 @@ namespace playerr.Library
             };
 
             _connectionString = builder.ToString();
+        }
+
+
+        private static string GetDefaultMigrationBackupDirectory()
+        {
+            string localAppData =
+                Environment.GetFolderPath(
+                    Environment.SpecialFolder.LocalApplicationData);
+
+            if (string.IsNullOrWhiteSpace(localAppData))
+            {
+                throw new InvalidOperationException(
+                    "Не удалось определить папку LocalApplicationData " +
+                    "для резервной копии миграции SQLite.");
+            }
+
+            return Path.Combine(
+                localAppData,
+                "playerr",
+                "Backups");
         }
 
 
@@ -175,6 +209,18 @@ namespace playerr.Library
                         $"Версия базы данных {schemaVersion} " +
                         $"новее поддерживаемой версии " +
                         $"{CurrentSchemaVersion}.");
+                }
+
+                // До первой миграции существующей базы создаём полную
+                // резервную копию. Этот этап выполняется при штатной
+                // загрузке библиотеки, ещё до запуска синхронизации.
+                //
+                // Если резервирование не удалось, миграции не начинаются:
+                // существующая схема и данные остаются без изменений.
+                if (schemaVersion > 0 &&
+                    schemaVersion < CurrentSchemaVersion)
+                {
+                    CreatePreMigrationBackup(schemaVersion);
                 }
 
                 // Новая база сначала получает исходную схему v1.
@@ -432,6 +478,31 @@ namespace playerr.Library
             destination.Open();
 
             source.BackupDatabase(destination);
+        }
+
+
+        private void CreatePreMigrationBackup(int currentSchemaVersion)
+        {
+            Directory.CreateDirectory(_migrationBackupDirectory);
+
+            string fileName =
+                "playerr-before-schema-v" +
+                currentSchemaVersion.ToString() +
+                "-migration-" +
+                DateTime.UtcNow.ToString("yyyyMMdd-HHmmssfff") +
+                "-" +
+                Guid.NewGuid().ToString("N") +
+                ".sqlite3";
+
+            string backupPath =
+                Path.Combine(
+                    _migrationBackupDirectory,
+                    fileName);
+
+            // BackupTo использует SQLite Backup API: копируется согласованное
+            // состояние базы, включая незаписанные страницы WAL.
+            // Рабочая БД открыта только как источник этой операции.
+            BackupTo(backupPath);
         }
 
 
