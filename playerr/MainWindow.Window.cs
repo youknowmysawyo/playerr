@@ -870,6 +870,8 @@ namespace playerr
                 IsElementWithin(source, SearchPanel) ||
                 IsElementWithin(source, WindowMenuHost) ||
                 IsElementWithin(source, AlbumCover) ||
+                IsElementWithin(source, VolumeRevealZone) ||
+                IsElementWithin(source, PlaybackTimelineHitArea) ||
                 IsInsideButton(source);
 
             if (!clickInsideInteractiveSurface)
