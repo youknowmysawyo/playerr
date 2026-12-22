@@ -45,7 +45,7 @@ namespace playerr
         {
             _playbackMonitorTimer = new DispatcherTimer
             {
-                Interval = TimeSpan.FromMilliseconds(120)
+                Interval = TimeSpan.FromMilliseconds(50)
             };
 
             _playbackMonitorTimer.Tick += PlaybackMonitorTimer_Tick;
@@ -599,6 +599,18 @@ namespace playerr
 
             PlaybackTimelineHitArea.IsHitTestVisible = visible;
 
+            if (!visible)
+            {
+                _isPlaybackTimelineHovered = false;
+                AnimatePlaybackTimelineThickness(2.0);
+            }
+            else
+            {
+                _isPlaybackTimelineHovered = PlaybackTimelineHitArea.IsMouseOver;
+                AnimatePlaybackTimelineThickness(
+                    _isPlaybackTimelineHovered ? 4.0 : 2.0);
+            }
+
             if (!visible && _isSeekingPlaybackTimeline)
             {
                 _isSeekingPlaybackTimeline = false;
@@ -697,6 +709,10 @@ namespace playerr
 
             if (PlaybackTimelineHitArea.IsMouseCaptured)
                 PlaybackTimelineHitArea.ReleaseMouseCapture();
+
+            _isPlaybackTimelineHovered = PlaybackTimelineHitArea.IsMouseOver;
+            AnimatePlaybackTimelineThickness(
+                _isPlaybackTimelineHovered ? 4.0 : 2.0);
 
             e.Handled = true;
         }
