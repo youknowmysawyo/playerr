@@ -234,7 +234,7 @@ namespace playerr
         private const double WindowMenuTopMargin = 24.0;
 
         private const double WindowMenuRevealWidth = 230.0;
-        private const double WindowMenuRevealHeight = 176.0;
+        private const double WindowMenuRevealHeight = 224.0;
 
         private bool _closeRequestedDuringListSwitch = false;
 
