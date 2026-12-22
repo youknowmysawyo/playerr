@@ -1,7 +1,9 @@
 ﻿
 using System;
 using System.Collections.Generic;
+using System.Data;
 using System.IO;
+using System.Threading;
 using Microsoft.Data.Sqlite;
 
 namespace playerr.Library
@@ -23,6 +25,15 @@ namespace playerr.Library
 
         private readonly string _connectionString;
         private readonly object _initializationLock = new();
+
+        // Блокирует новые подключения на короткое время атомарной
+        // замены SQLite-файла и ждёт закрытия уже открытых подключений.
+        private readonly object _connectionAccessLock = new();
+        private readonly SemaphoreSlim _exclusiveAccessMutex = new(1, 1);
+
+        private int _activeConnections;
+        private bool _exclusiveAccessRequested;
+        private bool _exclusiveAccessHeld;
 
         private volatile bool _isInitialized;
 
@@ -219,7 +230,177 @@ namespace playerr.Library
                     "Сначала необходимо вызвать Initialize().");
             }
 
-            return OpenConnectionCore();
+            lock (_connectionAccessLock)
+            {
+                while (_exclusiveAccessRequested ||
+                       _exclusiveAccessHeld)
+                {
+                    Monitor.Wait(_connectionAccessLock);
+                }
+
+                _activeConnections++;
+            }
+
+            try
+            {
+                SqliteConnection connection =
+                    OpenConnectionCore();
+
+                var lease =
+                    new ConnectionAccessLease(this);
+
+                connection.StateChange += (_, args) =>
+                {
+                    if (args.CurrentState == ConnectionState.Closed)
+                        lease.Dispose();
+                };
+
+                return connection;
+            }
+            catch
+            {
+                ReleaseActiveConnection();
+                throw;
+            }
+        }
+
+
+        /// <summary>
+        /// Запрещает открытие новых подключений и ждёт закрытия
+        /// всех существующих. Используется только при атомарной
+        /// замене файла рабочей базы.
+        /// </summary>
+        internal IDisposable AcquireExclusiveAccess()
+        {
+            _exclusiveAccessMutex.Wait();
+
+            try
+            {
+                lock (_connectionAccessLock)
+                {
+                    _exclusiveAccessRequested = true;
+
+                    while (_activeConnections > 0)
+                    {
+                        Monitor.Wait(_connectionAccessLock);
+                    }
+
+                    _exclusiveAccessHeld = true;
+                }
+
+                return new ExclusiveAccessLease(this);
+            }
+            catch
+            {
+                lock (_connectionAccessLock)
+                {
+                    _exclusiveAccessRequested = false;
+                    _exclusiveAccessHeld = false;
+                    Monitor.PulseAll(_connectionAccessLock);
+                }
+
+                _exclusiveAccessMutex.Release();
+                throw;
+            }
+        }
+
+
+        /// <summary>
+        /// Завершает WAL-журнал перед заменой основного файла.
+        /// Вызывается только при удержании AcquireExclusiveAccess().
+        /// </summary>
+        internal void CheckpointWal()
+        {
+            using SqliteConnection connection =
+                OpenConnectionCore();
+
+            using SqliteCommand command =
+                connection.CreateCommand();
+
+            command.CommandText =
+                "PRAGMA wal_checkpoint(TRUNCATE);";
+
+            using SqliteDataReader reader =
+                command.ExecuteReader();
+
+            if (!reader.Read())
+            {
+                throw new InvalidOperationException(
+                    "SQLite не вернула результат контрольной точки WAL.");
+            }
+
+            long busy = reader.GetInt64(0);
+
+            if (busy != 0)
+            {
+                throw new IOException(
+                    "Не удалось безопасно завершить WAL-журнал SQLite. " +
+                    "Замена рабочей базы отменена.");
+            }
+        }
+
+
+        private void ReleaseActiveConnection()
+        {
+            lock (_connectionAccessLock)
+            {
+                if (_activeConnections > 0)
+                    _activeConnections--;
+
+                Monitor.PulseAll(_connectionAccessLock);
+            }
+        }
+
+
+        private void ReleaseExclusiveAccess()
+        {
+            lock (_connectionAccessLock)
+            {
+                _exclusiveAccessHeld = false;
+                _exclusiveAccessRequested = false;
+
+                Monitor.PulseAll(_connectionAccessLock);
+            }
+
+            _exclusiveAccessMutex.Release();
+        }
+
+
+        private sealed class ConnectionAccessLease : IDisposable
+        {
+            private LibraryDatabase? _owner;
+
+            public ConnectionAccessLease(LibraryDatabase owner)
+            {
+                _owner = owner;
+            }
+
+            public void Dispose()
+            {
+                LibraryDatabase? owner =
+                    Interlocked.Exchange(ref _owner, null);
+
+                owner?.ReleaseActiveConnection();
+            }
+        }
+
+
+        private sealed class ExclusiveAccessLease : IDisposable
+        {
+            private LibraryDatabase? _owner;
+
+            public ExclusiveAccessLease(LibraryDatabase owner)
+            {
+                _owner = owner;
+            }
+
+            public void Dispose()
+            {
+                LibraryDatabase? owner =
+                    Interlocked.Exchange(ref _owner, null);
+
+                owner?.ReleaseExclusiveAccess();
+            }
         }
 
 
