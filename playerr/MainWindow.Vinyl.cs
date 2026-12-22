@@ -20,6 +20,14 @@ namespace playerr
 {
     public partial class MainWindow
     {
+        // При позднем старте выезда обложке нужна собственная длительность:
+        // она продолжает плавное движение и после полного выезда пластинки.
+        private const double CoverMotionOpenDuration =
+            VinylMotionDuration * (1.0 - CoverMotionCloseDelayRatio);
+
+        private DateTime _coverMotionStartTime;
+        private double _coverMotionDuration;
+
         // ------------------------------------------------------------
         // ЗАПРОС ЗАКРЫТИЯ ПЛАСТИНКИ
         // ------------------------------------------------------------
@@ -295,27 +303,30 @@ namespace playerr
                 vinylEaseDerivative /
                 Math.Max(0.001, _vinylMotionDuration);
 
-            if (progress <= _coverStartProgress)
-            {
-                coverVelocity = 0;
-                return;
-            }
+            double coverElapsed =
+                (DateTime.UtcNow - _coverMotionStartTime).TotalSeconds;
 
-            double coverProgress =
-                (progress - _coverStartProgress) /
-                Math.Max(0.001, 1.0 - _coverStartProgress);
-
-            coverProgress = Math.Max(0, Math.Min(1, coverProgress));
+            double coverProgress = Math.Max(
+                0,
+                Math.Min(
+                    1,
+                    coverElapsed /
+                    Math.Max(0.001, _coverMotionDuration)));
 
             double coverEaseDerivative = _vinylMotionOpening
-                ? 3.0 * Math.Pow(1.0 - coverProgress, 2.0)
+                ? 630.0 *
+                  coverProgress * coverProgress *
+                  coverProgress * coverProgress *
+                  (1.0 - coverProgress) *
+                  (1.0 - coverProgress) *
+                  (1.0 - coverProgress) *
+                  (1.0 - coverProgress)
                 : 4.0 * Math.Pow(1.0 - coverProgress, 3.0);
 
             coverVelocity =
                 (_coverTargetX - _coverStartX) *
                 coverEaseDerivative /
-                (Math.Max(0.001, 1.0 - _coverStartProgress) *
-                 Math.Max(0.001, _vinylMotionDuration));
+                Math.Max(0.001, _coverMotionDuration);
         }
 
         private void StartVinylMotion(
@@ -382,9 +393,21 @@ namespace playerr
             // При развороте обложка тоже участвует в фазе торможения
             // с её собственной фактической скоростью.
             _coverStartProgress =
-                opening || reverseFromActiveMotion
+                reverseFromActiveMotion
                     ? 0
-                    : CoverMotionDelayRatio;
+                    : opening
+                        ? CoverMotionOpenDelayRatio
+                        : CoverMotionCloseDelayRatio;
+
+            // Время старта обложки привязано к анимации пластинки,
+            // но её движение больше не обязано закончиться вместе с винилом.
+            _coverMotionStartTime =
+                _vinylMotionStartTime.AddSeconds(
+                    _vinylMotionDuration * _coverStartProgress);
+
+            _coverMotionDuration = opening
+                ? CoverMotionOpenDuration
+                : _vinylMotionDuration * (1.0 - _coverStartProgress);
 
             _vinylReverseBrakePhase = reverseFromActiveMotion;
             _vinylReverseReturnPhase = false;
@@ -573,21 +596,27 @@ namespace playerr
                 _vinylStartAngle +
                 (_vinylTargetAngle - _vinylStartAngle) * easedProgress;
 
-            double coverProgress = 0;
+            double coverElapsed =
+                (DateTime.UtcNow - _coverMotionStartTime).TotalSeconds;
 
-            if (rawProgress > _coverStartProgress)
-            {
-                coverProgress =
-                    (rawProgress - _coverStartProgress) /
-                    (1.0 - _coverStartProgress);
-
-                coverProgress =
-                    Math.Max(0, Math.Min(1, coverProgress));
-            }
+            double coverProgress = Math.Max(
+                0,
+                Math.Min(
+                    1,
+                    coverElapsed /
+                    Math.Max(0.001, _coverMotionDuration)));
 
             double coverEased =
                 _vinylMotionOpening
-                    ? 1.0 - Math.Pow(1.0 - coverProgress, 3.0)
+                    ? coverProgress * coverProgress *
+                      coverProgress * coverProgress *
+                      coverProgress *
+                      (126.0 - 420.0 * coverProgress +
+                       540.0 * coverProgress * coverProgress -
+                       315.0 * coverProgress * coverProgress *
+                       coverProgress +
+                       70.0 * coverProgress * coverProgress *
+                       coverProgress * coverProgress)
                     : 1.0 - Math.Pow(1.0 - coverProgress, 4.0);
 
             CoverTransform.X =
@@ -598,6 +627,12 @@ namespace playerr
             {
                 VinylTransform.X = _vinylTargetX;
                 VinylRotation.Angle = _vinylTargetAngle;
+            }
+
+            // При открытии обложка может завершать движение уже после того,
+            // как пластинка полностью выехала. Не останавливаем Rendering раньше.
+            if (rawProgress >= 1.0 && coverProgress >= 1.0)
+            {
                 CoverTransform.X = _coverTargetX;
                 CompleteVinylMotion();
             }
