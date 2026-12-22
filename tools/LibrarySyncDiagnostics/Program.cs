@@ -369,7 +369,9 @@ namespace LibrarySyncDiagnostics
             const string artist = "Playerr Sync Diagnostics Artist";
             const string album = "Playerr Sync Diagnostics Album";
 
-            for (int number = 2000; number <= 2002; number++)
+            // Полный диапазон отражает реальное поведение коллекции:
+            // после удаления №2000 все файлы №2001–2022 смещаются на единицу.
+            for (int number = 2000; number <= 2022; number++)
             {
                 WriteTaggedSilentWave(
                     Path.Combine(
@@ -401,9 +403,9 @@ namespace LibrarySyncDiagnostics
                 (firstResult.ErrorMessage ?? "причина не указана"));
 
             Ensure(
-                firstResult.AddedTrackCount == 3 &&
+                firstResult.AddedTrackCount == 23 &&
                 firstResult.RemovedTrackCount == 0,
-                "Первичная синхронизация должна добавить три композиции.");
+                "Первичная синхронизация должна добавить 23 композиции.");
 
             DeleteDiagnosticBackup(firstResult);
 
@@ -411,8 +413,8 @@ namespace LibrarySyncDiagnostics
                 repository.GetTracksOrdered(includeCopies: true);
 
             Ensure(
-                initialTracks.Count == 3,
-                "После полной синхронизации в SQLite должны быть три композиции.");
+                initialTracks.Count == 23,
+                "После полной синхронизации в SQLite должны быть 23 композиции.");
 
             var initialByOrder =
                 initialTracks.ToDictionary(
@@ -421,13 +423,24 @@ namespace LibrarySyncDiagnostics
                             "У тестовой композиции отсутствует FileOrderNumber."));
 
             TrackRecord removedTrack = initialByOrder[2000];
-            TrackRecord track2001 = initialByOrder[2001];
-            TrackRecord track2002 = initialByOrder[2002];
 
-            // Добавляем пользовательские данные, которые должны
-            // оставаться привязанными к TrackId при перенумерации.
+            // Добавляем пользовательские данные для каждого TrackId.
+            // Они должны сохраниться у всех 22 физических файлов,
+            // которые переживут удаление №2000.
             var metadataOverrides =
                 new TrackMetadataOverrideRepository(database);
+
+            var expectedArtistLinks =
+                new Dictionary<Guid, string>();
+
+            var expectedAlbumLinks =
+                new Dictionary<Guid, string>();
+
+            var expectedOverrides =
+                new Dictionary<Guid, string>();
+
+            var expectedLyrics =
+                new Dictionary<Guid, string>();
 
             foreach (TrackRecord track in initialTracks)
             {
@@ -450,49 +463,39 @@ namespace LibrarySyncDiagnostics
                     database,
                     track.TrackId,
                     "Lyrics tied to " + track.TrackId.ToString("D"));
+
+                expectedArtistLinks[track.TrackId] =
+                    ReadTrackArtistSignature(
+                        database,
+                        track.TrackId);
+
+                expectedAlbumLinks[track.TrackId] =
+                    ReadAlbumTrackSignature(
+                        database,
+                        track.TrackId);
+
+                expectedOverrides[track.TrackId] =
+                    ReadMetadataOverrideSignature(
+                        database,
+                        track.TrackId);
+
+                expectedLyrics[track.TrackId] =
+                    ReadLyricsSignature(
+                        database,
+                        track.TrackId);
+
+                Ensure(
+                    !string.IsNullOrWhiteSpace(
+                        expectedArtistLinks[track.TrackId]),
+                    "У тестовой композиции отсутствует связь с исполнителем: " +
+                    track.FileOrderNumber);
+
+                Ensure(
+                    !string.IsNullOrWhiteSpace(
+                        expectedAlbumLinks[track.TrackId]),
+                    "У тестовой композиции отсутствует связь с альбомом: " +
+                    track.FileOrderNumber);
             }
-
-            string artistLinks2001 =
-                ReadTrackArtistSignature(database, track2001.TrackId);
-
-            string artistLinks2002 =
-                ReadTrackArtistSignature(database, track2002.TrackId);
-
-            string albumLinks2001 =
-                ReadAlbumTrackSignature(database, track2001.TrackId);
-
-            string albumLinks2002 =
-                ReadAlbumTrackSignature(database, track2002.TrackId);
-
-            string override2001 =
-                ReadMetadataOverrideSignature(database, track2001.TrackId);
-
-            string override2002 =
-                ReadMetadataOverrideSignature(database, track2002.TrackId);
-
-            string lyrics2001 =
-                ReadLyricsSignature(database, track2001.TrackId);
-
-            string lyrics2002 =
-                ReadLyricsSignature(database, track2002.TrackId);
-
-            Ensure(
-                !string.IsNullOrWhiteSpace(artistLinks2001) &&
-                !string.IsNullOrWhiteSpace(artistLinks2002),
-                "После импорта должны существовать связи треков с исполнителем.");
-
-            Ensure(
-                !string.IsNullOrWhiteSpace(albumLinks2001) &&
-                !string.IsNullOrWhiteSpace(albumLinks2002),
-                "После импорта должны существовать связи треков с альбомом.");
-
-            Ensure(
-                !string.IsNullOrWhiteSpace(override2001) &&
-                !string.IsNullOrWhiteSpace(override2002) &&
-                !string.IsNullOrWhiteSpace(lyrics2001) &&
-                !string.IsNullOrWhiteSpace(lyrics2002),
-                "Перед перенумерацией должны существовать пользовательские " +
-                "переопределения и тексты песен.");
 
             // Повторная проверка без изменений должна быть идемпотентной.
             LibrarySynchronizationResult unchangedResult =
@@ -507,7 +510,7 @@ namespace LibrarySyncDiagnostics
 
             Ensure(
                 !unchangedResult.HasChanges &&
-                unchangedResult.UnchangedTrackCount == 3,
+                unchangedResult.UnchangedTrackCount == 23,
                 "Повторная синхронизация не должна добавлять, обновлять или удалять треки.");
 
             DeleteDiagnosticBackup(unchangedResult);
@@ -517,7 +520,7 @@ namespace LibrarySyncDiagnostics
             var temporaryMoves =
                 new List<(string TemporaryPath, string FinalPath)>();
 
-            for (int number = 2001; number <= 2002; number++)
+            for (int number = 2001; number <= 2022; number++)
             {
                 string sourcePath = Path.Combine(
                     musicDirectory,
@@ -535,6 +538,7 @@ namespace LibrarySyncDiagnostics
                 temporaryMoves.Add((temporaryPath, finalPath));
             }
 
+            // Сначала освобождаем старые имена, затем присваиваем новые.
             foreach (var move in temporaryMoves)
             {
                 File.Move(
@@ -564,57 +568,65 @@ namespace LibrarySyncDiagnostics
                 repository.GetTracksOrdered(includeCopies: true);
 
             Ensure(
-                finalTracks.Count == 2,
-                "После синхронизации должны остаться две композиции.");
+                finalTracks.Count == 22,
+                "После синхронизации должны остаться 22 композиции.");
 
-            TrackRecord final2000 =
-                finalTracks.Single(
-                    track => track.FileOrderNumber == 2000);
+            var finalByOrder =
+                finalTracks.ToDictionary(
+                    track => track.FileOrderNumber ??
+                        throw new InvalidOperationException(
+                            "После синхронизации у композиции пропал FileOrderNumber."));
 
-            TrackRecord final2001 =
-                finalTracks.Single(
-                    track => track.FileOrderNumber == 2001);
+            for (int oldNumber = 2001; oldNumber <= 2022; oldNumber++)
+            {
+                TrackRecord previousTrack =
+                    initialByOrder[oldNumber];
 
-            Ensure(
-                final2000.TrackId == track2001.TrackId &&
-                final2001.TrackId == track2002.TrackId,
-                "После каскадного сдвига TrackId должны остаться у прежних " +
-                "физических композиций: 2001→2000 и 2002→2001.");
+                TrackRecord currentTrack =
+                    finalByOrder[oldNumber - 1];
+
+                Ensure(
+                    currentTrack.TrackId == previousTrack.TrackId,
+                    "Физический файл, который был №" + oldNumber +
+                    ", должен сохранить TrackId после перехода в №" +
+                    (oldNumber - 1) + ".");
+
+                Ensure(
+                    currentTrack.FileOrderNumber == oldNumber - 1,
+                    "FileOrderNumber физического файла №" + oldNumber +
+                    " должен стать " + (oldNumber - 1) + ".");
+
+                Guid trackId = previousTrack.TrackId;
+
+                Ensure(
+                    ReadTrackArtistSignature(database, trackId) ==
+                        expectedArtistLinks[trackId],
+                    "Связь с исполнителем изменилась у прежнего трека №" +
+                    oldNumber + ".");
+
+                Ensure(
+                    ReadAlbumTrackSignature(database, trackId) ==
+                        expectedAlbumLinks[trackId],
+                    "Связь с альбомом изменилась у прежнего трека №" +
+                    oldNumber + ".");
+
+                Ensure(
+                    ReadMetadataOverrideSignature(database, trackId) ==
+                        expectedOverrides[trackId],
+                    "Пользовательские переопределения изменились у прежнего трека №" +
+                    oldNumber + ".");
+
+                Ensure(
+                    ReadLyricsSignature(database, trackId) ==
+                        expectedLyrics[trackId],
+                    "Текст песни изменился у прежнего трека №" +
+                    oldNumber + ".");
+            }
 
             Ensure(
                 !finalTracks.Any(
                     track => track.TrackId == removedTrack.TrackId),
                 "Удалённый TrackId №2000 должен исчезнуть из SQLite.");
-
-            Ensure(
-                ReadTrackArtistSignature(database, final2000.TrackId) ==
-                    artistLinks2001 &&
-                ReadTrackArtistSignature(database, final2001.TrackId) ==
-                    artistLinks2002,
-                "Связи с исполнителем должны остаться у прежних TrackId.");
-
-            Ensure(
-                ReadAlbumTrackSignature(database, final2000.TrackId) ==
-                    albumLinks2001 &&
-                ReadAlbumTrackSignature(database, final2001.TrackId) ==
-                    albumLinks2002,
-                "Исходные AlbumId и AlbumTrackId должны сохраниться " +
-                "у прежних физических композиций.");
-
-            Ensure(
-                ReadMetadataOverrideSignature(database, final2000.TrackId) ==
-                    override2001 &&
-                ReadMetadataOverrideSignature(database, final2001.TrackId) ==
-                    override2002,
-                "Пользовательские переопределения метаданных должны " +
-                "остаться привязанными к исходным TrackId.");
-
-            Ensure(
-                ReadLyricsSignature(database, final2000.TrackId) ==
-                    lyrics2001 &&
-                ReadLyricsSignature(database, final2001.TrackId) ==
-                    lyrics2002,
-                "Тексты песен должны остаться привязанными к исходным TrackId.");
 
             Ensure(
                 ReadTrackArtistSignature(database, removedTrack.TrackId)
@@ -689,7 +701,6 @@ namespace LibrarySyncDiagnostics
                 SELECT
                     AlbumId,
                     AlbumTrackId,
-                    Position,
                     COALESCE(DiscNumber, -1),
                     COALESCE(TrackNumber, -1)
                 FROM AlbumTracks
@@ -709,11 +720,9 @@ namespace LibrarySyncDiagnostics
                 values.Add(
                     reader.GetString(0) + "|" +
                     reader.GetString(1) + "|" +
-                    reader.GetInt32(2).ToString(
+                    reader.GetInt64(2).ToString(
                         CultureInfo.InvariantCulture) + "|" +
                     reader.GetInt64(3).ToString(
-                        CultureInfo.InvariantCulture) + "|" +
-                    reader.GetInt64(4).ToString(
                         CultureInfo.InvariantCulture));
             }
 
