@@ -264,7 +264,7 @@ namespace playerr
                 position.Y >= 0 &&
                 position.Y <= WindowMenuRevealHeight;
 
-            if (insideMenuRevealZone)
+            if (insideMenuRevealZone && !_windowMenuIconVisible)
                 ShowWindowMenuIcon();
 
             // Большая зона нужна только для появления кнопок.
