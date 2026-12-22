@@ -24,6 +24,8 @@ namespace playerr.Library
         public long FileSizeBytes { get; init; }
 
         public DateTimeOffset FileLastWriteTimeUtc { get; init; }
+
+        public string PhysicalFileIdentity { get; init; } = string.Empty;
     }
 
 
@@ -329,7 +331,11 @@ namespace playerr.Library
                                         fileInfo.Length,
 
                                     FileLastWriteTimeUtc =
-                                        lastWriteUtc
+                                        lastWriteUtc,
+
+                                    PhysicalFileIdentity =
+                                        PhysicalFileIdentityReader.Read(
+                                            normalizedFilePath)
                                 });
                         }
                         catch (Exception exception) when (
