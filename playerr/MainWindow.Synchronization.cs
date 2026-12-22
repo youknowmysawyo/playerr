@@ -864,7 +864,7 @@ namespace playerr
             int animationVersion =
                 ++_syncIconAnimationVersion;
 
-            AnimateTopIconOut(
+            AnimateMenuBranchIconOut(
                 SyncIconButton,
                 SyncIconScaleTransform,
                 () =>
