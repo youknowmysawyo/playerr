@@ -1,5 +1,6 @@
 ﻿
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Data;
 using System.IO;
@@ -26,16 +27,29 @@ namespace playerr.Library
         private readonly string _connectionString;
         private readonly object _initializationLock = new();
 
-        // Блокирует новые подключения на короткое время атомарной
-        // замены SQLite-файла и ждёт закрытия уже открытых подключений.
-        private readonly object _connectionAccessLock = new();
-        private readonly SemaphoreSlim _exclusiveAccessMutex = new(1, 1);
-
-        private int _activeConnections;
-        private bool _exclusiveAccessRequested;
-        private bool _exclusiveAccessHeld;
-
         private volatile bool _isInitialized;
+
+        // Все объекты LibraryDatabase для одного физического файла
+        // используют общее состояние доступа. Это важно, поскольку
+        // интерфейс создаёт несколько экземпляров repositories/database.
+        private sealed class DatabaseAccessState
+        {
+            public object SyncRoot { get; } = new();
+
+            public SemaphoreSlim ExclusiveMutex { get; } = new(1, 1);
+
+            public int ActiveConnections;
+
+            public bool ExclusiveAccessRequested;
+
+            public bool ExclusiveAccessHeld;
+        }
+
+        private static readonly ConcurrentDictionary<string, DatabaseAccessState>
+            SharedAccessStates =
+                new(StringComparer.OrdinalIgnoreCase);
+
+        private readonly DatabaseAccessState _accessState;
 
 
         // ------------------------------------------------------------
@@ -61,6 +75,11 @@ namespace playerr.Library
             }
 
             DatabasePath = Path.GetFullPath(databasePath);
+
+            _accessState =
+                SharedAccessStates.GetOrAdd(
+                    DatabasePath,
+                    _ => new DatabaseAccessState());
 
             var builder = new SqliteConnectionStringBuilder
             {
@@ -230,15 +249,15 @@ namespace playerr.Library
                     "Сначала необходимо вызвать Initialize().");
             }
 
-            lock (_connectionAccessLock)
+            lock (_accessState.SyncRoot)
             {
-                while (_exclusiveAccessRequested ||
-                       _exclusiveAccessHeld)
+                while (_accessState.ExclusiveAccessRequested ||
+                       _accessState.ExclusiveAccessHeld)
                 {
-                    Monitor.Wait(_connectionAccessLock);
+                    Monitor.Wait(_accessState.SyncRoot);
                 }
 
-                _activeConnections++;
+                _accessState.ActiveConnections++;
             }
 
             try
@@ -272,34 +291,34 @@ namespace playerr.Library
         /// </summary>
         internal IDisposable AcquireExclusiveAccess()
         {
-            _exclusiveAccessMutex.Wait();
+            _accessState.ExclusiveMutex.Wait();
 
             try
             {
-                lock (_connectionAccessLock)
+                lock (_accessState.SyncRoot)
                 {
-                    _exclusiveAccessRequested = true;
+                    _accessState.ExclusiveAccessRequested = true;
 
-                    while (_activeConnections > 0)
+                    while (_accessState.ActiveConnections > 0)
                     {
-                        Monitor.Wait(_connectionAccessLock);
+                        Monitor.Wait(_accessState.SyncRoot);
                     }
 
-                    _exclusiveAccessHeld = true;
+                    _accessState.ExclusiveAccessHeld = true;
                 }
 
                 return new ExclusiveAccessLease(this);
             }
             catch
             {
-                lock (_connectionAccessLock)
+                lock (_accessState.SyncRoot)
                 {
-                    _exclusiveAccessRequested = false;
-                    _exclusiveAccessHeld = false;
-                    Monitor.PulseAll(_connectionAccessLock);
+                    _accessState.ExclusiveAccessRequested = false;
+                    _accessState.ExclusiveAccessHeld = false;
+                    Monitor.PulseAll(_accessState.SyncRoot);
                 }
 
-                _exclusiveAccessMutex.Release();
+                _accessState.ExclusiveMutex.Release();
                 throw;
             }
         }
@@ -407,27 +426,27 @@ namespace playerr.Library
 
         private void ReleaseActiveConnection()
         {
-            lock (_connectionAccessLock)
+            lock (_accessState.SyncRoot)
             {
-                if (_activeConnections > 0)
-                    _activeConnections--;
+                if (_accessState.ActiveConnections > 0)
+                    _accessState.ActiveConnections--;
 
-                Monitor.PulseAll(_connectionAccessLock);
+                Monitor.PulseAll(_accessState.SyncRoot);
             }
         }
 
 
         private void ReleaseExclusiveAccess()
         {
-            lock (_connectionAccessLock)
+            lock (_accessState.SyncRoot)
             {
-                _exclusiveAccessHeld = false;
-                _exclusiveAccessRequested = false;
+                _accessState.ExclusiveAccessHeld = false;
+                _accessState.ExclusiveAccessRequested = false;
 
-                Monitor.PulseAll(_connectionAccessLock);
+                Monitor.PulseAll(_accessState.SyncRoot);
             }
 
-            _exclusiveAccessMutex.Release();
+            _accessState.ExclusiveMutex.Release();
         }
 
 
