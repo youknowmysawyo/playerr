@@ -432,13 +432,15 @@ namespace playerr
                     Interval = TimeSpan.FromMilliseconds(80)
                 };
 
+            if (_windowMenuPointerLeaveTimer.IsEnabled)
+                return;
+
             _windowMenuPointerLeaveTimer.Tick -=
                 WindowMenuPointerLeaveTimer_Tick;
 
             _windowMenuPointerLeaveTimer.Tick +=
                 WindowMenuPointerLeaveTimer_Tick;
 
-            _windowMenuPointerLeaveTimer.Stop();
             _windowMenuPointerLeaveTimer.Start();
         }
 
