@@ -25,7 +25,12 @@ namespace playerr
         private bool _isUpdatingVolumeSlider;
         private bool _isSeekingPlaybackTimeline;
         private bool _isPlaybackTimelineHovered;
+        private bool _isVolumePanelVisible;
 
+        private const double VolumeRevealZoneWidth = 260.0;
+        private const double VolumeRevealZoneHeight = 84.0;
+        private const double VolumeRevealRightMargin = 24.0;
+        private const double VolumeRevealBottomMargin = 26.0;
         private const double VolumePanelAnimationMilliseconds = 170.0;
         private const double PlaybackTimelineAnimationMilliseconds = 140.0;
         private const double PreviousTrackRestartThresholdSeconds = 2.0;
@@ -498,29 +503,35 @@ namespace playerr
         }
 
 
-        private void VolumeRevealZone_MouseEnter(
-            object sender,
-            MouseEventArgs e)
+        private void UpdateVolumePanelReveal(Point position)
         {
-            SetVolumePanelVisible(true);
-        }
+            bool insideRevealZone =
+                position.X >= ActualWidth - VolumeRevealRightMargin - VolumeRevealZoneWidth &&
+                position.X <= ActualWidth - VolumeRevealRightMargin &&
+                position.Y >= ActualHeight - VolumeRevealBottomMargin - VolumeRevealZoneHeight &&
+                position.Y <= ActualHeight - VolumeRevealBottomMargin;
 
-
-        private void VolumeRevealZone_MouseLeave(
-            object sender,
-            MouseEventArgs e)
-        {
-            if (VolumeSlider.IsMouseCaptureWithin)
-                return;
-
-            SetVolumePanelVisible(false);
+            if (insideRevealZone)
+            {
+                SetVolumePanelVisible(true);
+            }
+            else if (!VolumeSlider.IsMouseCaptureWithin)
+            {
+                SetVolumePanelVisible(false);
+            }
         }
 
 
         private void SetVolumePanelVisible(bool visible)
         {
-            if (VolumeGlassPanel == null)
+            if (VolumeGlassPanel == null ||
+                _isVolumePanelVisible == visible)
+            {
                 return;
+            }
+
+            _isVolumePanelVisible = visible;
+            VolumeGlassPanel.IsHitTestVisible = visible;
 
             var animation = new DoubleAnimation(
                 VolumeGlassPanel.Opacity,
