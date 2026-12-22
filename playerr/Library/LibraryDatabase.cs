@@ -25,7 +25,7 @@ namespace playerr.Library
         private const int CurrentSchemaVersion = 8;
 
         private readonly string _connectionString;
-        private readonly object _initializationLock = new();
+        private readonly object _initializationLock;
 
         private volatile bool _isInitialized;
 
@@ -35,6 +35,8 @@ namespace playerr.Library
         private sealed class DatabaseAccessState
         {
             public object SyncRoot { get; } = new();
+
+            public object InitializationLock { get; } = new();
 
             public SemaphoreSlim ExclusiveMutex { get; } = new(1, 1);
 
@@ -80,6 +82,9 @@ namespace playerr.Library
                 SharedAccessStates.GetOrAdd(
                     DatabasePath,
                     _ => new DatabaseAccessState());
+
+            _initializationLock =
+                _accessState.InitializationLock;
 
             var builder = new SqliteConnectionStringBuilder
             {
@@ -148,7 +153,7 @@ namespace playerr.Library
                 Directory.CreateDirectory(directory);
 
                 using SqliteConnection connection =
-                    OpenConnectionCore();
+                    OpenTrackedConnectionCore();
 
                 // WAL позволяет читать базу параллельно
                 // с последовательной записью.
@@ -249,6 +254,12 @@ namespace playerr.Library
                     "Сначала необходимо вызвать Initialize().");
             }
 
+            return OpenTrackedConnectionCore();
+        }
+
+
+        private SqliteConnection OpenTrackedConnectionCore()
+        {
             lock (_accessState.SyncRoot)
             {
                 while (_accessState.ExclusiveAccessRequested ||
