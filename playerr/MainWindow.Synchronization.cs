@@ -768,6 +768,11 @@ namespace playerr
                 bool showAlbums =
                     _isAlbumsMode;
 
+                // После изменения состава библиотеки TrackId может ссылаться
+                // на файл с новой обложкой. Сбрасываем недавний кеш и поколение
+                // фоновой загрузки до чтения обновлённых записей.
+                ClearVisibleArtworkMemoryCache();
+
                 LoadRealLibraryData();
                 BuildAlbumTrackCatalog();
 
@@ -795,6 +800,8 @@ namespace playerr
                     StoreCurrentListOffset(
                         restoredOffset);
                 }
+
+                RequestVisibleArtworkRefresh();
             }
             catch (Exception exception)
             {

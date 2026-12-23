@@ -343,6 +343,10 @@ namespace playerr
                 currentPanel.VerticalOffset =
                     transitionStart;
 
+                // Новый набор строк должен начать получать миниатюры
+                // параллельно с переходом, а не после его завершения.
+                RequestVisibleArtworkRefresh();
+
                 double transitionDistance =
                     Math.Abs(transitionStart - transitionEnd);
 
