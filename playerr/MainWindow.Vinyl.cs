@@ -165,24 +165,66 @@ namespace playerr
                 reverseFromActiveMotion: wasClosing);
         }
 
-        private void CaptureClosedVinylListContext()
+        private List<LibraryItem> SnapshotContextItems(
+            IEnumerable<LibraryItem> items,
+            bool cloneForPresentation)
+        {
+            return cloneForPresentation
+                ? items.Select(item => CopyLibraryItem(item, true, 1.0)).ToList()
+                : items.ToList();
+        }
+
+
+        private List<LibraryItem> SnapshotDisplayedItems(
+            bool cloneForPresentation)
+        {
+            List<LibraryItem> displayedItems = GetDisplayedItems();
+
+            if (!cloneForPresentation)
+                return displayedItems.ToList();
+
+            return displayedItems
+                .Select(item =>
+                {
+                    LibraryItem copy = CopyLibraryItem(
+                        item,
+                        item.IsActive,
+                        item.ItemOpacity);
+
+                    // Изолированный снимок не должен удерживать миниатюры
+                    // после скрытия пластинки.
+                    copy.ArtworkImage = null;
+                    copy.ArtworkContentHash = null;
+                    return copy;
+                })
+                .ToList();
+        }
+
+
+        private void CaptureClosedVinylListContext(
+            bool preserveAnimatedPresentationState)
         {
             SaveCurrentListPosition();
 
+            // При спокойном списке достаточно сохранить состав последовательностей.
+            // Исходные LibraryItem не изменяются закрытием пластинки, поэтому
+            // повторное создание тысяч WPF Animatable-объектов не требуется.
+            // Глубокие копии оставляем для переходов, где presentation state
+            // отдельных строк ещё может изменяться.
             List<LibraryItem> searchTracks =
-                _searchTrackResults
-                    .Select(item => CopyLibraryItem(item, true, 1.0))
-                    .ToList();
+                SnapshotContextItems(
+                    _searchTrackResults,
+                    preserveAnimatedPresentationState);
 
             List<LibraryItem> searchAlbums =
-                _searchAlbumResults
-                    .Select(item => CopyLibraryItem(item, true, 1.0))
-                    .ToList();
+                SnapshotContextItems(
+                    _searchAlbumResults,
+                    preserveAnimatedPresentationState);
 
             List<LibraryItem> albumTracks =
-                _currentAlbumTracks
-                    .Select(item => CopyLibraryItem(item, true, 1.0))
-                    .ToList();
+                SnapshotContextItems(
+                    _currentAlbumTracks,
+                    preserveAnimatedPresentationState);
 
             _closedVinylListContext = new VinylListContextSnapshot
             {
@@ -208,36 +250,25 @@ namespace playerr
                 SearchAlbumReturnArtistName = _searchAlbumReturnArtistName,
                 SearchAlbumReturnShowsAlbums = _searchAlbumReturnShowsAlbums,
                 SearchAlbumReturnTrackResults =
-                    _searchAlbumReturnTrackResults
-                        .Select(item => CopyLibraryItem(item, true, 1.0))
-                        .ToList(),
+                    SnapshotContextItems(
+                        _searchAlbumReturnTrackResults,
+                        preserveAnimatedPresentationState),
                 SearchAlbumReturnAlbumResults =
-                    _searchAlbumReturnAlbumResults
-                        .Select(item => CopyLibraryItem(item, true, 1.0))
-                        .ToList(),
+                    SnapshotContextItems(
+                        _searchAlbumReturnAlbumResults,
+                        preserveAnimatedPresentationState),
 
-                SearchOrigin = CloneSearchOriginSnapshot(_searchOriginSnapshot),
+                SearchOrigin = CloneSearchOriginSnapshot(
+                    _searchOriginSnapshot,
+                    preserveAnimatedPresentationState),
 
                 CurrentSearchQuery = _currentSearchQuery,
                 PendingSearchQuery = _pendingSearchQuery,
                 LastAppliedSearchQuery = _lastAppliedSearchQuery,
 
                 DisplayedSequence =
-                    GetDisplayedItems()
-                        .Select(item =>
-                        {
-                            LibraryItem copy = CopyLibraryItem(
-                                item,
-                                item.IsActive,
-                                item.ItemOpacity);
-
-                            // Снимок списка не должен удерживать миниатюры
-                            // после скрытия пластинки.
-                            copy.ArtworkImage = null;
-                            copy.ArtworkContentHash = null;
-                            return copy;
-                        })
-                        .ToList(),
+                    SnapshotDisplayedItems(
+                        preserveAnimatedPresentationState),
                 TransitionCarryOverList = _transitionCarryOverList,
 
                 ActiveOffset = GetCurrentStoredOffset(),
@@ -254,16 +285,17 @@ namespace playerr
 
 
         private SearchOriginSnapshot? CloneSearchOriginSnapshot(
-            SearchOriginSnapshot? source)
+            SearchOriginSnapshot? source,
+            bool cloneForPresentation)
         {
             if (source == null)
                 return null;
 
             return new SearchOriginSnapshot
             {
-                Items = source.Items
-                    .Select(item => CopyLibraryItem(item, true, 1.0))
-                    .ToList(),
+                Items = SnapshotContextItems(
+                    source.Items,
+                    cloneForPresentation),
                 AlbumsMode = source.AlbumsMode,
                 AlbumTracksMode = source.AlbumTracksMode,
                 AlbumId = source.AlbumId,
@@ -274,13 +306,13 @@ namespace playerr
                 SearchAlbumReturnArtistName = source.SearchAlbumReturnArtistName,
                 SearchAlbumReturnShowsAlbums = source.SearchAlbumReturnShowsAlbums,
                 SearchAlbumReturnTrackResults =
-                    source.SearchAlbumReturnTrackResults
-                        .Select(item => CopyLibraryItem(item, true, 1.0))
-                        .ToList(),
+                    SnapshotContextItems(
+                        source.SearchAlbumReturnTrackResults,
+                        cloneForPresentation),
                 SearchAlbumReturnAlbumResults =
-                    source.SearchAlbumReturnAlbumResults
-                        .Select(item => CopyLibraryItem(item, true, 1.0))
-                        .ToList()
+                    SnapshotContextItems(
+                        source.SearchAlbumReturnAlbumResults,
+                        cloneForPresentation)
             };
         }
 
@@ -443,7 +475,11 @@ namespace playerr
             // Сохраняем именно тот список и тот режим, которые пользователь
             // видел в момент закрытия. Это не зависит от того, является ли
             // список общей библиотекой, альбомом, артистом или поиском.
-            CaptureClosedVinylListContext();
+            CaptureClosedVinylListContext(
+                preserveAnimatedPresentationState:
+                    duringListTransition ||
+                    _isSwitchingList ||
+                    _transitionCarryOverList);
 
             // Поисковая строка является частью открытой поисковой пластинки.
             // Поэтому при любом закрытии такой пластинки скрываем строку,
