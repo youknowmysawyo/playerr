@@ -678,12 +678,14 @@ namespace playerr
             int requestVersion)
         {
             TrackArtworkLoadResult result;
+            bool needsFullResolution = false;
 
             if (TryGetVisibleTrackArtwork(
                 trackId,
                 out TrackArtworkLoadResult cachedResult))
             {
                 result = cachedResult;
+                needsFullResolution = result.IsThumbnail;
             }
             else if (TryGetPendingVisibleTrackArtwork(
                 trackId,
@@ -692,6 +694,7 @@ namespace playerr
                 try
                 {
                     result = await pendingTask;
+                    needsFullResolution = result.IsThumbnail;
                 }
                 catch
                 {
@@ -709,6 +712,28 @@ namespace playerr
                     _currentArtworkContentHash);
             }
 
+            // Миниатюра нужна для мгновенного предпросмотра в момент
+            // выбора строки. Для большой обложки отдельно загружаем
+            // исходное качество и заменяем миниатюру, даже если SHA-256
+            // совпадает с уже показанным изображением.
+            if (needsFullResolution)
+            {
+                TrackArtworkLoadResult fullResolutionResult =
+                    await LoadTrackArtworkAsync(
+                        filePath,
+                        currentContentHash: null);
+
+                if (fullResolutionResult.HasEmbeddedArtwork &&
+                    fullResolutionResult.Image != null)
+                {
+                    PresentTrackArtworkWhenSafe(
+                        fullResolutionResult,
+                        requestVersion,
+                        allowSameContentHashReplacement: true);
+                    return;
+                }
+            }
+
             PresentTrackArtworkWhenSafe(
                 result,
                 requestVersion);
@@ -717,7 +742,8 @@ namespace playerr
 
         private void PresentTrackArtworkWhenSafe(
             TrackArtworkLoadResult result,
-            int requestVersion)
+            int requestVersion,
+            bool allowSameContentHashReplacement = false)
         {
             // При быстром переключении старый запрос не имеет права
             // перезаписывать изображение уже запущенной композиции.
@@ -727,7 +753,8 @@ namespace playerr
             // Если новая композиция использует уже показанную картинку,
             // менять её повторно не нужно.
             if (result.IsSameAsCurrent ||
-                (result.HasEmbeddedArtwork &&
+                (!allowSameContentHashReplacement &&
+                 result.HasEmbeddedArtwork &&
                  !string.IsNullOrWhiteSpace(result.ContentHash) &&
                  string.Equals(
                      result.ContentHash,
