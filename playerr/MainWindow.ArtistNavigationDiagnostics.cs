@@ -93,7 +93,7 @@ namespace playerr
     internal static class ArtistNavigationDiagnostics
     {
         private const double UiStallReportMilliseconds = 2800.0;
-        private const double CompletedReportDelayMilliseconds = 1500.0;
+        private const double CompletedReportDelayMilliseconds = 3500.0;
         private const double MaximumSessionMilliseconds = 25000.0;
         private const int MaximumEventCount = 100;
 
