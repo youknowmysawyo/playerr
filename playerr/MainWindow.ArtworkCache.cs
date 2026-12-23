@@ -20,6 +20,7 @@ namespace playerr
         private const int ArtworkPreloadExtraRows = 3;
         private const int ArtworkPreloadTrackBatchSize = 4;
         private const int ArtworkPreloadAlbumBatchSize = 3;
+        private const int ArtworkPreloadAlbumSourceBatchSize = 2;
         private const int ArtworkRecentTrackCacheCapacity = 96;
 
         private DispatcherTimer? _visibleArtworkRefreshTimer;
@@ -556,7 +557,9 @@ namespace playerr
 
                 albumRequestsList.Add((
                     albumId,
-                    uncachedTrackIds.ToArray()));
+                    uncachedTrackIds
+                        .Take(ArtworkPreloadAlbumSourceBatchSize)
+                        .ToArray()));
 
                 if (albumRequestsList.Count >= ArtworkPreloadAlbumBatchSize)
                     break;
