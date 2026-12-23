@@ -28,7 +28,10 @@ namespace playerr
             new(StringComparer.OrdinalIgnoreCase);
 
         private readonly Dictionary<Guid, TrackArtworkLoadResult> _visibleArtworkByTrackId = new();
+        private readonly Dictionary<Guid, TrackArtworkLoadResult> _visibleArtworkByAlbumId = new();
         private readonly HashSet<Guid> _visibleArtworkTrackIds = new();
+        private readonly HashSet<Guid> _visibleArtworkAlbumIds = new();
+        private readonly HashSet<Guid> _visibleArtworkInFlightAlbumIds = new();
         private readonly HashSet<Guid> _visibleArtworkInFlightTrackIds = new();
 
         private readonly Dictionary<Guid, TaskCompletionSource<TrackArtworkLoadResult>> _visibleArtworkPendingTasks = new();
@@ -56,6 +59,11 @@ namespace playerr
 
         private void RequestVisibleArtworkRefresh()
         {
+            // Состав элементов на тех же индексах может измениться при
+            // замене списка, поэтому следующий тик обязан перечитать диапазон.
+            _lastArtworkFirstRealizedIndex = -1;
+            _lastArtworkLastRealizedIndex = -1;
+
             if (_visibleArtworkRefreshTimer == null ||
                 _visibleArtworkRefreshTimer.IsEnabled)
                 return;
@@ -90,8 +98,6 @@ namespace playerr
             if (!TrackList.IsLoaded || TrackList.Items.Count == 0)
                 return result;
 
-            // Один раз подготавливаем начальные контейнеры. Далее список
-            // сам обновляет диапазон виртуализации при прокрутке.
             if (!_visibleArtworkLayoutPrepared)
             {
                 TrackList.UpdateLayout();
@@ -108,20 +114,21 @@ namespace playerr
                 return result;
             }
 
-            // Берём только реально созданные виртуализатором строки.
-            // Это включает небольшой запас перед краем видимой области,
-            // чтобы миниатюры были готовы до появления строки на экране.
+            // Загружаем картинки для всех созданных строк, включая одну
+            // запасную строку за краем видимой области.
             for (int i = firstRealizedIndex; i <= lastRealizedIndex; i++)
             {
-                if (TrackList.Items[i] is not LibraryItem item ||
-                    item.IsAlbumEntry ||
-                    !item.TrackId.HasValue)
-                {
+                if (TrackList.Items[i] is not LibraryItem item)
                     continue;
-                }
 
-                if (TrackList.ItemContainerGenerator.ContainerFromIndex(i)
-                    is not FrameworkElement)
+                bool hasArtworkSource = item.IsAlbumEntry
+                    ? Guid.TryParse(item.AlbumId, out _) &&
+                      item.ArtworkSourceTrackIds.Count > 0
+                    : item.TrackId.HasValue;
+
+                if (!hasArtworkSource ||
+                    TrackList.ItemContainerGenerator.ContainerFromIndex(i)
+                        is not FrameworkElement)
                 {
                     continue;
                 }
@@ -140,10 +147,8 @@ namespace playerr
                     out int firstRealizedIndex,
                     out int lastRealizedIndex);
 
-            // При прокрутке Position/Transform могут обновляться каждый
-            // кадр, но состав виртуализированных строк между соседними
-            // границами не меняется. Не перестраиваем словари и не трогаем
-            // WPF-привязки, пока виртуализатор не создал/удалил контейнеры.
+            // Пока состав виртуализированных строк не изменился, не трогаем
+            // словари и WPF-привязки на каждом тике прокрутки.
             if (firstRealizedIndex == _lastArtworkFirstRealizedIndex &&
                 lastRealizedIndex == _lastArtworkLastRealizedIndex)
             {
@@ -166,36 +171,75 @@ namespace playerr
             _visibleArtworkItems.AddRange(visibleItems);
 
             var visibleTrackIds = visibleItems
-                .Where(item => item.TrackId.HasValue)
+                .Where(item => !item.IsAlbumEntry && item.TrackId.HasValue)
                 .Select(item => item.TrackId!.Value)
+                .ToHashSet();
+
+            var visibleAlbumIds = visibleItems
+                .Where(item => item.IsAlbumEntry &&
+                    Guid.TryParse(item.AlbumId, out _))
+                .Select(item => Guid.Parse(item.AlbumId!))
                 .ToHashSet();
 
             _visibleArtworkTrackIds.Clear();
             _visibleArtworkTrackIds.UnionWith(visibleTrackIds);
+            _visibleArtworkAlbumIds.Clear();
+            _visibleArtworkAlbumIds.UnionWith(visibleAlbumIds);
 
             foreach (Guid trackId in _visibleArtworkByTrackId.Keys
                 .Where(id => !visibleTrackIds.Contains(id)).ToArray())
+            {
                 _visibleArtworkByTrackId.Remove(trackId);
+            }
 
+            foreach (Guid albumId in _visibleArtworkByAlbumId.Keys
+                .Where(id => !visibleAlbumIds.Contains(id)).ToArray())
+            {
+                _visibleArtworkByAlbumId.Remove(albumId);
+            }
+
+            // Подхватываем миниатюры, перенесённые вместе с элементами
+            // списка при переходах и поиске. Общий SHA-кеш не дублирует
+            // один и тот же BitmapSource для треков и альбомов.
             foreach (LibraryItem item in visibleItems)
             {
-                if (!item.TrackId.HasValue ||
-                    item.ArtworkImage == null ||
+                if (item.ArtworkImage == null ||
                     string.IsNullOrWhiteSpace(item.ArtworkContentHash))
+                {
                     continue;
+                }
 
-                Guid trackId = item.TrackId.Value;
-                if (_visibleArtworkByTrackId.ContainsKey(trackId))
+                Guid cacheId;
+                Dictionary<Guid, TrackArtworkLoadResult> targetCache;
+
+                if (item.IsAlbumEntry)
+                {
+                    if (!Guid.TryParse(item.AlbumId, out cacheId))
+                        continue;
+
+                    targetCache = _visibleArtworkByAlbumId;
+                }
+                else
+                {
+                    if (!item.TrackId.HasValue)
+                        continue;
+
+                    cacheId = item.TrackId.Value;
+                    targetCache = _visibleArtworkByTrackId;
+                }
+
+                if (targetCache.ContainsKey(cacheId))
                     continue;
 
                 string hash = item.ArtworkContentHash;
-                if (!_visibleArtworkByHash.TryGetValue(hash, out BitmapSource? sharedImage))
+                if (!_visibleArtworkByHash.TryGetValue(
+                    hash, out BitmapSource? sharedImage))
                 {
                     sharedImage = item.ArtworkImage;
                     _visibleArtworkByHash[hash] = sharedImage;
                 }
 
-                _visibleArtworkByTrackId[trackId] =
+                targetCache[cacheId] =
                     new TrackArtworkLoadResult(
                         hash,
                         sharedImage,
@@ -205,6 +249,7 @@ namespace playerr
             }
 
             var usedHashes = _visibleArtworkByTrackId.Values
+                .Concat(_visibleArtworkByAlbumId.Values)
                 .Where(result => result.Image != null &&
                     !string.IsNullOrWhiteSpace(result.ContentHash))
                 .Select(result => result.ContentHash!)
@@ -212,24 +257,27 @@ namespace playerr
 
             foreach (string hash in _visibleArtworkByHash.Keys
                 .Where(hash => !usedHashes.Contains(hash)).ToArray())
+            {
                 _visibleArtworkByHash.Remove(hash);
+            }
 
             foreach (LibraryItem item in visibleItems)
             {
-                if (!item.TrackId.HasValue)
-                    continue;
+                TrackArtworkLoadResult? result = null;
 
-                if (_visibleArtworkByTrackId.TryGetValue(
-                    item.TrackId.Value, out TrackArtworkLoadResult? result))
+                if (item.IsAlbumEntry)
                 {
-                    item.ArtworkImage = result.Image;
-                    item.ArtworkContentHash = result.ContentHash;
+                    if (Guid.TryParse(item.AlbumId, out Guid albumId))
+                        _visibleArtworkByAlbumId.TryGetValue(albumId, out result);
                 }
-                else
+                else if (item.TrackId.HasValue)
                 {
-                    item.ArtworkImage = null;
-                    item.ArtworkContentHash = null;
+                    _visibleArtworkByTrackId.TryGetValue(
+                        item.TrackId.Value, out result);
                 }
+
+                item.ArtworkImage = result?.Image;
+                item.ArtworkContentHash = result?.ContentHash;
             }
         }
 
@@ -238,32 +286,68 @@ namespace playerr
             Guid trackId,
             TrackArtworkLoadResult result)
         {
-            if (result.Image != null &&
-                !string.IsNullOrWhiteSpace(result.ContentHash))
-            {
-                string hash = result.ContentHash;
-                if (_visibleArtworkByHash.TryGetValue(hash, out BitmapSource? sharedImage))
-                    result = new TrackArtworkLoadResult(
-                        hash,
-                        sharedImage,
-                        false,
-                        true,
-                        isThumbnail: result.IsThumbnail);
-                else
-                    _visibleArtworkByHash[hash] = result.Image;
-            }
+            result = DeduplicateVisibleArtworkResult(result);
 
             _visibleArtworkByTrackId[trackId] = result;
 
             foreach (LibraryItem item in _visibleArtworkItems)
             {
-                if (item.TrackId == trackId)
+                if (!item.IsAlbumEntry && item.TrackId == trackId)
                 {
                     item.ArtworkImage = result.Image;
                     item.ArtworkContentHash = result.ContentHash;
                 }
             }
 
+            return result;
+        }
+
+
+        private TrackArtworkLoadResult CacheVisibleAlbumArtworkResult(
+            Guid albumId,
+            TrackArtworkLoadResult result)
+        {
+            result = DeduplicateVisibleArtworkResult(result);
+
+            _visibleArtworkByAlbumId[albumId] = result;
+
+            foreach (LibraryItem item in _visibleArtworkItems)
+            {
+                if (item.IsAlbumEntry &&
+                    Guid.TryParse(item.AlbumId, out Guid itemAlbumId) &&
+                    itemAlbumId == albumId)
+                {
+                    item.ArtworkImage = result.Image;
+                    item.ArtworkContentHash = result.ContentHash;
+                }
+            }
+
+            return result;
+        }
+
+
+        private TrackArtworkLoadResult DeduplicateVisibleArtworkResult(
+            TrackArtworkLoadResult result)
+        {
+            if (result.Image == null ||
+                string.IsNullOrWhiteSpace(result.ContentHash))
+            {
+                return result;
+            }
+
+            string hash = result.ContentHash;
+            if (_visibleArtworkByHash.TryGetValue(
+                hash, out BitmapSource? sharedImage))
+            {
+                return new TrackArtworkLoadResult(
+                    hash,
+                    sharedImage,
+                    false,
+                    true,
+                    isThumbnail: result.IsThumbnail);
+            }
+
+            _visibleArtworkByHash[hash] = result.Image;
             return result;
         }
 
@@ -282,6 +366,9 @@ namespace playerr
             _visibleArtworkItems.Clear();
             _visibleArtworkTrackIds.Clear();
             _visibleArtworkByTrackId.Clear();
+            _visibleArtworkByAlbumId.Clear();
+            _visibleArtworkAlbumIds.Clear();
+            _visibleArtworkInFlightAlbumIds.Clear();
             _visibleArtworkByHash.Clear();
         }
 
@@ -302,7 +389,24 @@ namespace playerr
                     !_visibleArtworkInFlightTrackIds.Contains(id))
                 .ToArray();
 
-            if (trackIds.Length == 0)
+            (Guid AlbumId, Guid[] TrackIds)[] albumRequests =
+                _visibleArtworkItems
+                    .Where(item => item.IsAlbumEntry &&
+                        Guid.TryParse(item.AlbumId, out _) &&
+                        item.ArtworkSourceTrackIds.Count > 0)
+                    .Select(item => (
+                        AlbumId: Guid.Parse(item.AlbumId!),
+                        TrackIds: item.ArtworkSourceTrackIds
+                            .Distinct()
+                            .Take(8)
+                            .ToArray()))
+                    .GroupBy(item => item.AlbumId)
+                    .Select(group => group.First())
+                    .Where(item => !_visibleArtworkByAlbumId.ContainsKey(item.AlbumId) &&
+                        !_visibleArtworkInFlightAlbumIds.Contains(item.AlbumId))
+                    .ToArray();
+
+            if (trackIds.Length == 0 && albumRequests.Length == 0)
                 return;
 
             foreach (Guid trackId in trackIds)
@@ -313,100 +417,181 @@ namespace playerr
                         TaskCreationOptions.RunContinuationsAsynchronously);
             }
 
+            foreach (var request in albumRequests)
+                _visibleArtworkInFlightAlbumIds.Add(request.AlbumId);
+
             var existingImages = new Dictionary<string, BitmapSource>(
                 _visibleArtworkByHash, StringComparer.OrdinalIgnoreCase);
 
             _visibleArtworkPreloadWorkerRunning = true;
-            LoadVisibleArtworkBatchAsync(trackIds, existingImages, _visibleArtworkGeneration);
+            LoadVisibleArtworkBatchAsync(
+                trackIds,
+                albumRequests,
+                existingImages,
+                _visibleArtworkGeneration);
         }
 
 
         private async void LoadVisibleArtworkBatchAsync(
             Guid[] trackIds,
+            (Guid AlbumId, Guid[] TrackIds)[] albumRequests,
             Dictionary<string, BitmapSource> existingImages,
             int generation)
         {
-            List<(Guid TrackId, TrackArtworkLoadResult Result)> results;
+            List<(Guid TrackId, TrackArtworkLoadResult Result)> trackResults;
+            List<(Guid AlbumId, TrackArtworkLoadResult Result)> albumResults;
 
             try
             {
-                results = await Task.Run(() =>
+                (trackResults, albumResults) = await Task.Run(() =>
                 {
                     var workerImageCache = new Dictionary<string, BitmapSource>(
                         existingImages, StringComparer.OrdinalIgnoreCase);
 
-                    var loaded = new List<(Guid TrackId, TrackArtworkLoadResult Result)>();
-                    var database = new LibraryDatabase(LibraryDatabase.GetDefaultDatabasePath());
+                    var loadedTracks =
+                        new List<(Guid TrackId, TrackArtworkLoadResult Result)>();
+
+                    var loadedAlbums =
+                        new List<(Guid AlbumId, TrackArtworkLoadResult Result)>();
+
+                    var database = new LibraryDatabase(
+                        LibraryDatabase.GetDefaultDatabasePath());
                     var repository = new TrackRepository(database);
 
-                    foreach (Guid trackId in trackIds)
+                    TrackArtworkLoadResult LoadThumbnail(Guid sourceTrackId)
                     {
-                        TrackArtworkLoadResult result;
                         try
                         {
-                            TrackRecord? track = repository.GetTrackById(trackId);
-                            if (track == null || !track.IsAvailable ||
+                            TrackRecord? track =
+                                repository.GetTrackById(sourceTrackId);
+
+                            if (track == null ||
+                                !track.IsAvailable ||
                                 string.IsNullOrWhiteSpace(track.FilePath) ||
                                 !File.Exists(track.FilePath))
                             {
-                                result = new TrackArtworkLoadResult(null, null, false, false);
+                                return new TrackArtworkLoadResult(
+                                    null, null, false, false);
                             }
-                            else
-                            {
-                                result = TrackArtworkLoader.Load(
+
+                            TrackArtworkLoadResult loaded =
+                                TrackArtworkLoader.Load(
                                     track.FilePath,
                                     currentContentHash: null,
                                     cachedArtworkLookup: hash =>
-                                        workerImageCache.TryGetValue(hash, out BitmapSource? cached)
-                                            ? cached
-                                            : null,
-                                    decodePixelWidth: ArtworkThumbnailDecodePixelWidth);
+                                        workerImageCache.TryGetValue(
+                                            hash, out BitmapSource? cached)
+                                                ? cached
+                                                : null,
+                                    decodePixelWidth:
+                                        ArtworkThumbnailDecodePixelWidth);
 
-                                if (result.Image != null &&
-                                    !string.IsNullOrWhiteSpace(result.ContentHash))
-                                    workerImageCache[result.ContentHash] = result.Image;
+                            if (loaded.Image != null &&
+                                !string.IsNullOrWhiteSpace(loaded.ContentHash))
+                            {
+                                workerImageCache[loaded.ContentHash] =
+                                    loaded.Image;
                             }
+
+                            return loaded;
                         }
                         catch
                         {
-                            result = new TrackArtworkLoadResult(null, null, false, false);
+                            return new TrackArtworkLoadResult(
+                                null, null, false, false);
                         }
-
-                        loaded.Add((trackId, result));
                     }
 
-                    return loaded;
+                    foreach (Guid trackId in trackIds)
+                    {
+                        loadedTracks.Add((
+                            trackId,
+                            LoadThumbnail(trackId)));
+                    }
+
+                    foreach (var albumRequest in albumRequests)
+                    {
+                        TrackArtworkLoadResult albumArtwork =
+                            new(null, null, false, false);
+
+                        foreach (Guid sourceTrackId in albumRequest.TrackIds)
+                        {
+                            TrackArtworkLoadResult candidate =
+                                LoadThumbnail(sourceTrackId);
+
+                            if (candidate.Image != null &&
+                                !string.IsNullOrWhiteSpace(candidate.ContentHash))
+                            {
+                                albumArtwork = candidate;
+                                break;
+                            }
+
+                            // Отсутствие обложки или неподходящий файл
+                            // не мешают проверить следующую композицию альбома.
+                        }
+
+                        loadedAlbums.Add((
+                            albumRequest.AlbumId,
+                            albumArtwork));
+                    }
+
+                    return (loadedTracks, loadedAlbums);
                 });
             }
             catch
             {
-                results = trackIds.Select(id => (
-                    id,
-                    new TrackArtworkLoadResult(null, null, false, false))).ToList();
+                trackResults = trackIds
+                    .Select(id => (
+                        id,
+                        new TrackArtworkLoadResult(null, null, false, false)))
+                    .ToList();
+
+                albumResults = albumRequests
+                    .Select(item => (
+                        item.AlbumId,
+                        new TrackArtworkLoadResult(null, null, false, false)))
+                    .ToList();
             }
 
             _visibleArtworkPreloadWorkerRunning = false;
+
             foreach (Guid trackId in trackIds)
                 _visibleArtworkInFlightTrackIds.Remove(trackId);
 
-            foreach (var loaded in results)
+            foreach (var request in albumRequests)
+                _visibleArtworkInFlightAlbumIds.Remove(request.AlbumId);
+
+            foreach (var loaded in trackResults)
             {
                 TrackArtworkLoadResult result = loaded.Result;
 
                 if (generation == _visibleArtworkGeneration &&
                     _visibleArtworkTrackIds.Contains(loaded.TrackId))
-                    result = CacheVisibleArtworkResult(loaded.TrackId, result);
+                {
+                    result = CacheVisibleArtworkResult(
+                        loaded.TrackId,
+                        result);
+                }
 
                 if (_visibleArtworkPendingTasks.Remove(
                     loaded.TrackId,
                     out TaskCompletionSource<TrackArtworkLoadResult>? completion))
+                {
                     completion.TrySetResult(result);
+                }
             }
 
-            // Если кеш очистили при закрытии винила, а новое открытие
-            // началось до завершения старого фонового пакета, его результаты
-            // не попадут в новый кеш. Но после завершения пакета нужно сразу
-            // пересчитать актуальные видимые строки и запустить их загрузку.
+            foreach (var loaded in albumResults)
+            {
+                if (generation == _visibleArtworkGeneration &&
+                    _visibleArtworkAlbumIds.Contains(loaded.AlbumId))
+                {
+                    CacheVisibleAlbumArtworkResult(
+                        loaded.AlbumId,
+                        loaded.Result);
+                }
+            }
+
             if (_visibleArtworkRefreshTimer?.IsEnabled == true)
             {
                 RefreshVisibleArtworkBindings();
