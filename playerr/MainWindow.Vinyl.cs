@@ -156,6 +156,7 @@ namespace playerr
             SetPlaybackTimelineVisible(false, force: true);
             _isVinylClosing = false;
             _isVinylAnimating = true;
+            SetArtworkMotionRendering(true);
             _hasDisplayedVinylList = true;
 
             StartVinylMotion(
@@ -515,6 +516,7 @@ namespace playerr
             _isVinylOpen = false;
             _isVinylClosing = true;
             _isVinylAnimating = true;
+            SetArtworkMotionRendering(true);
 
             StartVinylMotion(
                 opening: false,
@@ -939,6 +941,8 @@ namespace playerr
             _isVinylAnimating = false;
             _isVinylOpen = _vinylMotionOpening;
             _isVinylClosing = false;
+            SetArtworkMotionRendering(
+                _renderingScrollActive || _isSwitchingList);
 
             if (_vinylMotionOpening)
             {

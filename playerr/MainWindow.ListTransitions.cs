@@ -182,6 +182,7 @@ namespace playerr
             }
 
             _isSwitchingList = true;
+            SetArtworkMotionRendering(true);
             TrackList.IsHitTestVisible = false;
 
             _boundarySpringTriggered = false;
@@ -488,6 +489,12 @@ namespace playerr
 
                 StoreCurrentListOffset(targetOffset);
 
+                // Финальные строки — новые объекты, не те временные копии,
+                // которым изображения назначались во время перехода.
+                // Сразу повторно связываем их с готовым кешем до следующего кадра.
+                RequestVisibleArtworkRefresh();
+                RefreshVisibleArtworkBindings();
+
                 _boundarySpringTriggered = false;
                 _lastWheelTime = DateTime.MinValue;
 
@@ -618,6 +625,8 @@ namespace playerr
 
                 TrackList.IsHitTestVisible = true;
                 _isSwitchingList = false;
+                SetArtworkMotionRendering(
+                    _renderingScrollActive || _isVinylAnimating);
                 RequestVisibleArtworkRefresh();
 
                 if (_closeRequestedDuringListSwitch)

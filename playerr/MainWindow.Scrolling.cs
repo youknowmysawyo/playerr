@@ -57,6 +57,7 @@ namespace playerr
 
             _lastScrollTime = DateTime.Now;
             _renderingScrollActive = true;
+            SetArtworkMotionRendering(true);
 
             // Запускаем периодическую проверку только на время прокрутки.
             // Она сравнивает диапазон, а не перестраивает весь список.
@@ -525,6 +526,8 @@ namespace playerr
             CompositionTarget.Rendering -= Scroll_Rendering;
 
             _renderingScrollActive = false;
+            SetArtworkMotionRendering(
+                _isVinylAnimating || _isSwitchingList);
             _scrollVelocity = 0;
             _isSnapping = false;
             _closeBrakeUsesExponential = false;
