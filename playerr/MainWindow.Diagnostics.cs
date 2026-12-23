@@ -613,7 +613,7 @@ namespace playerr
                 if (current is ContentElement contentElement)
                 {
                     DependencyObject? contentParent =
-                        System.Windows.Documents.ContentOperations.GetParent(
+                        System.Windows.ContentOperations.GetParent(
                             contentElement);
 
                     if (contentParent != null)
