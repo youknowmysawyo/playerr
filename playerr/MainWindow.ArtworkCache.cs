@@ -108,7 +108,7 @@ namespace playerr
 
             BitmapScalingMode scalingMode =
                 _artworkMotionRenderingActive
-                    ? BitmapScalingMode.LowQuality
+                    ? BitmapScalingMode.Linear
                     : BitmapScalingMode.HighQuality;
 
             for (int i = firstIndex; i <= lastIndex; i++)
