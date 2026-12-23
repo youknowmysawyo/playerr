@@ -16,16 +16,20 @@ namespace playerr
 
         public bool HasEmbeddedArtwork { get; }
 
+        public bool IsThumbnail { get; }
+
         public TrackArtworkLoadResult(
             string? contentHash,
             BitmapSource? image,
             bool isSameAsCurrent,
-            bool hasEmbeddedArtwork)
+            bool hasEmbeddedArtwork,
+            bool isThumbnail = false)
         {
             ContentHash = contentHash;
             Image = image;
             IsSameAsCurrent = isSameAsCurrent;
             HasEmbeddedArtwork = hasEmbeddedArtwork;
+            IsThumbnail = isThumbnail;
         }
     }
 
@@ -54,7 +58,8 @@ namespace playerr
         public static TrackArtworkLoadResult Load(
             string filePath,
             string? currentContentHash,
-            Func<string, BitmapSource?>? cachedArtworkLookup = null)
+            Func<string, BitmapSource?>? cachedArtworkLookup = null,
+            int decodePixelWidth = DecodePixelWidth)
         {
             if (string.IsNullOrWhiteSpace(filePath))
             {
@@ -122,7 +127,8 @@ namespace playerr
                     contentHash,
                     cachedImage,
                     isSameAsCurrent: false,
-                    hasEmbeddedArtwork: true);
+                    hasEmbeddedArtwork: true,
+                    isThumbnail: decodePixelWidth < DecodePixelWidth);
             }
 
             if (imageBytes.Length == 0 ||
@@ -154,7 +160,11 @@ namespace playerr
             {
                 bitmap.BeginInit();
                 bitmap.CacheOption = BitmapCacheOption.OnLoad;
-                bitmap.DecodePixelWidth = DecodePixelWidth;
+                bitmap.DecodePixelWidth = Math.Max(
+                    1,
+                    Math.Min(
+                        DecodePixelWidth,
+                        decodePixelWidth));
                 bitmap.StreamSource = stream;
                 bitmap.EndInit();
             }
@@ -165,7 +175,8 @@ namespace playerr
                 contentHash,
                 bitmap,
                 isSameAsCurrent: false,
-                hasEmbeddedArtwork: true);
+                hasEmbeddedArtwork: true,
+                isThumbnail: decodePixelWidth < DecodePixelWidth);
         }
 
 
