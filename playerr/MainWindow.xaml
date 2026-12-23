@@ -158,7 +158,13 @@
                             </LinearGradientBrush>
                         </Border.Background>
 
-                        <Grid>
+                        <Grid ClipToBounds="True">
+                            <Grid.Clip>
+                                <RectangleGeometry Rect="0,0,76,76"
+                                                   RadiusX="4"
+                                                   RadiusY="4"/>
+                            </Grid.Clip>
+
                             <TextBlock Text="♪"
                                        FontSize="36"
                                        Foreground="#DADADA"
@@ -167,7 +173,12 @@
 
                             <Image Source="{Binding ArtworkImage}"
                                    Stretch="UniformToFill"
-                                   SnapsToDevicePixels="True"/>
+                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                   SnapsToDevicePixels="False">
+                                <Image.CacheMode>
+                                    <BitmapCache/>
+                                </Image.CacheMode>
+                            </Image>
                         </Grid>
 
                     </Border>
