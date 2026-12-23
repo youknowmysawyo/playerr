@@ -499,11 +499,18 @@ namespace playerr
 
             var panel = FindVisualChild<ArcTrackPanel>(TrackList);
 
+            // В поиске старый список не переносится в продолжение.
+            // Поэтому не создаём его снимок и не запускаем поиск первой
+            // видимой строки через UpdateLayout и обход старых элементов.
             List<LibraryItem> previousSequence =
-                GetDisplayedItems();
+                targetSearchMode
+                    ? new List<LibraryItem>()
+                    : GetDisplayedItems();
 
             int previousStartIndex =
-                GetPreviousSequenceStartIndex(previousSequence.Count);
+                targetSearchMode
+                    ? 0
+                    : GetPreviousSequenceStartIndex(previousSequence.Count);
 
             double targetOffset = 0;
 
@@ -559,13 +566,21 @@ namespace playerr
                     !targetSearchMode &&
                     (!targetAlbumTracksMode || _hasDisplayedVinylList);
 
-                TrackList.ItemsSource =
-                    CreateFinalSequence(
-                        targetItems,
-                        previousSequence,
-                        previousStartIndex,
-                        panel,
-                        includeContinuation);
+                // При немедленном открытии поисковой выдачи переходной
+                // анимации нет, а продолжение старого списка отключено.
+                // Достаточно нового списка ссылок: сами LibraryItem не нужно
+                // клонировать и создавать для них лишние WPF Freezable-объекты.
+                List<LibraryItem> finalSequence =
+                    targetSearchMode
+                        ? targetItems.ToList()
+                        : CreateFinalSequence(
+                            targetItems,
+                            previousSequence,
+                            previousStartIndex,
+                            panel,
+                            includeContinuation);
+
+                TrackList.ItemsSource = finalSequence;
 
                 panel.BeginAnimation(
                     ArcTrackPanel.VerticalOffsetProperty,
