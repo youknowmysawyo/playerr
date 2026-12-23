@@ -267,6 +267,21 @@ namespace playerr.Controls
         }
 
 
+        public bool TryGetRealizedItemRange(
+            int itemCount,
+            out int firstIndex,
+            out int lastIndex)
+        {
+            GetRealizedRange(
+                itemCount,
+                out firstIndex,
+                out lastIndex);
+
+            return firstIndex >= 0 &&
+                   lastIndex >= firstIndex;
+        }
+
+
         protected override Size MeasureOverride(Size availableSize)
         {
             ItemsControl? owner = ItemsControl.GetItemsOwner(this);
