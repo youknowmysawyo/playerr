@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using playerr.Controls;
 using playerr.Library;
 
 namespace playerr
@@ -14,9 +15,11 @@ namespace playerr
     public partial class MainWindow
     {
         private const int VisibleArtworkRefreshIntervalMilliseconds = 120;
+        private const int ArtworkThumbnailDecodePixelWidth = 152;
 
         private DispatcherTimer? _visibleArtworkRefreshTimer;
         private bool _visibleArtworkPreloadWorkerRunning;
+        private bool _visibleArtworkLayoutPrepared;
         private int _visibleArtworkGeneration;
 
         private readonly Dictionary<string, BitmapSource> _visibleArtworkByHash =
@@ -67,7 +70,6 @@ namespace playerr
             bool keepRunning =
                 _renderingScrollActive ||
                 _isSwitchingList ||
-                _isVinylAnimating ||
                 _visibleArtworkPreloadWorkerRunning;
 
             if (!keepRunning)
@@ -79,40 +81,49 @@ namespace playerr
         {
             var result = new List<LibraryItem>();
 
-            if (Content is not FrameworkElement root ||
-                root.ActualWidth <= 0 ||
-                root.ActualHeight <= 0 ||
-                TrackList.Items.Count == 0)
+            if (!TrackList.IsLoaded || TrackList.Items.Count == 0)
                 return result;
 
-            if (!TryGetVisibleItemRange(
-                TrackList.Items.Count,
-                out int firstVisibleIndex,
-                out int lastVisibleIndex))
-                return result;
+            // Один раз подготавливаем начальные контейнеры. Далее список
+            // сам обновляет диапазон виртуализации при прокрутке.
+            if (!_visibleArtworkLayoutPrepared)
+            {
+                TrackList.UpdateLayout();
+                _visibleArtworkLayoutPrepared = true;
+            }
 
-            for (int i = firstVisibleIndex; i <= lastVisibleIndex; i++)
+            ArcTrackPanel? panel = FindVisualChild<ArcTrackPanel>(TrackList);
+            if (panel == null ||
+                !panel.TryGetRealizedItemRange(
+                    TrackList.Items.Count,
+                    out int firstRealizedIndex,
+                    out int lastRealizedIndex))
+            {
+                return result;
+            }
+
+            // Берём только реально созданные виртуализатором строки.
+            // Это включает небольшой запас перед краем видимой области,
+            // чтобы миниатюры были готовы до появления строки на экране.
+            // В отличие от прежнего поиска видимых заголовков, здесь нет
+            // полного прохода по всем трекам и преобразований координат
+            // каждого заголовка на каждом обновлении кеша.
+            for (int i = firstRealizedIndex; i <= lastRealizedIndex; i++)
             {
                 if (TrackList.Items[i] is not LibraryItem item ||
                     item.IsAlbumEntry ||
                     !item.TrackId.HasValue)
+                {
                     continue;
+                }
 
                 if (TrackList.ItemContainerGenerator.ContainerFromIndex(i)
-                    is not FrameworkElement container)
+                    is not FrameworkElement)
+                {
                     continue;
+                }
 
-                TextBlock? titleBlock = FindTitleTextBlock(container, item.Title);
-
-                if (titleBlock == null ||
-                    !titleBlock.IsVisible ||
-                    titleBlock.ActualWidth <= 0 ||
-                    titleBlock.ActualHeight <= 0 ||
-                    !IsTitleActuallyVisible(titleBlock, root))
-                    continue;
-
-                if (!result.Any(existing => ReferenceEquals(existing, item)))
-                    result.Add(item);
+                result.Add(item);
             }
 
             return result;
@@ -166,7 +177,12 @@ namespace playerr
                 }
 
                 _visibleArtworkByTrackId[trackId] =
-                    new TrackArtworkLoadResult(hash, sharedImage, false, true);
+                    new TrackArtworkLoadResult(
+                        hash,
+                        sharedImage,
+                        false,
+                        true,
+                        isThumbnail: true);
             }
 
             var usedHashes = _visibleArtworkByTrackId.Values
@@ -208,7 +224,12 @@ namespace playerr
             {
                 string hash = result.ContentHash;
                 if (_visibleArtworkByHash.TryGetValue(hash, out BitmapSource? sharedImage))
-                    result = new TrackArtworkLoadResult(hash, sharedImage, false, true);
+                    result = new TrackArtworkLoadResult(
+                        hash,
+                        sharedImage,
+                        false,
+                        true,
+                        isThumbnail: result.IsThumbnail);
                 else
                     _visibleArtworkByHash[hash] = result.Image;
             }
@@ -319,7 +340,8 @@ namespace playerr
                                     cachedArtworkLookup: hash =>
                                         workerImageCache.TryGetValue(hash, out BitmapSource? cached)
                                             ? cached
-                                            : null);
+                                            : null,
+                                    decodePixelWidth: ArtworkThumbnailDecodePixelWidth);
 
                                 if (result.Image != null &&
                                     !string.IsNullOrWhiteSpace(result.ContentHash))
@@ -375,7 +397,6 @@ namespace playerr
             bool keepRunning =
                 _renderingScrollActive ||
                 _isSwitchingList ||
-                _isVinylAnimating ||
                 _visibleArtworkPreloadWorkerRunning;
 
             if (!keepRunning)
