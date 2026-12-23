@@ -466,21 +466,62 @@ namespace playerr
             Dictionary<string, BitmapSource> existingImages,
             int generation)
         {
-            List<(Guid TrackId, TrackArtworkLoadResult Result)> trackResults;
-            List<(Guid AlbumId, TrackArtworkLoadResult Result)> albumResults;
+            // Отчёты доставляются на UI-поток по мере готовности каждой
+            // миниатюры. Поэтому не нужно ждать завершения всего пакета:
+            // первые строки получают картинки сразу после декодирования.
+            var progress =
+                new Progress<(
+                    Guid? TrackId,
+                    Guid? AlbumId,
+                    TrackArtworkLoadResult Result)>(update =>
+                {
+                    if (update.TrackId.HasValue)
+                    {
+                        Guid trackId = update.TrackId.Value;
+                        _visibleArtworkInFlightTrackIds.Remove(trackId);
+
+                        TrackArtworkLoadResult result = update.Result;
+
+                        if (generation == _visibleArtworkGeneration &&
+                            _visibleArtworkTrackIds.Contains(trackId))
+                        {
+                            result = CacheVisibleArtworkResult(
+                                trackId,
+                                result);
+                        }
+
+                        if (_visibleArtworkPendingTasks.Remove(
+                            trackId,
+                            out TaskCompletionSource<TrackArtworkLoadResult>? completion))
+                        {
+                            completion.TrySetResult(result);
+                        }
+
+                        return;
+                    }
+
+                    if (update.AlbumId.HasValue)
+                    {
+                        Guid albumId = update.AlbumId.Value;
+                        _visibleArtworkInFlightAlbumIds.Remove(albumId);
+
+                        if (generation == _visibleArtworkGeneration &&
+                            _visibleArtworkAlbumIds.Contains(albumId))
+                        {
+                            CacheVisibleAlbumArtworkResult(
+                                albumId,
+                                update.Result);
+                        }
+                    }
+                });
 
             try
             {
-                (trackResults, albumResults) = await Task.Run(() =>
+                await Task.Run(() =>
                 {
                     var workerImageCache = new Dictionary<string, BitmapSource>(
-                        existingImages, StringComparer.OrdinalIgnoreCase);
-
-                    var loadedTracks =
-                        new List<(Guid TrackId, TrackArtworkLoadResult Result)>();
-
-                    var loadedAlbums =
-                        new List<(Guid AlbumId, TrackArtworkLoadResult Result)>();
+                        existingImages,
+                        StringComparer.OrdinalIgnoreCase);
 
                     var database = new LibraryDatabase(
                         LibraryDatabase.GetDefaultDatabasePath());
@@ -499,7 +540,10 @@ namespace playerr
                                 !File.Exists(track.FilePath))
                             {
                                 return new TrackArtworkLoadResult(
-                                    null, null, false, false);
+                                    null,
+                                    null,
+                                    false,
+                                    false);
                             }
 
                             TrackArtworkLoadResult loaded =
@@ -508,7 +552,8 @@ namespace playerr
                                     currentContentHash: null,
                                     cachedArtworkLookup: hash =>
                                         workerImageCache.TryGetValue(
-                                            hash, out BitmapSource? cached)
+                                            hash,
+                                            out BitmapSource? cached)
                                                 ? cached
                                                 : null,
                                     decodePixelWidth:
@@ -526,14 +571,21 @@ namespace playerr
                         catch
                         {
                             return new TrackArtworkLoadResult(
-                                null, null, false, false);
+                                null,
+                                null,
+                                false,
+                                false);
                         }
                     }
 
+                    // trackIds уже отсортированы от центра списка наружу:
+                    // сначала загружаются изображения строк, которые
+                    // пользователь видит сейчас, затем запасные строки.
                     foreach (Guid trackId in trackIds)
                     {
-                        loadedTracks.Add((
+                        progress.Report((
                             trackId,
+                            null,
                             LoadThumbnail(trackId)));
                     }
 
@@ -553,73 +605,72 @@ namespace playerr
                                 albumArtwork = candidate;
                                 break;
                             }
-
-                            // Отсутствие обложки или неподходящий файл
-                            // не мешают проверить следующую композицию альбома.
                         }
 
-                        loadedAlbums.Add((
+                        progress.Report((
+                            null,
                             albumRequest.AlbumId,
                             albumArtwork));
                     }
-
-                    return (loadedTracks, loadedAlbums);
                 });
             }
             catch
             {
-                trackResults = trackIds
-                    .Select(id => (
-                        id,
-                        new TrackArtworkLoadResult(null, null, false, false)))
-                    .ToList();
+                // Если база или фоновый пакет завершились с общей ошибкой,
+                // освобождаем незавершённые элементы и завершаем ожидающие
+                // запросы воспроизведения нейтральным результатом.
+                foreach (Guid trackId in trackIds)
+                {
+                    if (!_visibleArtworkInFlightTrackIds.Remove(trackId))
+                        continue;
 
-                albumResults = albumRequests
-                    .Select(item => (
-                        item.AlbumId,
-                        new TrackArtworkLoadResult(null, null, false, false)))
-                    .ToList();
+                    var result =
+                        new TrackArtworkLoadResult(
+                            null,
+                            null,
+                            false,
+                            false);
+
+                    if (generation == _visibleArtworkGeneration &&
+                        _visibleArtworkTrackIds.Contains(trackId))
+                    {
+                        result = CacheVisibleArtworkResult(
+                            trackId,
+                            result);
+                    }
+
+                    if (_visibleArtworkPendingTasks.Remove(
+                        trackId,
+                        out TaskCompletionSource<TrackArtworkLoadResult>? completion))
+                    {
+                        completion.TrySetResult(result);
+                    }
+                }
+
+                foreach (var request in albumRequests)
+                {
+                    _visibleArtworkInFlightAlbumIds.Remove(
+                        request.AlbumId);
+
+                    if (generation == _visibleArtworkGeneration &&
+                        _visibleArtworkAlbumIds.Contains(request.AlbumId))
+                    {
+                        CacheVisibleAlbumArtworkResult(
+                            request.AlbumId,
+                            new TrackArtworkLoadResult(
+                                null,
+                                null,
+                                false,
+                                false));
+                    }
+                }
             }
 
             _visibleArtworkPreloadWorkerRunning = false;
 
-            foreach (Guid trackId in trackIds)
-                _visibleArtworkInFlightTrackIds.Remove(trackId);
-
-            foreach (var request in albumRequests)
-                _visibleArtworkInFlightAlbumIds.Remove(request.AlbumId);
-
-            foreach (var loaded in trackResults)
-            {
-                TrackArtworkLoadResult result = loaded.Result;
-
-                if (generation == _visibleArtworkGeneration &&
-                    _visibleArtworkTrackIds.Contains(loaded.TrackId))
-                {
-                    result = CacheVisibleArtworkResult(
-                        loaded.TrackId,
-                        result);
-                }
-
-                if (_visibleArtworkPendingTasks.Remove(
-                    loaded.TrackId,
-                    out TaskCompletionSource<TrackArtworkLoadResult>? completion))
-                {
-                    completion.TrySetResult(result);
-                }
-            }
-
-            foreach (var loaded in albumResults)
-            {
-                if (generation == _visibleArtworkGeneration &&
-                    _visibleArtworkAlbumIds.Contains(loaded.AlbumId))
-                {
-                    CacheVisibleAlbumArtworkResult(
-                        loaded.AlbumId,
-                        loaded.Result);
-                }
-            }
-
+            // Диапазон мог измениться, пока фоновый пакет читал теги.
+            // Сразу подхватываем новые строки и запускаем следующий пакет,
+            // не ожидая очередного пользовательского действия.
             if (_visibleArtworkRefreshTimer?.IsEnabled == true &&
                 !_isSwitchingList)
             {
