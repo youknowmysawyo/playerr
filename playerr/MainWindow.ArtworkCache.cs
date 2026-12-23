@@ -74,12 +74,22 @@ namespace playerr
 
         private void VisibleArtworkRefreshTimer_Tick(object? sender, EventArgs e)
         {
-            RefreshVisibleArtworkBindings();
-            StartVisibleArtworkPreloadIfNeeded();
+            bool artworkWorkIsSafeNow =
+                !_renderingScrollActive &&
+                !_isSwitchingList &&
+                !_isVinylAnimating;
+
+            // Не обновляем привязки и не читаем теги во время движения:
+            // это фоновая подготовка миниатюр, она не должна конкурировать
+            // с кадровой анимацией списка и пластинки.
+            if (artworkWorkIsSafeNow)
+            {
+                RefreshVisibleArtworkBindings();
+                StartVisibleArtworkPreloadIfNeeded();
+            }
 
             bool keepRunning =
-                _renderingScrollActive ||
-                _isSwitchingList ||
+                !artworkWorkIsSafeNow ||
                 _visibleArtworkPreloadWorkerRunning;
 
             if (!keepRunning)
@@ -381,8 +391,13 @@ namespace playerr
 
         private void StartVisibleArtworkPreloadIfNeeded()
         {
-            if (_visibleArtworkPreloadWorkerRunning)
+            if (_visibleArtworkPreloadWorkerRunning ||
+                _renderingScrollActive ||
+                _isSwitchingList ||
+                _isVinylAnimating)
+            {
                 return;
+            }
 
             Guid[] trackIds = _visibleArtworkTrackIds
                 .Where(id => !_visibleArtworkByTrackId.ContainsKey(id) &&
@@ -592,7 +607,10 @@ namespace playerr
                 }
             }
 
-            if (_visibleArtworkRefreshTimer?.IsEnabled == true)
+            if (_visibleArtworkRefreshTimer?.IsEnabled == true &&
+                !_renderingScrollActive &&
+                !_isSwitchingList &&
+                !_isVinylAnimating)
             {
                 RefreshVisibleArtworkBindings();
                 StartVisibleArtworkPreloadIfNeeded();
@@ -601,6 +619,7 @@ namespace playerr
             bool keepRunning =
                 _renderingScrollActive ||
                 _isSwitchingList ||
+                _isVinylAnimating ||
                 _visibleArtworkPreloadWorkerRunning;
 
             if (!keepRunning)
