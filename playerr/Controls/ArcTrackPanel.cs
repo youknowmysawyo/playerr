@@ -267,6 +267,23 @@ namespace playerr.Controls
         }
 
 
+        public double CenterItemIndex
+        {
+            get
+            {
+                double spacing = (EndY - StartY) / 6.0;
+                if (!double.IsFinite(spacing) || spacing <= 0)
+                    return 0;
+
+                return (
+                    CenterY -
+                    StartY -
+                    ItemHeight / 2.0 +
+                    VerticalOffset) / spacing;
+            }
+        }
+
+
         public bool TryGetRealizedItemRange(
             int itemCount,
             out int firstIndex,
@@ -279,6 +296,33 @@ namespace playerr.Controls
 
             return firstIndex >= 0 &&
                    lastIndex >= firstIndex;
+        }
+
+
+        public bool TryGetArtworkPreloadRange(
+            int itemCount,
+            int additionalRows,
+            out int firstIndex,
+            out int lastIndex)
+        {
+            GetRealizedRange(
+                itemCount,
+                out firstIndex,
+                out lastIndex);
+
+            if (firstIndex < 0 ||
+                lastIndex < firstIndex)
+            {
+                return false;
+            }
+
+            int buffer = Math.Max(0, additionalRows);
+            firstIndex = Math.Max(0, firstIndex - buffer);
+            lastIndex = Math.Min(
+                itemCount - 1,
+                lastIndex + buffer);
+
+            return firstIndex <= lastIndex;
         }
 
 

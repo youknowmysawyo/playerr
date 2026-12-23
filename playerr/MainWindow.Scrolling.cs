@@ -58,6 +58,10 @@ namespace playerr
             _lastScrollTime = DateTime.Now;
             _renderingScrollActive = true;
 
+            // Запускаем периодическую проверку только на время прокрутки.
+            // Она сравнивает диапазон, а не перестраивает весь список.
+            RequestVisibleArtworkRefresh();
+
             CompositionTarget.Rendering += Scroll_Rendering;
         }
 

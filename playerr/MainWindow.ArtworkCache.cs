@@ -16,6 +16,7 @@ namespace playerr
     {
         private const int VisibleArtworkRefreshIntervalMilliseconds = 120;
         private const int ArtworkThumbnailDecodePixelWidth = 152;
+        private const int ArtworkPreloadExtraRows = 3;
 
         private DispatcherTimer? _visibleArtworkRefreshTimer;
         private bool _visibleArtworkPreloadWorkerRunning;
@@ -74,21 +75,27 @@ namespace playerr
 
         private void VisibleArtworkRefreshTimer_Tick(object? sender, EventArgs e)
         {
-            if (_renderingScrollActive ||
-                _isSwitchingList ||
-                _isVinylAnimating)
+            if (_isSwitchingList)
             {
-                // Таймер одноразовый: не держим периодические тики
-                // на UI-потоке во время прокрутки и анимаций.
-                // Соответствующее событие завершения движения запустит его снова.
+                // Во время перестроения последовательности источники строк
+                // меняются. Переход завершится и сам запросит новый диапазон.
                 _visibleArtworkRefreshTimer?.Stop();
                 return;
             }
 
+            // Проверка диапазона недорогая и выполняется лишь 8 раз в секунду.
+            // Сами изображения по-прежнему читаются и декодируются в фоне.
+            // Это позволяет заранее загрузить строки во время прокрутки
+            // и открытия пластинки, а не ждать окончания движения.
             RefreshVisibleArtworkBindings();
             StartVisibleArtworkPreloadIfNeeded();
 
-            if (!_visibleArtworkPreloadWorkerRunning)
+            bool keepRunning =
+                _renderingScrollActive ||
+                _isVinylAnimating ||
+                _visibleArtworkPreloadWorkerRunning;
+
+            if (!keepRunning)
                 _visibleArtworkRefreshTimer?.Stop();
         }
 
@@ -112,16 +119,22 @@ namespace playerr
 
             ArcTrackPanel? panel = FindVisualChild<ArcTrackPanel>(TrackList);
             if (panel == null ||
-                !panel.TryGetRealizedItemRange(
+                !panel.TryGetArtworkPreloadRange(
                     TrackList.Items.Count,
+                    ArtworkPreloadExtraRows,
                     out firstRealizedIndex,
                     out lastRealizedIndex))
             {
                 return result;
             }
 
-            // Загружаем картинки для всех созданных строк, включая одну
-            // запасную строку за краем видимой области.
+            // Для предзагрузки не требуется визуальный контейнер.
+            // Берём данные по индексу: это позволяет загрузить изображения
+            // ещё до первого открытия пластинки и до появления строки
+            // из-за края экрана. Вне расширенного диапазона данные и кеш
+            // будут освобождены при следующем обновлении.
+            var indexedItems = new List<(int Index, LibraryItem Item)>();
+
             for (int i = firstRealizedIndex; i <= lastRealizedIndex; i++)
             {
                 if (TrackList.Items[i] is not LibraryItem item)
@@ -132,15 +145,18 @@ namespace playerr
                       item.ArtworkSourceTrackIds.Count > 0
                     : item.TrackId.HasValue;
 
-                if (!hasArtworkSource ||
-                    TrackList.ItemContainerGenerator.ContainerFromIndex(i)
-                        is not FrameworkElement)
-                {
-                    continue;
-                }
-
-                result.Add(item);
+                if (hasArtworkSource)
+                    indexedItems.Add((i, item));
             }
+
+            // Сначала загружаются изображения около центра пластинки,
+            // затем запасные строки в порядке приближения к экрану.
+            double centerIndex = panel.CenterItemIndex;
+
+            result.AddRange(
+                indexedItems
+                    .OrderBy(item => Math.Abs(item.Index - centerIndex))
+                    .Select(item => item.Item));
 
             return result;
         }
@@ -388,16 +404,17 @@ namespace playerr
         private void StartVisibleArtworkPreloadIfNeeded()
         {
             if (_visibleArtworkPreloadWorkerRunning ||
-                _renderingScrollActive ||
-                _isSwitchingList ||
-                _isVinylAnimating)
+                _isSwitchingList)
             {
                 return;
             }
 
-            Guid[] trackIds = _visibleArtworkTrackIds
+            Guid[] trackIds = _visibleArtworkItems
+                .Where(item => !item.IsAlbumEntry && item.TrackId.HasValue)
+                .Select(item => item.TrackId!.Value)
                 .Where(id => !_visibleArtworkByTrackId.ContainsKey(id) &&
                     !_visibleArtworkInFlightTrackIds.Contains(id))
+                .Distinct()
                 .ToArray();
 
             (Guid AlbumId, Guid[] TrackIds)[] albumRequests =
@@ -604,9 +621,7 @@ namespace playerr
             }
 
             if (_visibleArtworkRefreshTimer?.IsEnabled == true &&
-                !_renderingScrollActive &&
-                !_isSwitchingList &&
-                !_isVinylAnimating)
+                !_isSwitchingList)
             {
                 RefreshVisibleArtworkBindings();
                 StartVisibleArtworkPreloadIfNeeded();
