@@ -328,11 +328,17 @@
                                Foreground="#F1F1F1"
                                Margin="0,0,0,8"/>
 
-                    <TextBlock x:Name="CurrentTrackArtistText"
-                               Text="The Strokes"
-                               FontSize="25"
-                               FontWeight="Light"
-                               Foreground="#858589"/>
+                    <Border Background="Transparent"
+                            CornerRadius="8"
+                            Padding="4">
+
+                        <TextBlock x:Name="CurrentTrackArtistText"
+                                   Text="The Strokes"
+                                   FontSize="25"
+                                   FontWeight="Light"
+                                   Foreground="#858589"/>
+
+                    </Border>
 
                 </StackPanel>
 
