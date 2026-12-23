@@ -320,6 +320,7 @@ namespace playerr
             // Во время перехода сохраняем готовую миниатюру и её хеш.
             copy.ArtworkImage = source.ArtworkImage;
             copy.ArtworkContentHash = source.ArtworkContentHash;
+            copy.ArtworkSourceTrackIds = source.ArtworkSourceTrackIds;
 
             // При копировании переходного буфера сохраняем текущий X-сдвиг.
             // Это важно, когда плавное появление строки ещё не завершилось.

@@ -61,6 +61,11 @@ namespace playerr
 
         public string? ArtworkContentHash { get; set; }
 
+        // Композиции альбома, из файлов которых можно получить
+        // встроенную обложку для строки альбомного списка.
+        public IReadOnlyList<Guid> ArtworkSourceTrackIds { get; set; }
+            = Array.Empty<Guid>();
+
         public TranslateTransform EntryTransform { get; } =
             new TranslateTransform();
 

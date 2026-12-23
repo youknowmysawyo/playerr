@@ -330,15 +330,33 @@ namespace playerr
                             artistsById);
 
 
-                    _albums.Add(
-                        new LibraryItem(
-                            title: album.Title,
-                            subtitle: subtitle,
-                            albumId: albumId,
-                            artistId: primaryArtistId,
-                            isAlbumEntry: true,
-                            artistIds: artistIdStrings,
-                            albumIds: new[] { albumId }));
+                    // Для обложки альбома используем встроенные изображения
+                    // его композиций. Сначала проверяются первые треки
+                    // в порядке альбома; если у первых нет картинки,
+                    // загрузчик попробует следующие.
+                    Guid[] artworkSourceTrackIds =
+                        visibleAlbumTrackRecords
+                            .Where(link => link.AlbumId == album.AlbumId)
+                            .OrderBy(link => link.Position)
+                            .ThenBy(link => link.AlbumTrackId)
+                            .Select(link => link.TrackId)
+                            .Distinct()
+                            .Take(8)
+                            .ToArray();
+
+                    var albumItem = new LibraryItem(
+                        title: album.Title,
+                        subtitle: subtitle,
+                        albumId: albumId,
+                        artistId: primaryArtistId,
+                        isAlbumEntry: true,
+                        artistIds: artistIdStrings,
+                        albumIds: new[] { albumId });
+
+                    albumItem.ArtworkSourceTrackIds =
+                        artworkSourceTrackIds;
+
+                    _albums.Add(albumItem);
                 }
 
 
