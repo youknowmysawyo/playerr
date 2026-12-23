@@ -614,6 +614,7 @@ namespace playerr
 
                 TrackList.IsHitTestVisible = true;
                 _isSwitchingList = false;
+                RequestVisibleArtworkRefresh();
 
                 if (_closeRequestedDuringListSwitch)
                 {

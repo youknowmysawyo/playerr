@@ -525,6 +525,8 @@ namespace playerr
             _isSnapping = false;
             _closeBrakeUsesExponential = false;
             _closeBrakeRate = 0.0;
+
+            RequestVisibleArtworkRefresh();
         }
     }
 }

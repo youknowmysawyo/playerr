@@ -74,25 +74,21 @@ namespace playerr
 
         private void VisibleArtworkRefreshTimer_Tick(object? sender, EventArgs e)
         {
-            bool artworkWorkIsSafeNow =
-                !_renderingScrollActive &&
-                !_isSwitchingList &&
-                !_isVinylAnimating;
-
-            // Не обновляем привязки и не читаем теги во время движения:
-            // это фоновая подготовка миниатюр, она не должна конкурировать
-            // с кадровой анимацией списка и пластинки.
-            if (artworkWorkIsSafeNow)
+            if (_renderingScrollActive ||
+                _isSwitchingList ||
+                _isVinylAnimating)
             {
-                RefreshVisibleArtworkBindings();
-                StartVisibleArtworkPreloadIfNeeded();
+                // Таймер одноразовый: не держим периодические тики
+                // на UI-потоке во время прокрутки и анимаций.
+                // Соответствующее событие завершения движения запустит его снова.
+                _visibleArtworkRefreshTimer?.Stop();
+                return;
             }
 
-            bool keepRunning =
-                !artworkWorkIsSafeNow ||
-                _visibleArtworkPreloadWorkerRunning;
+            RefreshVisibleArtworkBindings();
+            StartVisibleArtworkPreloadIfNeeded();
 
-            if (!keepRunning)
+            if (!_visibleArtworkPreloadWorkerRunning)
                 _visibleArtworkRefreshTimer?.Stop();
         }
 
