@@ -196,7 +196,7 @@ namespace playerr
             if (targetItems.Count == 0)
             {
                 ArtistNavigationDiagnostics.MarkUi(
-                    "OpenArtistAsync: пустой целевой список");
+                    "OpenArtistAsync: пустой целевой список", string.Empty);
                 return;
             }
 
@@ -573,7 +573,7 @@ namespace playerr
             if (targetItems.Count == 0)
             {
                 ArtistNavigationDiagnostics.MarkUi(
-                    "ApplyListImmediately: пустой список");
+                    "ApplyListImmediately: пустой список", string.Empty);
                 return;
             }
 
