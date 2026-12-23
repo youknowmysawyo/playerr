@@ -469,7 +469,10 @@ namespace playerr
             // Отчёты доставляются на UI-поток по мере готовности каждой
             // миниатюры. Поэтому не нужно ждать завершения всего пакета:
             // первые строки получают картинки сразу после декодирования.
-            var progress =
+            IProgress<(
+                Guid? TrackId,
+                Guid? AlbumId,
+                TrackArtworkLoadResult Result)> progress =
                 new Progress<(
                     Guid? TrackId,
                     Guid? AlbumId,
