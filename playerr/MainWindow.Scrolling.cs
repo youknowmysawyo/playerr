@@ -508,7 +508,6 @@ namespace playerr
             }
 
             panel.VerticalOffset = newPosition;
-            RequestVisibleArtworkRefresh();
 
             StoreCurrentListOffset(
                 ClampListOffset(

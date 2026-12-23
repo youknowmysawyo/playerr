@@ -20,6 +20,8 @@ namespace playerr
         private DispatcherTimer? _visibleArtworkRefreshTimer;
         private bool _visibleArtworkPreloadWorkerRunning;
         private bool _visibleArtworkLayoutPrepared;
+        private int _lastArtworkFirstRealizedIndex = -1;
+        private int _lastArtworkLastRealizedIndex = -1;
         private int _visibleArtworkGeneration;
 
         private readonly Dictionary<string, BitmapSource> _visibleArtworkByHash =
@@ -77,9 +79,13 @@ namespace playerr
         }
 
 
-        private List<LibraryItem> GetVisibleTrackArtworkItems()
+        private List<LibraryItem> GetVisibleTrackArtworkItems(
+            out int firstRealizedIndex,
+            out int lastRealizedIndex)
         {
             var result = new List<LibraryItem>();
+            firstRealizedIndex = -1;
+            lastRealizedIndex = -1;
 
             if (!TrackList.IsLoaded || TrackList.Items.Count == 0)
                 return result;
@@ -96,8 +102,8 @@ namespace playerr
             if (panel == null ||
                 !panel.TryGetRealizedItemRange(
                     TrackList.Items.Count,
-                    out int firstRealizedIndex,
-                    out int lastRealizedIndex))
+                    out firstRealizedIndex,
+                    out lastRealizedIndex))
             {
                 return result;
             }
@@ -105,9 +111,6 @@ namespace playerr
             // Берём только реально созданные виртуализатором строки.
             // Это включает небольшой запас перед краем видимой области,
             // чтобы миниатюры были готовы до появления строки на экране.
-            // В отличие от прежнего поиска видимых заголовков, здесь нет
-            // полного прохода по всем трекам и преобразований координат
-            // каждого заголовка на каждом обновлении кеша.
             for (int i = firstRealizedIndex; i <= lastRealizedIndex; i++)
             {
                 if (TrackList.Items[i] is not LibraryItem item ||
@@ -132,7 +135,23 @@ namespace playerr
 
         private void RefreshVisibleArtworkBindings()
         {
-            List<LibraryItem> visibleItems = GetVisibleTrackArtworkItems();
+            List<LibraryItem> visibleItems =
+                GetVisibleTrackArtworkItems(
+                    out int firstRealizedIndex,
+                    out int lastRealizedIndex);
+
+            // При прокрутке Position/Transform могут обновляться каждый
+            // кадр, но состав виртуализированных строк между соседними
+            // границами не меняется. Не перестраиваем словари и не трогаем
+            // WPF-привязки, пока виртуализатор не создал/удалил контейнеры.
+            if (firstRealizedIndex == _lastArtworkFirstRealizedIndex &&
+                lastRealizedIndex == _lastArtworkLastRealizedIndex)
+            {
+                return;
+            }
+
+            _lastArtworkFirstRealizedIndex = firstRealizedIndex;
+            _lastArtworkLastRealizedIndex = lastRealizedIndex;
 
             foreach (LibraryItem previousItem in _visibleArtworkItems)
             {

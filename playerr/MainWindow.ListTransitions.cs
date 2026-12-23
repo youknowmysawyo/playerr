@@ -36,25 +36,6 @@ namespace playerr
                 return;
             }
 
-            // На главной странице сердцевина сразу открывает альбомы
-            // исполнителя текущей композиции. Внутри его поискового
-            // контекста сохраняется привычное переключение режимов.
-            bool isInsideArtistBrowseContext =
-                _isArtistBrowseMode &&
-                (_isSearchMode ||
-                 (_isAlbumTracksMode &&
-                  _hasSearchAlbumReturnContext));
-
-            if (!isInsideArtistBrowseContext &&
-                !string.IsNullOrWhiteSpace(_currentPlaybackArtistId))
-            {
-                await OpenArtistAsync(
-                    _currentPlaybackArtistId,
-                    _currentPlaybackArtistName,
-                    showAlbums: true);
-                return;
-            }
-
             // Если открыт альбом, выбранный из поисковой выдачи,
             // сердцевина возвращает к исходному поисковому списку
             // (треков или альбомов этого артиста), а не к библиотеке целиком.
