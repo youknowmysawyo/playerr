@@ -64,12 +64,25 @@ namespace playerr
             string artistName,
             bool showAlbums)
         {
+            ArtistNavigationDiagnostics.MarkUi(
+                "OpenArtistAsync: вход",
+                $"artist={artistName}; id={artistId}; showAlbums={showAlbums}; " +
+                $"vinylOpen={_isVinylOpen}; vinylClosing={_isVinylClosing}; " +
+                $"vinylAnimating={_isVinylAnimating}; switching={_isSwitchingList}; " +
+                $"waitingScroll={_isWaitingToSwitchAfterScroll}; " +
+                $"searchMode={_isSearchMode}; {_audioPlaybackService.State}");
+
             if (!Guid.TryParse(artistId, out _) ||
                 string.IsNullOrWhiteSpace(artistName) ||
                 _isSwitchingList ||
                 _isWaitingToSwitchAfterScroll ||
                 _transitionCarryOverList)
             {
+                ArtistNavigationDiagnostics.MarkUi(
+                    "OpenArtistAsync: выход по защитному условию",
+                    $"switching={_isSwitchingList}; waitingScroll={_isWaitingToSwitchAfterScroll}; " +
+                    $"carryOver={_transitionCarryOverList}");
+
                 return;
             }
 
@@ -112,6 +125,14 @@ namespace playerr
             }
             else
             {
+                long originStarted = ArtistNavigationDiagnostics.Timestamp();
+
+                ArtistNavigationDiagnostics.MarkUi(
+                    "Подготовка контекста возврата: начало",
+                    $"searchOriginExists={_searchOriginSnapshot != null}; " +
+                    $"albumTracksMode={_isAlbumTracksMode}; artistReturn={_hasArtistReturnContext}; " +
+                    $"tracks={_tracks.Count}; albums={_albums.Count}");
+
                 // Сохраняем исходную библиотеку/выдачу для возврата
                 // после закрытия винила.
                 //
@@ -140,6 +161,17 @@ namespace playerr
                     CaptureSearchOrigin();
                 }
 
+                ArtistNavigationDiagnostics.MarkUiDuration(
+                    "Подготовка контекста возврата: завершена",
+                    originStarted,
+                    $"searchOriginExists={_searchOriginSnapshot != null}");
+
+                long searchStarted = ArtistNavigationDiagnostics.Timestamp();
+
+                ArtistNavigationDiagnostics.MarkUi(
+                    "BuildArtistSearchResults: начало",
+                    $"artist={artistName}; sourceTracks={_tracks.Count}; sourceAlbums={_albums.Count}");
+
                 SearchResults results =
                     BuildArtistSearchResults(
                         artistId,
@@ -147,13 +179,26 @@ namespace playerr
 
                 artistTracks = results.TrackResults;
                 artistAlbums = results.AlbumResults;
+
+                ArtistNavigationDiagnostics.MarkUiDuration(
+                    "BuildArtistSearchResults: завершён",
+                    searchStarted,
+                    $"artistTracks={artistTracks.Count}; artistAlbums={artistAlbums.Count}");
             }
 
             IList<LibraryItem> targetItems =
                 showAlbums ? artistAlbums : artistTracks;
 
+            ArtistNavigationDiagnostics.MarkUi(
+                "Целевой список определён",
+                $"targetCount={targetItems.Count}; showAlbums={showAlbums}");
+
             if (targetItems.Count == 0)
+            {
+                ArtistNavigationDiagnostics.MarkUi(
+                    "OpenArtistAsync: пустой целевой список");
                 return;
+            }
 
             if (_isVinylClosing)
             {
@@ -185,6 +230,12 @@ namespace playerr
                 return;
             }
 
+            long applyStarted = ArtistNavigationDiagnostics.Timestamp();
+
+            ArtistNavigationDiagnostics.MarkUi(
+                "Вызов ApplyListImmediately",
+                $"targetCount={targetItems.Count}; sameArtistSearch={sameArtistSearch}");
+
             ApplyListImmediately(
                 targetItems,
                 targetAlbumsMode: false,
@@ -198,8 +249,26 @@ namespace playerr
                 targetSearchAlbumResults: artistAlbums,
                 targetSearchArtistName: artistName);
 
+            ArtistNavigationDiagnostics.MarkUiDuration(
+                "ApplyListImmediately вернулся",
+                applyStarted,
+                $"displayedItems={TrackList.Items.Count}");
+
             if (!_isVinylOpen)
+            {
+                ArtistNavigationDiagnostics.MarkUi(
+                    "Вызов OpenVinyl: начало",
+                    $"displayedItems={TrackList.Items.Count}");
+
+                long openVinylStarted = ArtistNavigationDiagnostics.Timestamp();
+
                 OpenVinyl();
+
+                ArtistNavigationDiagnostics.MarkUiDuration(
+                    "OpenVinyl вернулся",
+                    openVinylStarted,
+                    $"vinylOpen={_isVinylOpen}; vinylAnimating={_isVinylAnimating}");
+            }
         }
 
 
@@ -494,10 +563,27 @@ namespace playerr
             List<LibraryItem>? targetSearchAlbumResults = null,
             string? targetSearchArtistName = null)
         {
-            if (targetItems.Count == 0)
-                return;
+            long applyListStarted = ArtistNavigationDiagnostics.Timestamp();
 
+            ArtistNavigationDiagnostics.MarkUi(
+                "ApplyListImmediately: вход",
+                $"targetCount={targetItems.Count}; searchMode={targetSearchMode}; " +
+                $"albumsMode={targetAlbumsMode}; albumTracksMode={targetAlbumTracksMode}");
+
+            if (targetItems.Count == 0)
+            {
+                ArtistNavigationDiagnostics.MarkUi(
+                    "ApplyListImmediately: пустой список");
+                return;
+            }
+
+            long panelLookupStarted = ArtistNavigationDiagnostics.Timestamp();
             var panel = FindVisualChild<ArcTrackPanel>(TrackList);
+
+            ArtistNavigationDiagnostics.MarkUiDuration(
+                "Поиск ArcTrackPanel",
+                panelLookupStarted,
+                $"panelFound={panel != null}");
 
             // В поиске старый список не переносится в продолжение.
             // Поэтому не создаём его снимок и не запускаем поиск первой
@@ -580,7 +666,18 @@ namespace playerr
                             panel,
                             includeContinuation);
 
+                long itemsSourceStarted = ArtistNavigationDiagnostics.Timestamp();
+
+                ArtistNavigationDiagnostics.MarkUi(
+                    "TrackList.ItemsSource: перед присваиванием",
+                    $"newItems={finalSequence.Count}; searchMode={targetSearchMode}");
+
                 TrackList.ItemsSource = finalSequence;
+
+                ArtistNavigationDiagnostics.MarkUiDuration(
+                    "TrackList.ItemsSource: присваивание завершилось",
+                    itemsSourceStarted,
+                    $"items={TrackList.Items.Count}");
 
                 panel.BeginAnimation(
                     ArcTrackPanel.VerticalOffsetProperty,
@@ -610,6 +707,11 @@ namespace playerr
 
             _boundarySpringTriggered = false;
             _lastWheelTime = DateTime.MinValue;
+
+            ArtistNavigationDiagnostics.MarkUiDuration(
+                "ApplyListImmediately: выход",
+                applyListStarted,
+                $"displayedItems={TrackList.Items.Count}");
         }
     }
 }
