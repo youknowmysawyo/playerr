@@ -492,12 +492,24 @@ namespace playerr
             if (_diagWriter == null)
                 return;
 
-            Point position = e.GetPosition(this);
-            DependencyObject? source = e.OriginalSource as DependencyObject;
-            Diagnostics_Log("INPUT",
-                $"click ({F(position.X)}, {F(position.Y)}) " +
-                $"target={Diagnostics_DescribeElement(source)}" +
-                Diagnostics_DescribeDataContext(source));
+            try
+            {
+                Point position = e.GetPosition(this);
+                DependencyObject? source = e.OriginalSource as DependencyObject;
+
+                Diagnostics_Log("INPUT",
+                    $"click ({F(position.X)}, {F(position.Y)}) " +
+                    $"target={Diagnostics_DescribeElement(source)}" +
+                    Diagnostics_DescribeDataContext(source));
+            }
+            catch (Exception exception)
+            {
+                // Ошибка диагностического наблюдателя не должна прерывать
+                // маршрутизацию пользовательского ввода WPF.
+                Diagnostics_Log(
+                    "DIAGNOSTICS_ERROR",
+                    "pointer logging failed: " + exception);
+            }
         }
 
         private void Diagnostics_OnWheel(
@@ -507,11 +519,21 @@ namespace playerr
             if (_diagWriter == null)
                 return;
 
-            var panel = FindVisualChild<ArcTrackPanel>(TrackList);
-            Diagnostics_Log("INPUT",
-                $"wheel delta={e.Delta} " +
-                $"target={Diagnostics_DescribeElement(e.OriginalSource as DependencyObject)} " +
-                $"offset={F(panel?.VerticalOffset ?? 0)} scrollVel={F(_scrollVelocity)}");
+            try
+            {
+                var panel = FindVisualChild<ArcTrackPanel>(TrackList);
+                Diagnostics_Log("INPUT",
+                    $"wheel delta={e.Delta} " +
+                    $"target={Diagnostics_DescribeElement(e.OriginalSource as DependencyObject)} " +
+                    $"offset={F(panel?.VerticalOffset ?? 0)} scrollVel={F(_scrollVelocity)}");
+            }
+            catch (Exception exception)
+            {
+                // Колесо прокрутки должно работать и при сбое логирования.
+                Diagnostics_Log(
+                    "DIAGNOSTICS_ERROR",
+                    "wheel logging failed: " + exception);
+            }
         }
 
         private void Diagnostics_OnKeyDown(
@@ -532,6 +554,7 @@ namespace playerr
         {
             DependencyObject? current = source;
             bool passedButton = false;
+
             while (current != null)
             {
                 if (current is Button)
@@ -545,7 +568,7 @@ namespace playerr
                         : element.Name;
                 }
 
-                current = VisualTreeHelper.GetParent(current);
+                current = Diagnostics_GetParent(current);
             }
 
             return (passedButton ? "UnnamedButton>" : string.Empty) +
@@ -555,6 +578,7 @@ namespace playerr
         private static string Diagnostics_DescribeDataContext(DependencyObject? source)
         {
             DependencyObject? current = source;
+
             while (current != null)
             {
                 if (current is FrameworkElement element &&
@@ -563,10 +587,64 @@ namespace playerr
                     return $" item='{item.Title}' album={item.AlbumId ?? "-"} entry={item.IsAlbumEntry}";
                 }
 
-                current = VisualTreeHelper.GetParent(current);
+                if (current is FrameworkContentElement contentElement &&
+                    contentElement.DataContext is LibraryItem contentItem)
+                {
+                    return $" item='{contentItem.Title}' album={contentItem.AlbumId ?? "-"} entry={contentItem.IsAlbumEntry}";
+                }
+
+                current = Diagnostics_GetParent(current);
             }
 
             return string.Empty;
+        }
+
+        // OriginalSource маршрутизированного ввода может быть не Visual,
+        // а ContentElement (например, Run внутри Hyperlink). Для них
+        // VisualTreeHelper.GetParent недопустим: используем родителя
+        // содержимого и только затем переходим к визуальному/логическому дереву.
+        // Этот метод является частью диагностики и никогда не должен
+        // выбрасывать исключение в обработчик пользовательского ввода.
+        private static DependencyObject? Diagnostics_GetParent(
+            DependencyObject current)
+        {
+            try
+            {
+                if (current is ContentElement contentElement)
+                {
+                    DependencyObject? contentParent =
+                        System.Windows.Documents.ContentOperations.GetParent(
+                            contentElement);
+
+                    if (contentParent != null)
+                        return contentParent;
+
+                    if (contentElement is FrameworkContentElement frameworkContent &&
+                        frameworkContent.Parent != null)
+                    {
+                        return frameworkContent.Parent;
+                    }
+                }
+
+                if (current is Visual ||
+                    current is System.Windows.Media.Media3D.Visual3D)
+                {
+                    return VisualTreeHelper.GetParent(current);
+                }
+
+                return LogicalTreeHelper.GetParent(current);
+            }
+            catch
+            {
+                try
+                {
+                    return LogicalTreeHelper.GetParent(current);
+                }
+                catch
+                {
+                    return null;
+                }
+            }
         }
 
         // ------------------------------------------------------------
