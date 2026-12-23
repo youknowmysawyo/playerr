@@ -18,7 +18,8 @@ namespace playerr
             ArtistNavigationDiagnostics.Begin(
                 credit.Name,
                 Environment.CurrentManagedThreadId,
-                GetArtistNavigationAudioProbe());
+                GetArtistNavigationAudioProbe(),
+                GetArtistNavigationAudioProbe);
 
             if (_artistNavigationDiagnosticHeartbeatTimer == null)
             {
