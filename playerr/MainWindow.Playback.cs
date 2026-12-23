@@ -608,6 +608,11 @@ namespace playerr
 
         private async void OpenArtistFromCredit(ArtistCredit credit)
         {
+            ArtistNavigationDiagnostics.MarkUi(
+                "OpenArtistFromCredit: начало",
+                $"artist={credit.Name}; artistId={credit.ArtistId}; " +
+                GetArtistNavigationUiSnapshot());
+
             try
             {
                 _closeTimer.Stop();
@@ -622,6 +627,10 @@ namespace playerr
             }
             catch (Exception exception)
             {
+                ArtistNavigationDiagnostics.MarkUi(
+                    "ИСКЛЮЧЕНИЕ при открытии артиста",
+                    exception.ToString());
+
                 MessageBox.Show(
                     this,
                     "Не удалось открыть список композиций исполнителя.\n\n" +
@@ -633,6 +642,9 @@ namespace playerr
             finally
             {
                 _artistNavigationPending = false;
+
+                ArtistNavigationDiagnostics.Complete(
+                    GetArtistNavigationUiSnapshot());
             }
         }
 
@@ -703,6 +715,8 @@ namespace playerr
                             return;
 
                         _artistNavigationPending = true;
+
+                        BeginArtistNavigationDiagnostics(capturedCredit);
 
                         Dispatcher.BeginInvoke(
                             DispatcherPriority.Background,
