@@ -129,9 +129,7 @@ namespace playerr
 
                     _searchOriginSnapshot = new SearchOriginSnapshot
                     {
-                        Items = originItems
-                            .Select(item => CopyLibraryItem(item, true, 1.0))
-                            .ToList(),
+                        Items = originItems.ToList(),
                         AlbumsMode = _artistReturnAlbumsMode,
                         AlbumTracksMode = false,
                         AlbumId = null

@@ -1204,7 +1204,6 @@ namespace playerr.Controls
                 return null;
             }
 
-
             GeneralTransform localToPanel;
 
             try
@@ -1223,7 +1222,6 @@ namespace playerr.Controls
             if (panelToLocal == null)
                 return null;
 
-
             DpiScale dpi =
                 VisualTreeHelper.GetDpi(title);
 
@@ -1232,7 +1230,6 @@ namespace playerr.Controls
 
             double scaleY =
                 Math.Max(1.0, dpi.DpiScaleY);
-
 
             int pixelWidth =
                 Math.Max(
@@ -1244,40 +1241,24 @@ namespace playerr.Controls
                     1,
                     (int)Math.Ceiling(height * scaleY));
 
-            int stride =
-                checked(pixelWidth * 4);
-
-
-            // --------------------------------------------------------
-            // БЫСТРАЯ ПРОВЕРКА НЕОБХОДИМОСТИ МАСКИ
-            // --------------------------------------------------------
-            //
-            // Прозрачность по горизонтали монотонно уменьшается
-            // от начала зоны затухания к правому краю.
-            //
-            // Поэтому достаточно проверить самый правый пиксель
-            // каждой строки. Если даже он остаётся полностью видимым,
-            // все предыдущие пиксели этой строки тоже непрозрачны.
-            //
-            // На этом этапе не создаём массив пикселей и не обходим
-            // всю ширину названия.
-            // --------------------------------------------------------
-
-            bool maskIsRequired = false;
+            double rowHeight =
+                height / pixelHeight;
 
             double lastLocalX =
                 (pixelWidth - 0.5) *
                 width /
                 pixelWidth;
 
+            // Быстрая проверка: если правый край каждой строки остаётся
+            // полностью непрозрачным, маска этому названию не нужна.
+            bool maskIsRequired = false;
+
             for (int pixelY = 0;
                  pixelY < pixelHeight;
                  pixelY++)
             {
                 double localY =
-                    (pixelY + 0.5) *
-                    height /
-                    pixelHeight;
+                    (pixelY + 0.5) * rowHeight;
 
                 Point panelRowPoint =
                     localToPanel.Transform(
@@ -1290,15 +1271,11 @@ namespace playerr.Controls
                     DiscRadius * DiscRadius -
                     distanceY * distanceY;
 
-
-                // Строка находится за вертикальной границей диска.
-                // В исходном расчёте такая строка целиком прозрачна.
                 if (remainingRadiusSquared <= 0)
                 {
                     maskIsRequired = true;
                     break;
                 }
-
 
                 double discRightEdge =
                     CenterX +
@@ -1311,7 +1288,6 @@ namespace playerr.Controls
                 double fadeStartPanelX =
                     fadeEndPanelX -
                     TitleFadeWidth;
-
 
                 if (!panelToLocal.TryTransform(
                     new Point(
@@ -1331,12 +1307,8 @@ namespace playerr.Controls
                     return null;
                 }
 
-
-                double startX =
-                    localFadeStart.X;
-
-                double endX =
-                    localFadeEnd.X;
+                double startX = localFadeStart.X;
+                double endX = localFadeEnd.X;
 
                 if (!double.IsFinite(startX) ||
                     !double.IsFinite(endX) ||
@@ -1345,29 +1317,15 @@ namespace playerr.Controls
                     return null;
                 }
 
-
-                // Проверяем прозрачность последнего пикселя строки.
-                // Все предыдущие пиксели имеют такую же или большую
-                // альфу, поскольку функция затухания монотонная.
-
                 if (lastLocalX <= startX)
                     continue;
 
-                byte lastAlpha;
-
-                if (lastLocalX >= endX)
-                {
-                    lastAlpha = 0;
-                }
-                else
-                {
-                    double progress =
-                        (lastLocalX - startX) /
-                        (endX - startX);
-
-                    lastAlpha =
-                        GetFadeAlpha(progress);
-                }
+                byte lastAlpha =
+                    lastLocalX >= endX
+                        ? (byte)0
+                        : GetFadeAlpha(
+                            (lastLocalX - startX) /
+                            (endX - startX));
 
                 if (lastAlpha < 255)
                 {
@@ -1376,34 +1334,45 @@ namespace playerr.Controls
                 }
             }
 
-
-            // Название полностью помещается в видимой области.
-            // Возвращаем null, не выделяя массив пикселей.
             if (!maskIsRequired)
             {
                 isReady = true;
                 return null;
             }
 
+            // Вместо выделения массива RGBA и создания новой WriteableBitmap
+            // каждый кадр строим лёгкую векторную маску из горизонтальных
+            // полос. Профиль alpha повторяет исходные четыре участка кривой.
+            var drawingGroup = new DrawingGroup();
 
-            // --------------------------------------------------------
-            // ПОЛНЫЙ РАСЧЁТ МАСКИ
-            // Выполняется только тогда, когда затухание действительно
-            // требуется хотя бы для одного пикселя.
-            // --------------------------------------------------------
+            // Фиксируем полную область маски, в том числе прозрачные строки.
+            drawingGroup.Children.Add(
+                new GeometryDrawing(
+                    Brushes.Transparent,
+                    null,
+                    new RectangleGeometry(
+                        new Rect(0, 0, width, height))));
 
-            byte[] pixels =
-                new byte[checked(stride * pixelHeight)];
-
+            var gradientStops = new[]
+            {
+                new GradientStop(
+                    Color.FromArgb(255, 255, 255, 255), 0.0),
+                new GradientStop(
+                    Color.FromArgb(215, 255, 255, 255), 0.25),
+                new GradientStop(
+                    Color.FromArgb(128, 255, 255, 255), 0.50),
+                new GradientStop(
+                    Color.FromArgb(40, 255, 255, 255), 0.75),
+                new GradientStop(
+                    Color.FromArgb(0, 255, 255, 255), 1.0)
+            };
 
             for (int pixelY = 0;
                  pixelY < pixelHeight;
                  pixelY++)
             {
                 double localY =
-                    (pixelY + 0.5) *
-                    height /
-                    pixelHeight;
+                    (pixelY + 0.5) * rowHeight;
 
                 Point panelRowPoint =
                     localToPanel.Transform(
@@ -1416,13 +1385,15 @@ namespace playerr.Controls
                     DiscRadius * DiscRadius -
                     distanceY * distanceY;
 
-                int rowOffset =
-                    pixelY * stride;
-
+                Rect rowRect =
+                    new Rect(
+                        0,
+                        pixelY * rowHeight,
+                        width,
+                        rowHeight);
 
                 if (remainingRadiusSquared <= 0)
                     continue;
-
 
                 double discRightEdge =
                     CenterX +
@@ -1435,7 +1406,6 @@ namespace playerr.Controls
                 double fadeStartPanelX =
                     fadeEndPanelX -
                     TitleFadeWidth;
-
 
                 if (!panelToLocal.TryTransform(
                     new Point(
@@ -1455,12 +1425,8 @@ namespace playerr.Controls
                     return null;
                 }
 
-
-                double startX =
-                    localFadeStart.X;
-
-                double endX =
-                    localFadeEnd.X;
+                double startX = localFadeStart.X;
+                double endX = localFadeEnd.X;
 
                 if (!double.IsFinite(startX) ||
                     !double.IsFinite(endX) ||
@@ -1469,85 +1435,66 @@ namespace playerr.Controls
                     return null;
                 }
 
-
-                for (int pixelX = 0;
-                     pixelX < pixelWidth;
-                     pixelX++)
+                if (lastLocalX <= startX)
                 {
-                    double localX =
-                        (pixelX + 0.5) *
-                        width /
-                        pixelWidth;
+                    drawingGroup.Children.Add(
+                        new GeometryDrawing(
+                            Brushes.White,
+                            null,
+                            new RectangleGeometry(rowRect)));
 
-                    byte alpha;
-
-                    if (localX <= startX)
-                    {
-                        alpha = 255;
-                    }
-                    else if (localX >= endX)
-                    {
-                        alpha = 0;
-                    }
-                    else
-                    {
-                        double progress =
-                            (localX - startX) /
-                            (endX - startX);
-
-                        alpha =
-                            GetFadeAlpha(progress);
-                    }
-
-
-                    int pixelOffset =
-                        rowOffset + pixelX * 4;
-
-                    pixels[pixelOffset] = alpha;
-                    pixels[pixelOffset + 1] = alpha;
-                    pixels[pixelOffset + 2] = alpha;
-                    pixels[pixelOffset + 3] = alpha;
+                    continue;
                 }
+
+                var rowGradient =
+                    new LinearGradientBrush
+                    {
+                        MappingMode =
+                            BrushMappingMode.RelativeToBoundingBox,
+                        StartPoint =
+                            new Point(startX / width, 0.5),
+                        EndPoint =
+                            new Point(endX / width, 0.5),
+                        SpreadMethod =
+                            GradientSpreadMethod.Pad
+                    };
+
+                foreach (GradientStop stop in gradientStops)
+                {
+                    rowGradient.GradientStops.Add(
+                        new GradientStop(
+                            stop.Color,
+                            stop.Offset));
+                }
+
+                rowGradient.Freeze();
+
+                drawingGroup.Children.Add(
+                    new GeometryDrawing(
+                        rowGradient,
+                        null,
+                        new RectangleGeometry(rowRect)));
             }
 
-
-            var bitmap =
-                new WriteableBitmap(
-                    pixelWidth,
-                    pixelHeight,
-                    96.0 * scaleX,
-                    96.0 * scaleY,
-                    PixelFormats.Pbgra32,
-                    null);
-
-            bitmap.WritePixels(
-                new Int32Rect(
-                    0,
-                    0,
-                    pixelWidth,
-                    pixelHeight),
-                pixels,
-                stride,
-                0);
-
-            if (bitmap.CanFreeze)
-                bitmap.Freeze();
-
+            drawingGroup.Freeze();
 
             var opacityMask =
-                new ImageBrush(bitmap)
+                new DrawingBrush(drawingGroup)
                 {
                     Stretch = Stretch.Fill,
-                    TileMode = TileMode.None,
                     AlignmentX = AlignmentX.Left,
-                    AlignmentY = AlignmentY.Top
+                    AlignmentY = AlignmentY.Top,
+                    TileMode = TileMode.None,
+                    ViewboxUnits = BrushMappingMode.Absolute,
+                    Viewbox = new Rect(0, 0, width, height),
+                    ViewportUnits = BrushMappingMode.RelativeToBoundingBox,
+                    Viewport = new Rect(0, 0, 1, 1)
                 };
 
             if (opacityMask.CanFreeze)
                 opacityMask.Freeze();
 
             isReady = true;
-
             return opacityMask;
         }
 

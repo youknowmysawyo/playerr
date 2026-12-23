@@ -46,6 +46,8 @@ namespace playerr
         private string? _currentArtworkContentHash;
         private bool _currentArtworkIsThumbnail;
         private string _currentPlaybackArtistCreditsSignature = string.Empty;
+        private string _currentPlaybackArtistDisplayText = string.Empty;
+        private bool _artistNavigationPending;
         private int _artworkRequestVersion;
 
         private const double VolumeRevealZoneWidth = 260.0;
@@ -604,6 +606,37 @@ namespace playerr
         }
 
 
+        private async void OpenArtistFromCredit(ArtistCredit credit)
+        {
+            try
+            {
+                _closeTimer.Stop();
+
+                if (!_isSwitchingList)
+                    CancelPendingVinylClose();
+
+                await OpenArtistAsync(
+                    credit.ArtistId!,
+                    credit.Name,
+                    showAlbums: false);
+            }
+            catch (Exception exception)
+            {
+                MessageBox.Show(
+                    this,
+                    "Не удалось открыть список композиций исполнителя.\n\n" +
+                    exception.Message,
+                    "Переход к исполнителю",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+            finally
+            {
+                _artistNavigationPending = false;
+            }
+        }
+
+
         private void SetNowPlayingArtistText(
             TextBlock textBlock,
             string fallbackText,
@@ -615,8 +648,8 @@ namespace playerr
                     credit.Name + "\u001E" + (credit.ArtistId ?? string.Empty)));
 
             if (string.Equals(
-                    textBlock.Text,
                     fallbackText,
+                    _currentPlaybackArtistDisplayText,
                     StringComparison.Ordinal) &&
                 string.Equals(
                     signature,
@@ -660,18 +693,21 @@ namespace playerr
 
                     ArtistCredit capturedCredit = credit;
 
-                    artistLink.Click += async (sender, args) =>
+                    artistLink.Click += (sender, args) =>
                     {
                         args.Handled = true;
-                        _closeTimer.Stop();
 
-                        if (!_isSwitchingList)
-                            CancelPendingVinylClose();
+                        // Не меняем ItemsSource внутри текущего routed Click:
+                        // переход запускается после завершения обработки ввода.
+                        if (_artistNavigationPending)
+                            return;
 
-                        await OpenArtistAsync(
-                            capturedCredit.ArtistId!,
-                            capturedCredit.Name,
-                            showAlbums: false);
+                        _artistNavigationPending = true;
+
+                        Dispatcher.BeginInvoke(
+                            DispatcherPriority.Background,
+                            new Action(() =>
+                                OpenArtistFromCredit(capturedCredit)));
                     };
 
                     textBlock.Inlines.Add(artistLink);
@@ -679,6 +715,7 @@ namespace playerr
             }
 
             _currentPlaybackArtistCreditsSignature = signature;
+            _currentPlaybackArtistDisplayText = fallbackText;
 
             textBlock.Opacity = 0;
 

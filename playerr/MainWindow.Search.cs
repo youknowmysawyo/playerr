@@ -894,9 +894,7 @@ namespace playerr
 
             _searchOriginSnapshot = new SearchOriginSnapshot
             {
-                Items = GetCurrentActiveItems()
-                    .Select(item => CopyLibraryItem(item, true, 1.0))
-                    .ToList(),
+                Items = GetCurrentActiveItems().ToList(),
                 AlbumsMode = _isAlbumsMode,
                 AlbumTracksMode = _isAlbumTracksMode,
                 AlbumId = _openAlbumId,
@@ -1294,7 +1292,6 @@ namespace playerr
                             id,
                             artistId,
                             StringComparison.OrdinalIgnoreCase)))
-                    .Select(item => CopyLibraryItem(item, true, 1.0))
                     .ToList(),
                 AlbumResults = _albums
                     .Where(item =>
@@ -1306,7 +1303,6 @@ namespace playerr
                             id,
                             artistId,
                             StringComparison.OrdinalIgnoreCase)))
-                    .Select(item => CopyLibraryItem(item, true, 1.0))
                     .ToList(),
                 InitialViewIsAlbums = false
             };
