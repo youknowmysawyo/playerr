@@ -158,12 +158,17 @@
                             </LinearGradientBrush>
                         </Border.Background>
 
-                        <Grid ClipToBounds="True">
+                        <Grid ClipToBounds="True"
+                              RenderOptions.BitmapScalingMode="HighQuality">
                             <Grid.Clip>
                                 <RectangleGeometry Rect="0,0,76,76"
                                                    RadiusX="4"
                                                    RadiusY="4"/>
                             </Grid.Clip>
+
+                            <Grid.CacheMode>
+                                <BitmapCache/>
+                            </Grid.CacheMode>
 
                             <TextBlock Text="♪"
                                        FontSize="36"
@@ -174,11 +179,7 @@
                             <Image Source="{Binding ArtworkImage}"
                                    Stretch="UniformToFill"
                                    RenderOptions.BitmapScalingMode="HighQuality"
-                                   SnapsToDevicePixels="False">
-                                <Image.CacheMode>
-                                    <BitmapCache/>
-                                </Image.CacheMode>
-                            </Image>
+                                   SnapsToDevicePixels="False"/>
                         </Grid>
 
                     </Border>
