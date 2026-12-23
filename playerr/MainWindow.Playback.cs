@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -43,6 +44,8 @@ namespace playerr
         private string? _currentPlaybackArtistId;
         private string _currentPlaybackArtistName = string.Empty;
         private string? _currentArtworkContentHash;
+        private bool _currentArtworkIsThumbnail;
+        private string _currentPlaybackArtistCreditsSignature = string.Empty;
         private int _artworkRequestVersion;
 
         private const double VolumeRevealZoneWidth = 260.0;
@@ -388,6 +391,7 @@ namespace playerr
             double previousArtworkOpacity = 1.0;
             Visibility previousPlaceholderVisibility = Visibility.Visible;
             string? previousArtworkContentHash = null;
+            bool previousArtworkIsThumbnail = false;
 
             // Выбираемый трек уже находится в открытом списке.
             // Берём заранее загруженную картинку прямо в момент нажатия,
@@ -413,6 +417,7 @@ namespace playerr
                     previousPlaceholderVisibility =
                         AlbumCoverPlaceholder.Visibility;
                     previousArtworkContentHash = _currentArtworkContentHash;
+                    previousArtworkIsThumbnail = _currentArtworkIsThumbnail;
 
                     artworkPreviewRequestVersion =
                         ++_artworkRequestVersion;
@@ -491,6 +496,7 @@ namespace playerr
                         AlbumCoverPlaceholder.Visibility =
                             previousPlaceholderVisibility;
                         _currentArtworkContentHash = previousArtworkContentHash;
+                        _currentArtworkIsThumbnail = previousArtworkIsThumbnail;
                     }
 
                     _playbackEndTransitionPending = false;
@@ -558,9 +564,10 @@ namespace playerr
                 CurrentTrackTitleText,
                 title);
 
-            SetNowPlayingText(
+            SetNowPlayingArtistText(
                 CurrentTrackArtistText,
-                artistName);
+                artistName,
+                item?.ArtistCredits ?? Array.Empty<ArtistCredit>());
 
             string? artistId =
                 item?.ArtistId ??
@@ -594,6 +601,102 @@ namespace playerr
                 track.FilePath,
                 track.TrackId,
                 artworkRequestVersion);
+        }
+
+
+        private void SetNowPlayingArtistText(
+            TextBlock textBlock,
+            string fallbackText,
+            IReadOnlyList<ArtistCredit> artistCredits)
+        {
+            string signature = string.Join(
+                "\u001F",
+                artistCredits.Select(credit =>
+                    credit.Name + "\u001E" + (credit.ArtistId ?? string.Empty)));
+
+            if (string.Equals(
+                    textBlock.Text,
+                    fallbackText,
+                    StringComparison.Ordinal) &&
+                string.Equals(
+                    signature,
+                    _currentPlaybackArtistCreditsSignature,
+                    StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            textBlock.BeginAnimation(
+                UIElement.OpacityProperty,
+                null);
+
+            textBlock.Inlines.Clear();
+
+            if (artistCredits.Count == 0)
+            {
+                textBlock.Inlines.Add(new Run(fallbackText));
+            }
+            else
+            {
+                for (int i = 0; i < artistCredits.Count; i++)
+                {
+                    ArtistCredit credit = artistCredits[i];
+
+                    if (i > 0)
+                        textBlock.Inlines.Add(new Run(", "));
+
+                    if (!Guid.TryParse(credit.ArtistId, out _))
+                    {
+                        textBlock.Inlines.Add(new Run(credit.Name));
+                        continue;
+                    }
+
+                    var artistLink =
+                        new Hyperlink(new Run(credit.Name))
+                        {
+                            Foreground = textBlock.Foreground,
+                            TextDecorations = null
+                        };
+
+                    ArtistCredit capturedCredit = credit;
+
+                    artistLink.Click += async (sender, args) =>
+                    {
+                        args.Handled = true;
+                        _closeTimer.Stop();
+
+                        if (!_isSwitchingList)
+                            CancelPendingVinylClose();
+
+                        await OpenArtistAsync(
+                            capturedCredit.ArtistId!,
+                            capturedCredit.Name,
+                            showAlbums: false);
+                    };
+
+                    textBlock.Inlines.Add(artistLink);
+                }
+            }
+
+            _currentPlaybackArtistCreditsSignature = signature;
+
+            textBlock.Opacity = 0;
+
+            var fade = new DoubleAnimation(
+                0,
+                1,
+                TimeSpan.FromMilliseconds(180))
+            {
+                EasingFunction = new CubicEase
+                {
+                    EasingMode = EasingMode.EaseOut
+                }
+            };
+
+            textBlock.BeginAnimation(
+                UIElement.OpacityProperty,
+                fade,
+                HandoffBehavior.SnapshotAndReplace);
         }
 
 
@@ -637,6 +740,7 @@ namespace playerr
         private void ShowArtworkPlaceholder()
         {
             _currentArtworkContentHash = null;
+            _currentArtworkIsThumbnail = false;
 
             AlbumCoverImage.BeginAnimation(
                 UIElement.OpacityProperty,
@@ -716,7 +820,16 @@ namespace playerr
             // выбора строки. Для большой обложки отдельно загружаем
             // исходное качество и заменяем миниатюру, даже если SHA-256
             // совпадает с уже показанным изображением.
-            if (needsFullResolution)
+            bool currentCoverAlreadyHasFullResolution =
+                !string.IsNullOrWhiteSpace(result.ContentHash) &&
+                string.Equals(
+                    result.ContentHash,
+                    _currentArtworkContentHash,
+                    StringComparison.OrdinalIgnoreCase) &&
+                !_currentArtworkIsThumbnail;
+
+            if (needsFullResolution &&
+                !currentCoverAlreadyHasFullResolution)
             {
                 TrackArtworkLoadResult fullResolutionResult =
                     await LoadTrackArtworkAsync(
@@ -750,23 +863,28 @@ namespace playerr
             if (requestVersion != _artworkRequestVersion)
                 return;
 
-            // Если новая композиция использует уже показанную картинку,
-            // менять её повторно не нужно.
+            bool hasSameContent =
+                result.HasEmbeddedArtwork &&
+                !string.IsNullOrWhiteSpace(result.ContentHash) &&
+                string.Equals(
+                    result.ContentHash,
+                    _currentArtworkContentHash,
+                    StringComparison.OrdinalIgnoreCase);
+
+            // Одинаковую обложку не заменяем повторно. Единственное исключение —
+            // повышение качества уже показанной миниатюры до полного разрешения.
             if (result.IsSameAsCurrent ||
-                (!allowSameContentHashReplacement &&
-                 result.HasEmbeddedArtwork &&
-                 !string.IsNullOrWhiteSpace(result.ContentHash) &&
-                 string.Equals(
-                     result.ContentHash,
-                     _currentArtworkContentHash,
-                     StringComparison.OrdinalIgnoreCase)))
+                (hasSameContent &&
+                 (!allowSameContentHashReplacement ||
+                  !_currentArtworkIsThumbnail)))
             {
                 return;
             }
 
-            // При открытом виниле готовая картинка подставляется мгновенно.
-            // Когда винил полностью скрыт, остаётся прежний плавный переход.
-            bool animate = !_isVinylOpen &&
+            // При обновлении миниатюры тем же изображением не делаем fade:
+            // это одна и та же обложка, поэтому визуального мигания быть не должно.
+            bool animate = !hasSameContent &&
+                           !_isVinylOpen &&
                            !_isVinylClosing &&
                            !_isVinylAnimating;
 
@@ -793,6 +911,7 @@ namespace playerr
             }
 
             _currentArtworkContentHash = result.ContentHash;
+            _currentArtworkIsThumbnail = result.IsThumbnail;
 
             AlbumCoverImage.BeginAnimation(
                 UIElement.OpacityProperty,

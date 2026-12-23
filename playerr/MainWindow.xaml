@@ -328,17 +328,11 @@
                                Foreground="#F1F1F1"
                                Margin="0,0,0,8"/>
 
-                    <Button Style="{StaticResource TrackButtonStyle}"
-                            Padding="0"
-                            Click="Artist_Click">
-
-                        <TextBlock x:Name="CurrentTrackArtistText"
-                                   Text="The Strokes"
-                                   FontSize="25"
-                                   FontWeight="Light"
-                                   Foreground="#858589"/>
-
-                    </Button>
+                    <TextBlock x:Name="CurrentTrackArtistText"
+                               Text="The Strokes"
+                               FontSize="25"
+                               FontWeight="Light"
+                               Foreground="#858589"/>
 
                 </StackPanel>
 

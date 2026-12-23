@@ -10,6 +10,8 @@ using System.Windows.Media.Imaging;
 
 namespace playerr
 {
+    public sealed record ArtistCredit(string Name, string? ArtistId);
+
     public class LibraryItem : Animatable
     {
         public static readonly DependencyProperty ItemOpacityProperty =
@@ -48,6 +50,11 @@ namespace playerr
 
         public IReadOnlyList<string> ArtistIds { get; set; }
             = Array.Empty<string>();
+
+        // Порядок и подпись сохраняют связь конкретного имени с ArtistId.
+        // Для неразрешённых подписей ArtistId остаётся null.
+        public IReadOnlyList<ArtistCredit> ArtistCredits { get; set; }
+            = Array.Empty<ArtistCredit>();
 
         public bool IsAlbumEntry { get; set; } = false;
 

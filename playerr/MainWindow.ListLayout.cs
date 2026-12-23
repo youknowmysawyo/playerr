@@ -321,6 +321,7 @@ namespace playerr
             copy.ArtworkImage = source.ArtworkImage;
             copy.ArtworkContentHash = source.ArtworkContentHash;
             copy.ArtworkSourceTrackIds = source.ArtworkSourceTrackIds;
+            copy.ArtistCredits = source.ArtistCredits;
 
             // При копировании переходного буфера сохраняем текущий X-сдвиг.
             // Это важно, когда плавное появление строки ещё не завершилось.

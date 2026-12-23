@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using playerr.Controls;
@@ -26,6 +27,7 @@ namespace playerr
         private DispatcherTimer? _visibleArtworkRefreshTimer;
         private bool _visibleArtworkPreloadWorkerRunning;
         private bool _visibleArtworkLayoutPrepared;
+        private bool _artworkMotionRenderingActive;
         private int _lastArtworkFirstRealizedIndex = -1;
         private int _lastArtworkLastRealizedIndex = -1;
         private int _visibleArtworkGeneration;
@@ -77,6 +79,63 @@ namespace playerr
                 return;
 
             _visibleArtworkRefreshTimer.Start();
+        }
+
+
+        private void SetArtworkMotionRendering(bool motionActive)
+        {
+            _artworkMotionRenderingActive = motionActive;
+            ApplyArtworkMotionRendering();
+        }
+
+
+        private void ApplyArtworkMotionRendering()
+        {
+            if (!TrackList.IsLoaded)
+                return;
+
+            ArcTrackPanel? panel =
+                FindVisualChild<ArcTrackPanel>(TrackList);
+
+            if (panel == null ||
+                !panel.TryGetRealizedItemRange(
+                    TrackList.Items.Count,
+                    out int firstIndex,
+                    out int lastIndex))
+            {
+                return;
+            }
+
+            BitmapScalingMode scalingMode =
+                _artworkMotionRenderingActive
+                    ? BitmapScalingMode.LowQuality
+                    : BitmapScalingMode.HighQuality;
+
+            for (int i = firstIndex; i <= lastIndex; i++)
+            {
+                if (TrackList.ItemContainerGenerator
+                    .ContainerFromIndex(i) is not DependencyObject container)
+                {
+                    continue;
+                }
+
+                Image? artworkImage =
+                    FindVisualChild<Image>(container);
+
+                if (artworkImage == null)
+                    continue;
+
+                RenderOptions.SetBitmapScalingMode(
+                    artworkImage,
+                    scalingMode);
+
+                if (VisualTreeHelper.GetParent(artworkImage) is UIElement imageGrid)
+                {
+                    RenderOptions.SetBitmapScalingMode(
+                        imageGrid,
+                        scalingMode);
+                }
+            }
         }
 
 
@@ -173,6 +232,10 @@ namespace playerr
                 GetVisibleTrackArtworkItems(
                     out int firstRealizedIndex,
                     out int lastRealizedIndex);
+
+            // Новые виртуализированные строки получают подходящий режим
+            // масштабирования в зависимости от текущего движения.
+            ApplyArtworkMotionRendering();
 
             // Пока состав виртуализированных строк не изменился, не трогаем
             // словари и WPF-привязки на каждом тике прокрутки.
@@ -603,19 +666,24 @@ namespace playerr
 
             try
             {
-                await Task.Factory.StartNew(
-                    () =>
+                await Task.Run(() =>
+                {
+                    ThreadPriority originalThreadPriority =
+                        Thread.CurrentThread.Priority;
+
+                    try
                     {
-                        try
-                        {
-                            Thread.CurrentThread.Priority =
-                                ThreadPriority.BelowNormal;
-                        }
-                        catch
-                        {
-                            // Невозможность изменить приоритет потока
-                            // не должна останавливать загрузку обложек.
-                        }
+                        Thread.CurrentThread.Priority =
+                            ThreadPriority.BelowNormal;
+                    }
+                    catch
+                    {
+                        // Невозможность изменить приоритет потока
+                        // не должна останавливать загрузку обложек.
+                    }
+
+                    try
+                    {
 
                         var workerImageCache =
                             new Dictionary<string, BitmapSource>(
@@ -787,10 +855,21 @@ namespace playerr
                                 albumRequest.AlbumId,
                                 albumArtwork);
                         }
-                    },
-                    CancellationToken.None,
-                    TaskCreationOptions.LongRunning,
-                    TaskScheduler.Default);
+                    }
+                    finally
+                    {
+                        try
+                        {
+                            Thread.CurrentThread.Priority =
+                                originalThreadPriority;
+                        }
+                        catch
+                        {
+                            // Не оставляем изменённый приоритет у потока пула,
+                            // если ОС не разрешила восстановить значение.
+                        }
+                    }
+                });
             }
             catch
             {

@@ -220,14 +220,20 @@ namespace playerr
                             : track.ArtistNames;
 
 
-                    Guid[] artistIds =
-                        ResolveTrackArtistIds(
+                    ArtistCredit[] artistCredits =
+                        ResolveTrackArtistCredits(
                             track.TrackId,
                             artistNames,
                             trackArtistLinksByTrack,
                             artistsById,
                             artistRepository,
                             artistLookupCache);
+
+                    Guid[] artistIds = artistCredits
+                        .Where(credit => Guid.TryParse(credit.ArtistId, out _))
+                        .Select(credit => Guid.Parse(credit.ArtistId!))
+                        .Distinct()
+                        .ToArray();
 
 
                     Guid[] albumIds =
@@ -278,7 +284,10 @@ namespace playerr
                             isAlbumEntry: false,
                             trackId: track.TrackId,
                             artistIds: artistIdStrings,
-                            albumIds: albumIdStrings));
+                            albumIds: albumIdStrings)
+                        {
+                            ArtistCredits = artistCredits
+                        });
                 }
 
 
@@ -457,7 +466,7 @@ namespace playerr
         // РАЗРЕШЕНИЕ ИДЕНТИФИКАТОРОВ ИСПОЛНИТЕЛЕЙ КОМПОЗИЦИИ
         // ------------------------------------------------------------
 
-        private static Guid[] ResolveTrackArtistIds(
+        private static ArtistCredit[] ResolveTrackArtistCredits(
             Guid trackId,
             IReadOnlyList<string> artistNames,
             IReadOnlyDictionary<Guid, List<TrackArtistRecord>>
@@ -466,14 +475,14 @@ namespace playerr
             ArtistRepository artistRepository,
             IDictionary<string, Guid?> lookupCache)
         {
-            var result = new List<Guid>();
+            var result = new List<ArtistCredit>();
 
             var usedArtistIds =
                 new HashSet<Guid>();
 
 
             if (artistNames.Count == 0)
-                return Array.Empty<Guid>();
+                return Array.Empty<ArtistCredit>();
 
 
             linksByTrack.TryGetValue(
@@ -492,7 +501,10 @@ namespace playerr
                     ArtistNameNormalizer.Normalize(artistName);
 
                 if (normalizedName.Length == 0)
+                {
+                    result.Add(new ArtistCredit(artistName.Trim(), null));
                     continue;
+                }
 
 
                 Guid[] exactLinkedIds =
@@ -539,6 +551,7 @@ namespace playerr
                 {
                     // Несколько разных ArtistId с одинаковой
                     // подписью — неоднозначность. Не угадываем.
+                    result.Add(new ArtistCredit(artistName.Trim(), null));
                     continue;
                 }
                 else
@@ -568,16 +581,22 @@ namespace playerr
 
 
                 if (!resolvedArtistId.HasValue)
+                {
+                    result.Add(new ArtistCredit(artistName.Trim(), null));
                     continue;
+                }
 
                 if (!usedArtistIds.Add(
                     resolvedArtistId.Value))
                 {
+                    result.Add(new ArtistCredit(artistName.Trim(), null));
                     continue;
                 }
 
                 result.Add(
-                    resolvedArtistId.Value);
+                    new ArtistCredit(
+                        artistName.Trim(),
+                        resolvedArtistId.Value.ToString("D")));
             }
 
             return result.ToArray();
