@@ -20,9 +20,9 @@ namespace playerr
             public uint Denominator;
         }
 
-        // Полное native-представление DWM_TIMING_INFO. QPC_TIME и
-        // DWM_FRAME_COUNT в dwmapi.h имеют тип ULONGLONG.
-        [StructLayout(LayoutKind.Sequential)]
+        // Полное native-представление DWM_TIMING_INFO. В dwmapi.h структура
+        // объявлена с Pack=1; QPC_TIME и DWM_FRAME_COUNT имеют тип ULONGLONG.
+        [StructLayout(LayoutKind.Sequential, Pack = 1)]
         private struct DwmTimingInfo
         {
             public uint Size;
