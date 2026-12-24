@@ -57,7 +57,7 @@ namespace playerr
                 if (_vinylMotionDiagnosticsHeartbeatTimer == null)
                 {
                     _vinylMotionDiagnosticsHeartbeatTimer =
-                        new DispatcherTimer(DispatcherPriority.Background)
+                        new DispatcherTimer(DispatcherPriority.Input)
                         {
                             Interval = TimeSpan.FromMilliseconds(33)
                         };
