@@ -121,6 +121,7 @@ namespace playerr
         private static readonly DurationMetric ArtworkPreloadPlanning = new();
         private static readonly DurationMetric ForcedLayoutUpdate = new();
         private static readonly DurationMetric ArtworkBatch = new();
+        private static long _titleMaskCacheHits;
         private static readonly DurationMetric PlaybackMonitorTick = new();
         private static readonly DurationMetric PlaybackTimelineUpdate = new();
         private static long _playbackTimelineHiddenSkips;
@@ -281,6 +282,7 @@ namespace playerr
                 ArtworkPreloadPlanning.Reset();
                 ForcedLayoutUpdate.Reset();
                 ArtworkBatch.Reset();
+                _titleMaskCacheHits = 0;
                 PlaybackMonitorTick.Reset();
                 PlaybackTimelineUpdate.Reset();
                 _playbackTimelineHiddenSkips = 0;
@@ -454,6 +456,18 @@ namespace playerr
 
         public static void RecordTitleMask(long startedTicks) =>
             RecordDuration(TitleMask, startedTicks);
+
+        public static void RecordTitleMaskCacheHit()
+        {
+            if (!IsActive)
+                return;
+
+            lock (Sync)
+            {
+                if (_active != 0)
+                    _titleMaskCacheHits++;
+            }
+        }
 
         public static void RecordArtworkRefresh(long startedTicks) =>
             RecordDuration(ArtworkRefresh, startedTicks);
@@ -808,6 +822,7 @@ namespace playerr
             builder.AppendLine("MeasureOverride: " + PanelMeasure.Format());
             builder.AppendLine("ArrangeOverride: " + PanelArrange.Format());
             builder.AppendLine("CreateTitleOpacityMask: " + TitleMask.Format());
+            builder.AppendLine($"Повторно использовано масок из кеша: {_titleMaskCacheHits}");
             builder.AppendLine();
 
             builder.AppendLine("ОБЛОЖКИ И ВИЗУАЛЬНОЕ ОБНОВЛЕНИЕ");
