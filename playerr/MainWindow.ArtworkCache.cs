@@ -105,7 +105,6 @@ namespace playerr
 
 
         private void ApplyArtworkMotionRenderingCore()
-        private void ApplyArtworkMotionRenderingCore()
         {
             if (!TrackList.IsLoaded)
                 return;
@@ -175,7 +174,6 @@ namespace playerr
         private void VisibleArtworkRefreshTimer_TickCore(
             object? sender,
             EventArgs e)
-        private void VisibleArtworkRefreshTimer_TickCore(object? sender, EventArgs e)
         {
             // Таймер остаётся активным и во время перехода между списками:
             // входящие строки должны получить обложки до завершения анимации.
@@ -289,7 +287,6 @@ namespace playerr
         }
 
 
-        private void RefreshVisibleArtworkBindingsCore()
         private void RefreshVisibleArtworkBindingsCore()
         {
             List<LibraryItem> visibleItems =
@@ -600,7 +597,6 @@ namespace playerr
         }
 
 
-        private void StartVisibleArtworkPreloadIfNeededCore()
         private void StartVisibleArtworkPreloadIfNeededCore()
         {
             if (_visibleArtworkPreloadWorkerRunning)
