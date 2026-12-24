@@ -1,0 +1,597 @@
+using System;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+
+namespace playerr
+{
+    /// <summary>
+    /// Короткий профайлер движения пластинки.
+    /// Собирает временные интервалы на UI-потоке, а отчёт показывает
+    /// отдельный watchdog-поток, поэтому он доступен и при зависшем UI.
+    /// </summary>
+    internal static class VinylMotionDiagnostics
+    {
+        private const int MaximumSamples = 2048;
+        private const double ReportAfterCompletionMilliseconds = 1200.0;
+        private const double RenderSilenceReportMilliseconds = 1800.0;
+        private const double MaximumSessionMilliseconds = 15000.0;
+
+        private const uint MessageBoxOk = 0x00000000;
+        private const uint MessageBoxIconInformation = 0x00000040;
+        private const uint MessageBoxSystemModal = 0x00001000;
+        private const uint MessageBoxSetForeground = 0x00010000;
+
+        private static readonly object Sync = new();
+
+        private static int _active;
+        private static long _startedTicks;
+        private static long _completedTicks;
+        private static long _lastFrameTicks;
+        private static long _lastUiHeartbeatTicks;
+
+        private static string _direction = string.Empty;
+        private static int _uiThreadId;
+        private static int _itemCountAtStart;
+        private static int _realizedCountAtStart;
+        private static int _renderTier;
+        private static string _renderMode = string.Empty;
+
+        private static long[] _frameIntervals = new long[MaximumSamples];
+        private static int _frameIntervalCount;
+        private static long[] _uiIntervals = new long[MaximumSamples];
+        private static int _uiIntervalCount;
+
+        private static readonly DurationMetric RenderCallback = new();
+        private static readonly DurationMetric PanelMeasure = new();
+        private static readonly DurationMetric PanelArrange = new();
+        private static readonly DurationMetric TitleMask = new();
+        private static readonly DurationMetric ArtworkRefresh = new();
+        private static readonly DurationMetric ArtworkBindingRefresh = new();
+        private static readonly DurationMetric ArtworkMotionSetup = new();
+        private static readonly DurationMetric ArtworkPreloadPlanning = new();
+        private static readonly DurationMetric ForcedLayoutUpdate = new();
+        private static readonly DurationMetric ArtworkBatch = new();
+
+        private static int _maximumPanelItemCount;
+        private static int _maximumRealizedChildCount;
+
+        private static Process? _process;
+        private static TimeSpan _processCpuAtStart;
+        private static int _gc0AtStart;
+        private static int _gc1AtStart;
+        private static int _gc2AtStart;
+        private static Thread? _watchdogThread;
+
+        private sealed class DurationMetric
+        {
+            public long Count;
+            public long TotalTicks;
+            public long MaximumTicks;
+            public long Over4Ms;
+            public long Over8Ms;
+            public long Over16Ms;
+            public long Over33Ms;
+
+            public void Reset()
+            {
+                Count = 0;
+                TotalTicks = 0;
+                MaximumTicks = 0;
+                Over4Ms = 0;
+                Over8Ms = 0;
+                Over16Ms = 0;
+                Over33Ms = 0;
+            }
+
+            public void Add(long ticks)
+            {
+                if (ticks < 0)
+                    ticks = 0;
+
+                Count++;
+                TotalTicks += ticks;
+
+                if (ticks > MaximumTicks)
+                    MaximumTicks = ticks;
+
+                if (ticks >= ToTicks(4.0))
+                    Over4Ms++;
+                if (ticks >= ToTicks(8.0))
+                    Over8Ms++;
+                if (ticks >= ToTicks(16.0))
+                    Over16Ms++;
+                if (ticks >= ToTicks(33.0))
+                    Over33Ms++;
+            }
+
+            public string Format()
+            {
+                if (Count == 0)
+                    return "вызовов=0";
+
+                double averageMs =
+                    ToMilliseconds(TotalTicks / Count);
+
+                return
+                    $"вызовов={Count}; среднее={averageMs:F2} мс; " +
+                    $"максимум={ToMilliseconds(MaximumTicks):F2} мс; " +
+                    $">4мс={Over4Ms}; >8мс={Over8Ms}; " +
+                    $">16мс={Over16Ms}; >33мс={Over33Ms}";
+            }
+        }
+
+        public static bool IsActive =>
+            Volatile.Read(ref _active) != 0;
+
+        public static long StartOperation() =>
+            IsActive ? Stopwatch.GetTimestamp() : 0;
+
+        public static void Begin(
+            string direction,
+            int itemCount,
+            int realizedCount,
+            int renderTier,
+            string renderMode)
+        {
+            lock (Sync)
+            {
+                _direction = direction;
+                _uiThreadId = Environment.CurrentManagedThreadId;
+                _itemCountAtStart = itemCount;
+                _realizedCountAtStart = realizedCount;
+                _renderTier = renderTier;
+                _renderMode = renderMode;
+
+                _startedTicks = Stopwatch.GetTimestamp();
+                _completedTicks = 0;
+                _lastFrameTicks = 0;
+                _lastUiHeartbeatTicks = 0;
+
+                Array.Clear(_frameIntervals);
+                Array.Clear(_uiIntervals);
+                _frameIntervalCount = 0;
+                _uiIntervalCount = 0;
+
+                RenderCallback.Reset();
+                PanelMeasure.Reset();
+                PanelArrange.Reset();
+                TitleMask.Reset();
+                ArtworkRefresh.Reset();
+                ArtworkBindingRefresh.Reset();
+                ArtworkMotionSetup.Reset();
+                ArtworkPreloadPlanning.Reset();
+                ForcedLayoutUpdate.Reset();
+                ArtworkBatch.Reset();
+
+                _maximumPanelItemCount = itemCount;
+                _maximumRealizedChildCount = realizedCount;
+
+                _process = Process.GetCurrentProcess();
+                _processCpuAtStart = _process.TotalProcessorTime;
+
+                _gc0AtStart = GC.CollectionCount(0);
+                _gc1AtStart = GC.CollectionCount(1);
+                _gc2AtStart = GC.CollectionCount(2);
+
+                Volatile.Write(ref _active, 1);
+            }
+
+            _watchdogThread = new Thread(WatchdogLoop)
+            {
+                IsBackground = true,
+                Name = "playerr vinyl motion profiler",
+                Priority = ThreadPriority.AboveNormal
+            };
+
+            _watchdogThread.Start();
+        }
+
+        public static long FrameStarted()
+        {
+            if (!IsActive)
+                return 0;
+
+            long now = Stopwatch.GetTimestamp();
+
+            lock (Sync)
+            {
+                if (_active == 0)
+                    return 0;
+
+                if (_lastFrameTicks != 0)
+                    AddSample(
+                        _frameIntervals,
+                        ref _frameIntervalCount,
+                        now - _lastFrameTicks);
+
+                _lastFrameTicks = now;
+            }
+
+            return now;
+        }
+
+        public static void FrameFinished(long startedTicks)
+        {
+            RecordDuration(RenderCallback, startedTicks);
+        }
+
+        public static void RecordUiHeartbeat()
+        {
+            if (!IsActive)
+                return;
+
+            long now = Stopwatch.GetTimestamp();
+
+            lock (Sync)
+            {
+                if (_active == 0)
+                    return;
+
+                if (_lastUiHeartbeatTicks != 0)
+                {
+                    AddSample(
+                        _uiIntervals,
+                        ref _uiIntervalCount,
+                        now - _lastUiHeartbeatTicks);
+                }
+
+                _lastUiHeartbeatTicks = now;
+            }
+        }
+
+        public static void RecordPanelMeasure(
+            long startedTicks,
+            int itemCount,
+            int realizedChildCount)
+        {
+            if (startedTicks == 0)
+                return;
+
+            long elapsed = Stopwatch.GetTimestamp() - startedTicks;
+
+            lock (Sync)
+            {
+                if (_active == 0)
+                    return;
+
+                PanelMeasure.Add(elapsed);
+
+                if (itemCount > _maximumPanelItemCount)
+                    _maximumPanelItemCount = itemCount;
+
+                if (realizedChildCount > _maximumRealizedChildCount)
+                    _maximumRealizedChildCount = realizedChildCount;
+            }
+        }
+
+        public static void RecordPanelArrange(
+            long startedTicks,
+            int itemCount,
+            int realizedChildCount)
+        {
+            if (startedTicks == 0)
+                return;
+
+            long elapsed = Stopwatch.GetTimestamp() - startedTicks;
+
+            lock (Sync)
+            {
+                if (_active == 0)
+                    return;
+
+                PanelArrange.Add(elapsed);
+
+                if (itemCount > _maximumPanelItemCount)
+                    _maximumPanelItemCount = itemCount;
+
+                if (realizedChildCount > _maximumRealizedChildCount)
+                    _maximumRealizedChildCount = realizedChildCount;
+            }
+        }
+
+        public static void RecordTitleMask(long startedTicks) =>
+            RecordDuration(TitleMask, startedTicks);
+
+        public static void RecordArtworkRefresh(long startedTicks) =>
+            RecordDuration(ArtworkRefresh, startedTicks);
+
+        public static void RecordArtworkBindingRefresh(long startedTicks) =>
+            RecordDuration(ArtworkBindingRefresh, startedTicks);
+
+        public static void RecordArtworkMotionSetup(long startedTicks) =>
+            RecordDuration(ArtworkMotionSetup, startedTicks);
+
+        public static void RecordArtworkPreloadPlanning(long startedTicks) =>
+            RecordDuration(ArtworkPreloadPlanning, startedTicks);
+
+        public static void RecordForcedLayoutUpdate(long startedTicks) =>
+            RecordDuration(ForcedLayoutUpdate, startedTicks);
+
+        public static void RecordArtworkBatch(long startedTicks) =>
+            RecordDuration(ArtworkBatch, startedTicks);
+
+        public static void MarkCompleted()
+        {
+            lock (Sync)
+            {
+                if (_active != 0 && _completedTicks == 0)
+                    _completedTicks = Stopwatch.GetTimestamp();
+            }
+        }
+
+        private static void RecordDuration(
+            DurationMetric metric,
+            long startedTicks)
+        {
+            if (startedTicks == 0 || !IsActive)
+                return;
+
+            long elapsed = Stopwatch.GetTimestamp() - startedTicks;
+
+            lock (Sync)
+            {
+                if (_active != 0)
+                    metric.Add(elapsed);
+            }
+        }
+
+        private static void AddSample(
+            long[] samples,
+            ref int count,
+            long value)
+        {
+            if (count >= samples.Length)
+                return;
+
+            samples[count++] = Math.Max(0, value);
+        }
+
+        private static long ToTicks(double milliseconds) =>
+            (long)(Stopwatch.Frequency * milliseconds / 1000.0);
+
+        private static double ToMilliseconds(long ticks) =>
+            ticks * 1000.0 / Stopwatch.Frequency;
+
+        private static void WatchdogLoop()
+        {
+            while (IsActive)
+            {
+                Thread.Sleep(100);
+
+                if (!IsActive)
+                    return;
+
+                string? report = null;
+
+                lock (Sync)
+                {
+                    if (_active == 0)
+                        return;
+
+                    long now = Stopwatch.GetTimestamp();
+
+                    double sessionMs =
+                        ToMilliseconds(now - _startedTicks);
+
+                    double completedMs =
+                        _completedTicks == 0
+                            ? 0
+                            : ToMilliseconds(now - _completedTicks);
+
+                    double frameSilenceMs =
+                        _lastFrameTicks == 0
+                            ? sessionMs
+                            : ToMilliseconds(now - _lastFrameTicks);
+
+                    string reason = string.Empty;
+
+                    if (_completedTicks != 0 &&
+                        completedMs >= ReportAfterCompletionMilliseconds)
+                    {
+                        reason = "Движение завершилось; собран контрольный интервал после анимации.";
+                    }
+                    else if (_completedTicks == 0 &&
+                             sessionMs >= 1000.0 &&
+                             frameSilenceMs >= RenderSilenceReportMilliseconds)
+                    {
+                        reason = $"События кадров не поступают {frameSilenceMs:F0} мс; движение могло зависнуть.";
+                    }
+                    else if (sessionMs >= MaximumSessionMilliseconds)
+                    {
+                        reason = $"Превышено контрольное время {sessionMs:F0} мс.";
+                    }
+
+                    if (reason.Length > 0)
+                    {
+                        report = BuildReportLocked(now, reason);
+                        Volatile.Write(ref _active, 0);
+                    }
+                }
+
+                if (report != null)
+                {
+                    try
+                    {
+                        NativeMessageBox(
+                            IntPtr.Zero,
+                            report,
+                            "playerr — профилирование движения пластинки",
+                            MessageBoxOk |
+                            MessageBoxIconInformation |
+                            MessageBoxSystemModal |
+                            MessageBoxSetForeground);
+                    }
+                    catch
+                    {
+                        // Ошибка вывода отчёта не должна затрагивать приложение.
+                    }
+
+                    return;
+                }
+            }
+        }
+
+        private static string BuildReportLocked(
+            long now,
+            string reason)
+        {
+            double elapsedMs =
+                ToMilliseconds(now - _startedTicks);
+
+            double frameSilenceMs =
+                _lastFrameTicks == 0
+                    ? elapsedMs
+                    : ToMilliseconds(now - _lastFrameTicks);
+
+            double cpuPercent = 0;
+            long workingSet = 0;
+
+            try
+            {
+                if (_process != null)
+                {
+                    _process.Refresh();
+                    workingSet = _process.WorkingSet64;
+
+                    double wallSeconds = Math.Max(0.001, elapsedMs / 1000.0);
+                    double cpuSeconds =
+                        Math.Max(
+                            0,
+                            (_process.TotalProcessorTime - _processCpuAtStart).TotalSeconds);
+
+                    cpuPercent =
+                        cpuSeconds /
+                        (wallSeconds * Math.Max(1, Environment.ProcessorCount)) *
+                        100.0;
+                }
+            }
+            catch
+            {
+                // Остальная часть отчёта остаётся доступной.
+            }
+
+            ThreadPool.GetAvailableThreads(
+                out int availableWorkers,
+                out int availableIo);
+
+            var builder = new StringBuilder(5000);
+
+            builder.AppendLine("Причина формирования: " + reason);
+            builder.AppendLine("Движение: " + _direction);
+            builder.AppendLine($"Длительность измерения: {elapsedMs:F0} мс");
+            builder.AppendLine($"UI thread: {_uiThreadId}");
+            builder.AppendLine(
+                $"Элементов списка в начале: {_itemCountAtStart}; " +
+                $"реализовано в начале: {_realizedCountAtStart}");
+            builder.AppendLine(
+                $"Максимум элементов панели: {_maximumPanelItemCount}; " +
+                $"максимум реализованных строк: {_maximumRealizedChildCount}");
+            builder.AppendLine(
+                $"WPF Render Tier: {_renderTier >> 16} " +
+                $"(Tier={_renderTier}); ProcessRenderMode={_renderMode}");
+            builder.AppendLine();
+
+            builder.AppendLine("КАДРЫ COMPOSITIONTARGET.RENDERING");
+            builder.AppendLine(
+                $"Обработчик кадров: {RenderCallback.Format()}");
+            builder.AppendLine(
+                $"Интервалы между кадрами: {FormatIntervals(_frameIntervals, _frameIntervalCount)}");
+            builder.AppendLine(
+                $"Последнее событие кадра было {frameSilenceMs:F1} мс назад");
+            builder.AppendLine();
+
+            builder.AppendLine("ОТЗЫВЧИВОСТЬ UI-ПОТОКА");
+            builder.AppendLine(
+                $"Пульс Dispatcher (таймер 33 мс): {FormatIntervals(_uiIntervals, _uiIntervalCount)}");
+            builder.AppendLine();
+
+            builder.AppendLine("WPF LAYOUT И ТЕКСТОВЫЕ МАСКИ");
+            builder.AppendLine("MeasureOverride: " + PanelMeasure.Format());
+            builder.AppendLine("ArrangeOverride: " + PanelArrange.Format());
+            builder.AppendLine("CreateTitleOpacityMask: " + TitleMask.Format());
+            builder.AppendLine();
+
+            builder.AppendLine("ОБЛОЖКИ И ВИЗУАЛЬНОЕ ОБНОВЛЕНИЕ");
+            builder.AppendLine("VisibleArtworkRefreshTimer: " + ArtworkRefresh.Format());
+            builder.AppendLine("RefreshVisibleArtworkBindings: " + ArtworkBindingRefresh.Format());
+            builder.AppendLine("ApplyArtworkMotionRendering: " + ArtworkMotionSetup.Format());
+            builder.AppendLine("StartVisibleArtworkPreloadIfNeeded: " + ArtworkPreloadPlanning.Format());
+            builder.AppendLine("Принудительный TrackList.UpdateLayout: " + ForcedLayoutUpdate.Format());
+            builder.AppendLine("Пакет фоновой загрузки обложек: " + ArtworkBatch.Format());
+            builder.AppendLine();
+
+            builder.AppendLine("РЕСУРСЫ ПРОЦЕССА");
+            builder.AppendLine($"CPU процесса: {cpuPercent:F1}% от общей мощности логических процессоров");
+            builder.AppendLine($"Память процесса: {workingSet / 1024 / 1024} МБ");
+            builder.AppendLine(
+                $"GC за интервал: Gen0={GC.CollectionCount(0) - _gc0AtStart}; " +
+                $"Gen1={GC.CollectionCount(1) - _gc1AtStart}; " +
+                $"Gen2={GC.CollectionCount(2) - _gc2AtStart}");
+            builder.AppendLine(
+                $"Свободные потоки ThreadPool: worker={availableWorkers}; I/O={availableIo}");
+            builder.AppendLine();
+
+            builder.AppendLine("КАК ЧИТАТЬ РЕЗУЛЬТАТ");
+            builder.AppendLine(
+                "Большие интервалы UI-пульса означают задержку самого UI-потока.");
+            builder.AppendLine(
+                "Плохие интервалы кадров при нормальном UI-пульсе указывают на WPF-композицию, GPU или вывод кадров.");
+            builder.AppendLine(
+                "Большие Measure/Arrange/маски укажут на стоимость layout панели.");
+            builder.AppendLine(
+                "Большие значения блока обложек укажут на синхронную работу кеша/предзагрузки.");
+            builder.AppendLine();
+            builder.AppendLine(
+                "Скопировать весь отчёт: нажми Ctrl+C и вставь текст в ответ.");
+
+            return builder.ToString();
+        }
+
+        private static string FormatIntervals(long[] samples, int count)
+        {
+            if (count == 0)
+                return "измерений нет";
+
+            var sorted = new long[count];
+            Array.Copy(samples, sorted, count);
+            Array.Sort(sorted);
+
+            double p50 = ToMilliseconds(sorted[(int)Math.Floor((count - 1) * 0.50)]);
+            double p95 = ToMilliseconds(sorted[(int)Math.Floor((count - 1) * 0.95)]);
+            double p99 = ToMilliseconds(sorted[(int)Math.Floor((count - 1) * 0.99)]);
+            double max = ToMilliseconds(sorted[count - 1]);
+
+            long above20 = 0;
+            long above33 = 0;
+            long above50 = 0;
+            long above100 = 0;
+
+            for (int i = 0; i < count; i++)
+            {
+                if (samples[i] > ToTicks(20.0)) above20++;
+                if (samples[i] > ToTicks(33.0)) above33++;
+                if (samples[i] > ToTicks(50.0)) above50++;
+                if (samples[i] > ToTicks(100.0)) above100++;
+            }
+
+            return
+                $"n={count}; p50={p50:F2} мс; p95={p95:F2} мс; " +
+                $"p99={p99:F2} мс; max={max:F2} мс; " +
+                $">20мс={above20}; >33мс={above33}; " +
+                $">50мс={above50}; >100мс={above100}";
+        }
+
+        [DllImport(
+            "user32.dll",
+            EntryPoint = "MessageBoxW",
+            CharSet = CharSet.Unicode,
+            ExactSpelling = true)]
+        private static extern int NativeMessageBox(
+            IntPtr hWnd,
+            string text,
+            string caption,
+            uint type);
+    }
+}
