@@ -121,6 +121,9 @@ namespace playerr
         private static readonly DurationMetric ArtworkPreloadPlanning = new();
         private static readonly DurationMetric ForcedLayoutUpdate = new();
         private static readonly DurationMetric ArtworkBatch = new();
+        private static readonly DurationMetric PlaybackMonitorTick = new();
+        private static readonly DurationMetric PlaybackTimelineUpdate = new();
+        private static long _playbackTimelineHiddenSkips;
 
         private static int _maximumPanelItemCount;
         private static int _maximumRealizedChildCount;
@@ -258,6 +261,9 @@ namespace playerr
                 ArtworkPreloadPlanning.Reset();
                 ForcedLayoutUpdate.Reset();
                 ArtworkBatch.Reset();
+                PlaybackMonitorTick.Reset();
+                PlaybackTimelineUpdate.Reset();
+                _playbackTimelineHiddenSkips = 0;
 
                 _maximumPanelItemCount = itemCount;
                 _maximumRealizedChildCount = realizedCount;
@@ -412,6 +418,24 @@ namespace playerr
 
         public static void RecordArtworkBatch(long startedTicks) =>
             RecordDuration(ArtworkBatch, startedTicks);
+
+        public static void RecordPlaybackMonitorTick(long startedTicks) =>
+            RecordDuration(PlaybackMonitorTick, startedTicks);
+
+        public static void RecordPlaybackTimelineUpdate(long startedTicks) =>
+            RecordDuration(PlaybackTimelineUpdate, startedTicks);
+
+        public static void RecordPlaybackTimelineHiddenSkip()
+        {
+            if (!IsActive)
+                return;
+
+            lock (Sync)
+            {
+                if (_active != 0)
+                    _playbackTimelineHiddenSkips++;
+            }
+        }
 
         public static void MarkCompleted(bool artworkBatchRunning)
         {
@@ -693,6 +717,13 @@ namespace playerr
             builder.AppendLine("StartVisibleArtworkPreloadIfNeeded: " + ArtworkPreloadPlanning.Format());
             builder.AppendLine("Принудительный TrackList.UpdateLayout: " + ForcedLayoutUpdate.Format());
             builder.AppendLine("Пакет фоновой загрузки обложек: " + ArtworkBatch.Format());
+            builder.AppendLine();
+
+            builder.AppendLine("ВОСПРОИЗВЕДЕНИЕ И ПОЛОСА ПРОГРЕССА");
+            builder.AppendLine("PlaybackMonitorTimer_Tick: " + PlaybackMonitorTick.Format());
+            builder.AppendLine("UpdatePlaybackTimeline: " + PlaybackTimelineUpdate.Format());
+            builder.AppendLine(
+                $"Обновления прогресса пропущены, пока полоса скрыта: {_playbackTimelineHiddenSkips}");
             builder.AppendLine();
 
             builder.AppendLine("РЕСУРСЫ ПРОЦЕССА");
