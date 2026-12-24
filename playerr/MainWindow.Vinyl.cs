@@ -49,7 +49,8 @@ namespace playerr
                 TrackList.Items.Count,
                 realizedCount,
                 RenderCapability.Tier,
-                RenderOptions.ProcessRenderMode.ToString());
+                RenderOptions.ProcessRenderMode.ToString(),
+                _visibleArtworkPreloadWorkerRunning);
 
             if (_vinylMotionDiagnosticsHeartbeatTimer == null)
             {
@@ -1109,7 +1110,8 @@ namespace playerr
                 }
             }
 
-            VinylMotionDiagnostics.MarkCompleted();
+            VinylMotionDiagnostics.MarkCompleted(
+                _visibleArtworkPreloadWorkerRunning);
         }
 
         // ------------------------------------------------------------
