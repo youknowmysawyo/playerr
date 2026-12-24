@@ -778,12 +778,14 @@ namespace playerr
             return
                 $"Частота монитора: {refreshHz:F2} Гц; " +
                 $"частота композиции DWM в конце: {composeHz:F2} Гц; " +
+                $"обновлений экрана за движение: {GetDelta(end.RefreshCount, _dwmAtStart.RefreshCount)}; " +
                 $"показано кадров: {GetDelta(end.FramesDisplayed, _dwmAtStart.FramesDisplayed)}; " +
                 $"завершено кадров: {GetDelta(end.FramesComplete, _dwmAtStart.FramesComplete)}; " +
                 $"отброшено: {GetDelta(end.FramesDropped, _dwmAtStart.FramesDropped)}; " +
                 $"пропущено: {GetDelta(end.FramesMissed, _dwmAtStart.FramesMissed)}; " +
                 $"поздно показано: {GetDelta(end.FramesLate, _dwmAtStart.FramesLate)}; " +
                 $"ожидает подтверждения сейчас: {end.FramesOutstanding}.";
+
         }
 
         private static ulong GetDelta(ulong current, ulong previous)
