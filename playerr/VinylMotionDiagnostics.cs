@@ -125,6 +125,8 @@ namespace playerr
         private static readonly DurationMetric PlaybackMonitorTick = new();
         private static readonly DurationMetric PlaybackTimelineUpdate = new();
         private static long _playbackTimelineHiddenSkips;
+        private static long _syncProgressReports;
+        private static long _syncProgressUiUpdates;
 
         private static readonly DurationMetric OpenStopScrolling = new();
         private static readonly DurationMetric OpenRequestArtworkRefresh = new();
@@ -286,6 +288,8 @@ namespace playerr
                 PlaybackMonitorTick.Reset();
                 PlaybackTimelineUpdate.Reset();
                 _playbackTimelineHiddenSkips = 0;
+                _syncProgressReports = 0;
+                _syncProgressUiUpdates = 0;
 
                 OpenStopScrolling.Reset();
                 OpenRequestArtworkRefresh.Reset();
@@ -532,6 +536,30 @@ namespace playerr
 
         public static void RecordArtworkBatch(long startedTicks) =>
             RecordDuration(ArtworkBatch, startedTicks);
+
+        public static void RecordSyncProgressReport()
+        {
+            if (!IsActive)
+                return;
+
+            lock (Sync)
+            {
+                if (_active != 0)
+                    _syncProgressReports++;
+            }
+        }
+
+        public static void RecordSyncProgressUiUpdate()
+        {
+            if (!IsActive)
+                return;
+
+            lock (Sync)
+            {
+                if (_active != 0)
+                    _syncProgressUiUpdates++;
+            }
+        }
 
         public static void RecordPlaybackMonitorTick(long startedTicks) =>
             RecordDuration(PlaybackMonitorTick, startedTicks);
@@ -832,6 +860,11 @@ namespace playerr
             builder.AppendLine("StartVisibleArtworkPreloadIfNeeded: " + ArtworkPreloadPlanning.Format());
             builder.AppendLine("Принудительный TrackList.UpdateLayout: " + ForcedLayoutUpdate.Format());
             builder.AppendLine("Пакет фоновой загрузки обложек: " + ArtworkBatch.Format());
+            builder.AppendLine();
+
+            builder.AppendLine("ФОНОВАЯ СИНХРОНИЗАЦИЯ");
+            builder.AppendLine($"Сообщений прогресса получено: {_syncProgressReports}");
+            builder.AppendLine($"Обновлений интерфейса синхронизации: {_syncProgressUiUpdates}");
             builder.AppendLine();
 
             builder.AppendLine("ВОСПРОИЗВЕДЕНИЕ И ПОЛОСА ПРОГРЕССА");
