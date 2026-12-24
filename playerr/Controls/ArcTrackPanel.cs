@@ -92,14 +92,15 @@ namespace playerr.Controls
 
             public override int GetHashCode() =>
                 HashCode.Combine(
-                    Width,
-                    Height,
-                    DpiScaleX,
-                    DpiScaleY,
-                    CenterX,
-                    CenterY,
-                    Origin,
-                    UnitX,
+                    HashCode.Combine(
+                        Width,
+                        Height,
+                        DpiScaleX,
+                        DpiScaleY,
+                        CenterX,
+                        CenterY,
+                        Origin,
+                        UnitX),
                     UnitY);
         }
 
