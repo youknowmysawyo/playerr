@@ -357,7 +357,6 @@ namespace playerr.Controls
 
 
         private Size MeasureOverrideCore(Size availableSize)
- MeasureOverrideCore(Size availableSize)
         {
             ItemsControl? owner = ItemsControl.GetItemsOwner(this);
             IItemContainerGenerator? generator = ItemContainerGenerator;
@@ -708,7 +707,6 @@ namespace playerr.Controls
 
 
         private Size ArrangeOverrideCore(Size finalSize)
- ArrangeOverrideCore(Size finalSize)
         {
             int count = InternalChildren.Count;
 
