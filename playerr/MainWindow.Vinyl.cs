@@ -216,20 +216,75 @@ namespace playerr
                 !_isVinylClosing &&
                 !_isVinylAnimating;
 
-            StopScrolling();
+            long stopScrollingStarted =
+                VinylMotionDiagnostics.StartOperation();
+            try
+            {
+                StopScrolling();
+            }
+            finally
+            {
+                VinylMotionDiagnostics.RecordOpenStopScrolling(
+                    stopScrollingStarted);
+            }
 
             _isVinylOpen = true;
-            RequestVisibleArtworkRefresh();
-            SetPlaybackTimelineVisible(false, force: true);
+
+            long artworkRefreshRequestStarted =
+                VinylMotionDiagnostics.StartOperation();
+            try
+            {
+                RequestVisibleArtworkRefresh();
+            }
+            finally
+            {
+                VinylMotionDiagnostics.RecordOpenRequestArtworkRefresh(
+                    artworkRefreshRequestStarted);
+            }
+
+            long hidePlaybackTimelineStarted =
+                VinylMotionDiagnostics.StartOperation();
+            try
+            {
+                SetPlaybackTimelineVisible(false, force: true);
+            }
+            finally
+            {
+                VinylMotionDiagnostics.RecordOpenHidePlaybackTimeline(
+                    hidePlaybackTimelineStarted);
+            }
+
             _isVinylClosing = false;
             _isVinylAnimating = true;
-            SetArtworkMotionRendering(true);
+
+            long artworkMotionSetupStarted =
+                VinylMotionDiagnostics.StartOperation();
+            try
+            {
+                SetArtworkMotionRendering(true);
+            }
+            finally
+            {
+                VinylMotionDiagnostics.RecordOpenArtworkMotionSetup(
+                    artworkMotionSetupStarted);
+            }
+
             _hasDisplayedVinylList = true;
 
-            StartVinylMotion(
-                opening: true,
-                startsFullyHidden: startsFullyHidden,
-                reverseFromActiveMotion: wasClosing);
+            long startVinylMotionStarted =
+                VinylMotionDiagnostics.StartOperation();
+            try
+            {
+                StartVinylMotion(
+                    opening: true,
+                    startsFullyHidden: startsFullyHidden,
+                    reverseFromActiveMotion: wasClosing);
+            }
+            finally
+            {
+                VinylMotionDiagnostics.RecordOpenStartVinylMotion(
+                    startVinylMotionStarted);
+            }
 
             VinylMotionDiagnostics.RecordMotionPreparation(
                 motionPreparationStarted);
@@ -772,8 +827,14 @@ namespace playerr
 
             StopVinylMotion();
 
+            long panelLookupStarted =
+                VinylMotionDiagnostics.StartOperation();
             var panel = FindVisualChild<ArcTrackPanel>(TrackList);
+            VinylMotionDiagnostics.RecordStartMotionPanelLookup(
+                panelLookupStarted);
 
+            long panelPreparationStarted =
+                VinylMotionDiagnostics.StartOperation();
             if (opening && startsFullyHidden && panel != null)
             {
                 double savedOffset =
@@ -793,7 +854,11 @@ namespace playerr
                 // и изменение VerticalOffset не вызывает обновление диапазона.
                 panel.InvalidateMeasure();
             }
+            VinylMotionDiagnostics.RecordStartMotionPanelPreparation(
+                panelPreparationStarted);
 
+            long motionStateSetupStarted =
+                VinylMotionDiagnostics.StartOperation();
             double targetX = opening
                 ? 0
                 : -VinylTravelDistance;
@@ -890,8 +955,16 @@ namespace playerr
                 }
             }
 
+            VinylMotionDiagnostics.RecordStartMotionStateSetup(
+                motionStateSetupStarted);
+
             _vinylMotionRunning = true;
+
+            long renderingSubscriptionStarted =
+                VinylMotionDiagnostics.StartOperation();
             CompositionTarget.Rendering += VinylMotion_Rendering;
+            VinylMotionDiagnostics.RecordStartMotionRenderingSubscription(
+                renderingSubscriptionStarted);
         }
 
         private void VinylMotion_Rendering(
