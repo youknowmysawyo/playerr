@@ -328,6 +328,37 @@ namespace playerr.Controls
 
         protected override Size MeasureOverride(Size availableSize)
         {
+            long diagnosticStart = VinylMotionDiagnostics.StartOperation();
+
+            try
+            {
+                return MeasureOverrideCore(availableSize);
+            }
+            finally
+            {
+                int itemCount = 0;
+
+                try
+                {
+                    itemCount =
+                        ItemsControl.GetItemsOwner(this)?.Items.Count ?? 0;
+                }
+                catch
+                {
+                    // Диагностика не должна влиять на измерение панели.
+                }
+
+                VinylMotionDiagnostics.RecordPanelMeasure(
+                    diagnosticStart,
+                    itemCount,
+                    InternalChildren.Count);
+            }
+        }
+
+
+        private Size MeasureOverrideCore(Size availableSize)
+ MeasureOverrideCore(Size availableSize)
+        {
             ItemsControl? owner = ItemsControl.GetItemsOwner(this);
             IItemContainerGenerator? generator = ItemContainerGenerator;
 
@@ -647,6 +678,37 @@ namespace playerr.Controls
 
 
         protected override Size ArrangeOverride(Size finalSize)
+        {
+            long diagnosticStart = VinylMotionDiagnostics.StartOperation();
+
+            try
+            {
+                return ArrangeOverrideCore(finalSize);
+            }
+            finally
+            {
+                int itemCount = 0;
+
+                try
+                {
+                    itemCount =
+                        ItemsControl.GetItemsOwner(this)?.Items.Count ?? 0;
+                }
+                catch
+                {
+                    // Диагностика не должна влиять на расположение панели.
+                }
+
+                VinylMotionDiagnostics.RecordPanelArrange(
+                    diagnosticStart,
+                    itemCount,
+                    InternalChildren.Count);
+            }
+        }
+
+
+        private Size ArrangeOverrideCore(Size finalSize)
+ ArrangeOverrideCore(Size finalSize)
         {
             int count = InternalChildren.Count;
 
@@ -1185,6 +1247,27 @@ namespace playerr.Controls
         // ------------------------------------------------------------
 
         private Brush? CreateTitleOpacityMask(
+            TextBlock title,
+            double actualWidth,
+            out bool isReady)
+        {
+            long diagnosticStart = VinylMotionDiagnostics.StartOperation();
+
+            try
+            {
+                return CreateTitleOpacityMaskCore(
+                    title,
+                    actualWidth,
+                    out isReady);
+            }
+            finally
+            {
+                VinylMotionDiagnostics.RecordTitleMask(diagnosticStart);
+            }
+        }
+
+
+        private Brush? CreateTitleOpacityMaskCore(
             TextBlock title,
             double actualWidth,
             out bool isReady)
