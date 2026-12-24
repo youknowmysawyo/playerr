@@ -30,41 +30,49 @@ namespace playerr
 
         private void BeginVinylMotionDiagnostics(string direction)
         {
-            ArcTrackPanel? panel =
-                FindVisualChild<ArcTrackPanel>(TrackList);
+            try
+            {
+                ArcTrackPanel? panel =
+                    FindVisualChild<ArcTrackPanel>(TrackList);
 
-            int realizedCount = 0;
+                int realizedCount = 0;
 
-            if (panel != null &&
-                panel.TryGetRealizedItemRange(
+                if (panel != null &&
+                    panel.TryGetRealizedItemRange(
+                        TrackList.Items.Count,
+                        out int firstIndex,
+                        out int lastIndex))
+                {
+                    realizedCount = lastIndex - firstIndex + 1;
+                }
+
+                VinylMotionDiagnostics.Begin(
+                    direction,
                     TrackList.Items.Count,
-                    out int firstIndex,
-                    out int lastIndex))
-            {
-                realizedCount = lastIndex - firstIndex + 1;
+                    realizedCount,
+                    RenderCapability.Tier,
+                    RenderOptions.ProcessRenderMode.ToString(),
+                    _visibleArtworkPreloadWorkerRunning);
+
+                if (_vinylMotionDiagnosticsHeartbeatTimer == null)
+                {
+                    _vinylMotionDiagnosticsHeartbeatTimer =
+                        new DispatcherTimer(DispatcherPriority.Background)
+                        {
+                            Interval = TimeSpan.FromMilliseconds(33)
+                        };
+
+                    _vinylMotionDiagnosticsHeartbeatTimer.Tick +=
+                        VinylMotionDiagnosticsHeartbeatTimer_Tick;
+                }
+
+                _vinylMotionDiagnosticsHeartbeatTimer.Start();
             }
-
-            VinylMotionDiagnostics.Begin(
-                direction,
-                TrackList.Items.Count,
-                realizedCount,
-                RenderCapability.Tier,
-                RenderOptions.ProcessRenderMode.ToString(),
-                _visibleArtworkPreloadWorkerRunning);
-
-            if (_vinylMotionDiagnosticsHeartbeatTimer == null)
+            catch
             {
-                _vinylMotionDiagnosticsHeartbeatTimer =
-                    new DispatcherTimer(DispatcherPriority.Background)
-                    {
-                        Interval = TimeSpan.FromMilliseconds(33)
-                    };
-
-                _vinylMotionDiagnosticsHeartbeatTimer.Tick +=
-                    VinylMotionDiagnosticsHeartbeatTimer_Tick;
+                // Профайлер не должен влиять на открытие или закрытие пластинки.
+                _vinylMotionDiagnosticsHeartbeatTimer?.Stop();
             }
-
-            _vinylMotionDiagnosticsHeartbeatTimer.Start();
         }
 
         private void VinylMotionDiagnosticsHeartbeatTimer_Tick(
