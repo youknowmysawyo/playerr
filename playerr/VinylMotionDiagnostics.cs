@@ -13,6 +13,60 @@ namespace playerr
     /// </summary>
     internal static class VinylMotionDiagnostics
     {
+        [StructLayout(LayoutKind.Sequential)]
+        private struct UnsignedRatio
+        {
+            public uint Numerator;
+            public uint Denominator;
+        }
+
+        // Полное native-представление DWM_TIMING_INFO. QPC_TIME и
+        // DWM_FRAME_COUNT в dwmapi.h имеют тип ULONGLONG.
+        [StructLayout(LayoutKind.Sequential)]
+        private struct DwmTimingInfo
+        {
+            public uint Size;
+            public UnsignedRatio RefreshRate;
+            public ulong RefreshPeriod;
+            public UnsignedRatio ComposeRate;
+            public ulong VBlank;
+            public ulong RefreshCount;
+            public uint DirectXRefreshCount;
+            public ulong ComposeTime;
+            public ulong Frame;
+            public uint DirectXPresent;
+            public ulong RefreshFrame;
+            public ulong FrameSubmitted;
+            public uint DirectXPresentSubmitted;
+            public ulong FrameConfirmed;
+            public uint DirectXPresentConfirmed;
+            public ulong RefreshConfirmed;
+            public uint DirectXRefreshConfirmed;
+            public ulong FramesLate;
+            public uint FramesOutstanding;
+            public ulong FrameDisplayed;
+            public ulong FrameDisplayedQpc;
+            public ulong RefreshFrameDisplayed;
+            public ulong FrameComplete;
+            public ulong FrameCompleteQpc;
+            public ulong FramePending;
+            public ulong FramePendingQpc;
+            public ulong FramesDisplayed;
+            public ulong FramesComplete;
+            public ulong FramesPending;
+            public ulong FramesAvailable;
+            public ulong FramesDropped;
+            public ulong FramesMissed;
+            public ulong RefreshNextDisplayed;
+            public ulong RefreshNextPresented;
+            public ulong RefreshesDisplayed;
+            public ulong RefreshesPresented;
+            public ulong RefreshStarted;
+            public ulong PixelsReceived;
+            public ulong PixelsDrawn;
+            public ulong EmptyBuffers;
+        }
+
         private const int MaximumSamples = 2048;
         private const double ReportAfterCompletionMilliseconds = 1200.0;
         private const double RenderSilenceReportMilliseconds = 1800.0;
@@ -29,8 +83,13 @@ namespace playerr
         private static int _sessionVersion;
         private static long _startedTicks;
         private static long _completedTicks;
+        private static long _firstFrameTicks;
         private static long _lastFrameTicks;
         private static long _lastUiHeartbeatTicks;
+
+        private static DwmTimingInfo _dwmAtStart;
+        private static bool _hasDwmStartSnapshot;
+        private static int _dwmStartHResult;
 
         private static string _direction = string.Empty;
         private static int _uiThreadId;
@@ -141,6 +200,10 @@ namespace playerr
             string renderMode,
             bool artworkBatchRunning)
         {
+            DwmTimingInfo dwmAtStart = default;
+            bool hasDwmStartSnapshot =
+                TryGetDwmTimingInfo(out dwmAtStart, out int dwmStartHResult);
+
             int sessionVersion;
 
             lock (Sync)
@@ -158,8 +221,13 @@ namespace playerr
 
                 _startedTicks = Stopwatch.GetTimestamp();
                 _completedTicks = 0;
+                _firstFrameTicks = 0;
                 _lastFrameTicks = 0;
                 _lastUiHeartbeatTicks = 0;
+
+                _dwmAtStart = dwmAtStart;
+                _hasDwmStartSnapshot = hasDwmStartSnapshot;
+                _dwmStartHResult = dwmStartHResult;
 
                 Array.Clear(
                     _frameIntervals,
@@ -219,6 +287,9 @@ namespace playerr
             {
                 if (_active == 0)
                     return 0;
+
+                if (_firstFrameTicks == 0)
+                    _firstFrameTicks = now;
 
                 if (_lastFrameTicks != 0)
                     AddSample(
@@ -483,6 +554,16 @@ namespace playerr
                     ? 0
                     : ToMilliseconds(_lastFrameTicks - _startedTicks);
 
+            double firstFrameOffsetMs =
+                _firstFrameTicks == 0
+                    ? -1
+                    : ToMilliseconds(_firstFrameTicks - _startedTicks);
+
+            bool hasDwmEndSnapshot =
+                TryGetDwmTimingInfo(
+                    out DwmTimingInfo dwmAtEnd,
+                    out int dwmEndHResult);
+
             double cpuPercent = 0;
             long workingSet = 0;
 
@@ -541,6 +622,10 @@ namespace playerr
             builder.AppendLine(
                 $"Интервалы между кадрами: {FormatIntervals(_frameIntervals, _frameIntervalCount)}");
             builder.AppendLine(
+                firstFrameOffsetMs >= 0
+                    ? $"Первый кадр после начала движения: {firstFrameOffsetMs:F1} мс."
+                    : "Первый кадр не зарегистрирован.");
+            builder.AppendLine(
                 _completedTicks != 0
                     ? $"Последний кадр во время движения: +{lastFrameOffsetMs:F1} мс от старта."
                     : $"Пауза с последнего кадра: {frameSilenceMs:F1} мс.");
@@ -550,6 +635,13 @@ namespace playerr
                 _hasCompletionSnapshot
                     ? $"Предзагрузка обложек шла в момент завершения движения: {(_artworkBatchRunningAtCompletion ? "да" : "нет")}"
                     : "Состояние предзагрузки на завершении: движение не завершилось.");
+            builder.AppendLine();
+            builder.AppendLine("DESKTOP WINDOW MANAGER (ФАКТИЧЕСКАЯ КОМПОЗИЦИЯ)");
+            builder.AppendLine(
+                FormatDwmSnapshot(
+                    hasDwmEndSnapshot,
+                    dwmEndHResult,
+                    dwmAtEnd));
             builder.AppendLine();
 
             builder.AppendLine("ОТЗЫВЧИВОСТЬ UI-ПОТОКА");
@@ -598,6 +690,86 @@ namespace playerr
 
             return builder.ToString();
         }
+
+        private static bool TryGetDwmTimingInfo(
+            out DwmTimingInfo timingInfo,
+            out int hResult)
+        {
+            timingInfo = new DwmTimingInfo
+            {
+                Size = (uint)Marshal.SizeOf<DwmTimingInfo>()
+            };
+
+            try
+            {
+                hResult = DwmGetCompositionTimingInfo(
+                    IntPtr.Zero,
+                    ref timingInfo);
+
+                return hResult >= 0;
+            }
+            catch (Exception exception)
+            {
+                hResult = exception.HResult;
+                return false;
+            }
+        }
+
+        private static string FormatDwmSnapshot(
+            bool hasEndSnapshot,
+            int endHResult,
+            DwmTimingInfo end)
+        {
+            if (!_hasDwmStartSnapshot)
+            {
+                return
+                    $"DWM API недоступен в начале измерения; HRESULT=0x{_dwmStartHResult:X8}.";
+            }
+
+            if (!hasEndSnapshot)
+            {
+                return
+                    $"DWM API недоступен в конце измерения; HRESULT=0x{endHResult:X8}.";
+            }
+
+            double refreshHz =
+                _dwmAtStart.RefreshRate.Denominator == 0
+                    ? 0
+                    : (double)_dwmAtStart.RefreshRate.Numerator /
+                      _dwmAtStart.RefreshRate.Denominator;
+
+            double composeHz =
+                end.ComposeRate.Denominator == 0
+                    ? 0
+                    : (double)end.ComposeRate.Numerator /
+                      end.ComposeRate.Denominator;
+
+            return
+                $"Частота монитора: {refreshHz:F2} Гц; " +
+                $"частота композиции DWM в конце: {composeHz:F2} Гц; " +
+                $"показано кадров: {GetDelta(end.FramesDisplayed, _dwmAtStart.FramesDisplayed)}; " +
+                $"завершено кадров: {GetDelta(end.FramesComplete, _dwmAtStart.FramesComplete)}; " +
+                $"отброшено: {GetDelta(end.FramesDropped, _dwmAtStart.FramesDropped)}; " +
+                $"пропущено: {GetDelta(end.FramesMissed, _dwmAtStart.FramesMissed)}; " +
+                $"поздно показано: {GetDelta(end.FramesLate, _dwmAtStart.FramesLate)}; " +
+                $"ожидает подтверждения сейчас: {end.FramesOutstanding}.";
+        }
+
+        private static ulong GetDelta(ulong current, ulong previous)
+        {
+            return current >= previous
+                ? current - previous
+                : current;
+        }
+
+        [DllImport(
+            "dwmapi.dll",
+            EntryPoint = "DwmGetCompositionTimingInfo",
+            ExactSpelling = true,
+            PreserveSig = true)]
+        private static extern int DwmGetCompositionTimingInfo(
+            IntPtr hwnd,
+            ref DwmTimingInfo timingInfo);
 
         private static string FormatIntervals(long[] samples, int count)
         {
