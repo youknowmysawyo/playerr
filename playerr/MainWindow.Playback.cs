@@ -1086,6 +1086,25 @@ namespace playerr
             object? sender,
             EventArgs e)
         {
+            long diagnosticStart =
+                VinylMotionDiagnostics.StartOperation();
+
+            try
+            {
+                await PlaybackMonitorTimer_TickCoreAsync(sender, e);
+            }
+            finally
+            {
+                VinylMotionDiagnostics.RecordPlaybackMonitorTick(
+                    diagnosticStart);
+            }
+        }
+
+
+        private async Task PlaybackMonitorTimer_TickCoreAsync(
+            object? sender,
+            EventArgs e)
+        {
             UpdatePlaybackTimeline();
 
             if (_playbackEndTransitionPending)
@@ -1509,9 +1528,33 @@ namespace playerr
 
         private void UpdatePlaybackTimeline()
         {
+            long diagnosticStart =
+                VinylMotionDiagnostics.StartOperation();
+
+            try
+            {
+                UpdatePlaybackTimelineCore();
+            }
+            finally
+            {
+                VinylMotionDiagnostics.RecordPlaybackTimelineUpdate(
+                    diagnosticStart);
+            }
+        }
+
+
+        private void UpdatePlaybackTimelineCore()
+        {
             if (PlaybackTimelineTrack == null ||
                 PlaybackTimelineProgress == null)
             {
+                return;
+            }
+
+            if (!_isPlaybackTimelineVisible &&
+                !_isSeekingPlaybackTimeline)
+            {
+                VinylMotionDiagnostics.RecordPlaybackTimelineHiddenSkip();
                 return;
             }
 
