@@ -336,22 +336,25 @@ namespace playerr.Controls
             }
             finally
             {
-                int itemCount = 0;
-
-                try
+                if (diagnosticStart != 0)
                 {
-                    itemCount =
-                        ItemsControl.GetItemsOwner(this)?.Items.Count ?? 0;
-                }
-                catch
-                {
-                    // Диагностика не должна влиять на измерение панели.
-                }
+                    int itemCount = 0;
 
-                VinylMotionDiagnostics.RecordPanelMeasure(
-                    diagnosticStart,
-                    itemCount,
-                    InternalChildren.Count);
+                    try
+                    {
+                        itemCount =
+                            ItemsControl.GetItemsOwner(this)?.Items.Count ?? 0;
+                    }
+                    catch
+                    {
+                        // Диагностика не должна влиять на измерение панели.
+                    }
+
+                    VinylMotionDiagnostics.RecordPanelMeasure(
+                        diagnosticStart,
+                        itemCount,
+                        InternalChildren.Count);
+                }
             }
         }
 
@@ -686,22 +689,25 @@ namespace playerr.Controls
             }
             finally
             {
-                int itemCount = 0;
-
-                try
+                if (diagnosticStart != 0)
                 {
-                    itemCount =
-                        ItemsControl.GetItemsOwner(this)?.Items.Count ?? 0;
-                }
-                catch
-                {
-                    // Диагностика не должна влиять на расположение панели.
-                }
+                    int itemCount = 0;
 
-                VinylMotionDiagnostics.RecordPanelArrange(
-                    diagnosticStart,
-                    itemCount,
-                    InternalChildren.Count);
+                    try
+                    {
+                        itemCount =
+                            ItemsControl.GetItemsOwner(this)?.Items.Count ?? 0;
+                    }
+                    catch
+                    {
+                        // Диагностика не должна влиять на расположение панели.
+                    }
+
+                    VinylMotionDiagnostics.RecordPanelArrange(
+                        diagnosticStart,
+                        itemCount,
+                        InternalChildren.Count);
+                }
             }
         }
 
