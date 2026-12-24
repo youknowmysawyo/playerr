@@ -91,6 +91,10 @@ namespace playerr
         private static bool _hasDwmStartSnapshot;
         private static int _dwmStartHResult;
 
+        private static DwmTimingInfo _dwmAtCompletion;
+        private static bool _hasDwmCompletionSnapshot;
+        private static int _dwmCompletionHResult;
+
         private static string _direction = string.Empty;
         private static int _uiThreadId;
         private static int _itemCountAtStart;
@@ -228,6 +232,9 @@ namespace playerr
                 _dwmAtStart = dwmAtStart;
                 _hasDwmStartSnapshot = hasDwmStartSnapshot;
                 _dwmStartHResult = dwmStartHResult;
+                _dwmAtCompletion = default;
+                _hasDwmCompletionSnapshot = false;
+                _dwmCompletionHResult = 0;
 
                 Array.Clear(
                     _frameIntervals,
@@ -408,6 +415,14 @@ namespace playerr
 
         public static void MarkCompleted(bool artworkBatchRunning)
         {
+            if (!IsActive)
+                return;
+
+            bool hasDwmSnapshot =
+                TryGetDwmTimingInfo(
+                    out DwmTimingInfo dwmAtCompletion,
+                    out int dwmCompletionHResult);
+
             lock (Sync)
             {
                 if (_active != 0 && _completedTicks == 0)
@@ -415,6 +430,9 @@ namespace playerr
                     _completedTicks = Stopwatch.GetTimestamp();
                     _artworkBatchRunningAtCompletion = artworkBatchRunning;
                     _hasCompletionSnapshot = true;
+                    _dwmAtCompletion = dwmAtCompletion;
+                    _hasDwmCompletionSnapshot = hasDwmSnapshot;
+                    _dwmCompletionHResult = dwmCompletionHResult;
                 }
             }
         }
@@ -559,10 +577,23 @@ namespace playerr
                     ? -1
                     : ToMilliseconds(_firstFrameTicks - _startedTicks);
 
-            bool hasDwmEndSnapshot =
-                TryGetDwmTimingInfo(
-                    out DwmTimingInfo dwmAtEnd,
-                    out int dwmEndHResult);
+            DwmTimingInfo dwmAtEnd;
+            bool hasDwmEndSnapshot;
+            int dwmEndHResult;
+
+            if (_hasDwmCompletionSnapshot)
+            {
+                dwmAtEnd = _dwmAtCompletion;
+                hasDwmEndSnapshot = true;
+                dwmEndHResult = _dwmCompletionHResult;
+            }
+            else
+            {
+                hasDwmEndSnapshot =
+                    TryGetDwmTimingInfo(
+                        out dwmAtEnd,
+                        out dwmEndHResult);
+            }
 
             double cpuPercent = 0;
             long workingSet = 0;
