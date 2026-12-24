@@ -15,6 +15,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 
 namespace playerr
 {
@@ -24,6 +25,59 @@ namespace playerr
         // она продолжает плавное движение и после полного выезда пластинки.
         private const double CoverMotionOpenDuration =
             VinylMotionDuration * (1.0 - CoverMotionCloseDelayRatio);
+
+        private DispatcherTimer? _vinylMotionDiagnosticsHeartbeatTimer;
+
+        private void BeginVinylMotionDiagnostics(string direction)
+        {
+            ArcTrackPanel? panel =
+                FindVisualChild<ArcTrackPanel>(TrackList);
+
+            int realizedCount = 0;
+
+            if (panel != null &&
+                panel.TryGetRealizedItemRange(
+                    TrackList.Items.Count,
+                    out int firstIndex,
+                    out int lastIndex))
+            {
+                realizedCount = lastIndex - firstIndex + 1;
+            }
+
+            VinylMotionDiagnostics.Begin(
+                direction,
+                TrackList.Items.Count,
+                realizedCount,
+                RenderCapability.Tier,
+                RenderOptions.ProcessRenderMode.ToString());
+
+            if (_vinylMotionDiagnosticsHeartbeatTimer == null)
+            {
+                _vinylMotionDiagnosticsHeartbeatTimer =
+                    new DispatcherTimer(DispatcherPriority.Background)
+                    {
+                        Interval = TimeSpan.FromMilliseconds(33)
+                    };
+
+                _vinylMotionDiagnosticsHeartbeatTimer.Tick +=
+                    VinylMotionDiagnosticsHeartbeatTimer_Tick;
+            }
+
+            _vinylMotionDiagnosticsHeartbeatTimer.Start();
+        }
+
+        private void VinylMotionDiagnosticsHeartbeatTimer_Tick(
+            object? sender,
+            EventArgs e)
+        {
+            if (!VinylMotionDiagnostics.IsActive)
+            {
+                _vinylMotionDiagnosticsHeartbeatTimer?.Stop();
+                return;
+            }
+
+            VinylMotionDiagnostics.RecordUiHeartbeat();
+        }
 
         private DateTime _coverMotionStartTime;
         private double _coverMotionDuration;
@@ -133,6 +187,8 @@ namespace playerr
 
             if (_isVinylOpen && !_isVinylClosing)
                 return;
+
+            BeginVinylMotionDiagnostics("Открытие");
 
             if (restoreClosedList)
                 RestoreClosedVinylListContext();
@@ -472,6 +528,8 @@ namespace playerr
                 return;
             }
 
+            BeginVinylMotionDiagnostics("Закрытие");
+
             // Сохраняем именно тот список и тот режим, которые пользователь
             // видел в момент закрытия. Это не зависит от того, является ли
             // список общей библиотекой, альбомом, артистом или поиском.
@@ -809,6 +867,24 @@ namespace playerr
             object? sender,
             EventArgs e)
         {
+            long diagnosticFrame =
+                VinylMotionDiagnostics.FrameStarted();
+
+            try
+            {
+                VinylMotion_RenderingCore(sender, e);
+            }
+            finally
+            {
+                VinylMotionDiagnostics.FrameFinished(diagnosticFrame);
+            }
+        }
+
+
+        private void VinylMotion_RenderingCore(
+            object? sender,
+            EventArgs e)
+        {
             if (!_vinylMotionRunning)
                 return;
 
@@ -1020,6 +1096,8 @@ namespace playerr
                     _searchClosingWithVinyl = false;
                 }
             }
+
+            VinylMotionDiagnostics.MarkCompleted();
         }
 
         // ------------------------------------------------------------
