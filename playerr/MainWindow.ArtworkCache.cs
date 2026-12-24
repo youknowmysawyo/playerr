@@ -91,6 +91,22 @@ namespace playerr
 
         private void ApplyArtworkMotionRendering()
         {
+            long diagnosticStart = VinylMotionDiagnostics.StartOperation();
+
+            try
+            {
+                ApplyArtworkMotionRenderingCore();
+            }
+            finally
+            {
+                VinylMotionDiagnostics.RecordArtworkMotionSetup(diagnosticStart);
+            }
+        }
+
+
+        private void ApplyArtworkMotionRenderingCore()
+        private void ApplyArtworkMotionRenderingCore()
+        {
             if (!TrackList.IsLoaded)
                 return;
 
@@ -139,7 +155,27 @@ namespace playerr
         }
 
 
-        private void VisibleArtworkRefreshTimer_Tick(object? sender, EventArgs e)
+        private void VisibleArtworkRefreshTimer_Tick(
+            object? sender,
+            EventArgs e)
+        {
+            long diagnosticStart = VinylMotionDiagnostics.StartOperation();
+
+            try
+            {
+                VisibleArtworkRefreshTimer_TickCore(sender, e);
+            }
+            finally
+            {
+                VinylMotionDiagnostics.RecordArtworkRefresh(diagnosticStart);
+            }
+        }
+
+
+        private void VisibleArtworkRefreshTimer_TickCore(
+            object? sender,
+            EventArgs e)
+        private void VisibleArtworkRefreshTimer_TickCore(object? sender, EventArgs e)
         {
             // Таймер остаётся активным и во время перехода между списками:
             // входящие строки должны получить обложки до завершения анимации.
@@ -175,7 +211,19 @@ namespace playerr
 
             if (!_visibleArtworkLayoutPrepared)
             {
-                TrackList.UpdateLayout();
+                long layoutUpdateStarted =
+                    VinylMotionDiagnostics.StartOperation();
+
+                try
+                {
+                    TrackList.UpdateLayout();
+                }
+                finally
+                {
+                    VinylMotionDiagnostics.RecordForcedLayoutUpdate(
+                        layoutUpdateStarted);
+                }
+
                 _visibleArtworkLayoutPrepared = true;
             }
 
@@ -227,6 +275,22 @@ namespace playerr
 
 
         private void RefreshVisibleArtworkBindings()
+        {
+            long diagnosticStart = VinylMotionDiagnostics.StartOperation();
+
+            try
+            {
+                RefreshVisibleArtworkBindingsCore();
+            }
+            finally
+            {
+                VinylMotionDiagnostics.RecordArtworkBindingRefresh(diagnosticStart);
+            }
+        }
+
+
+        private void RefreshVisibleArtworkBindingsCore()
+        private void RefreshVisibleArtworkBindingsCore()
         {
             List<LibraryItem> visibleItems =
                 GetVisibleTrackArtworkItems(
@@ -523,6 +587,22 @@ namespace playerr
 
         private void StartVisibleArtworkPreloadIfNeeded()
         {
+            long diagnosticStart = VinylMotionDiagnostics.StartOperation();
+
+            try
+            {
+                StartVisibleArtworkPreloadIfNeededCore();
+            }
+            finally
+            {
+                VinylMotionDiagnostics.RecordArtworkPreloadPlanning(diagnosticStart);
+            }
+        }
+
+
+        private void StartVisibleArtworkPreloadIfNeededCore()
+        private void StartVisibleArtworkPreloadIfNeededCore()
+        {
             if (_visibleArtworkPreloadWorkerRunning)
                 return;
 
@@ -662,6 +742,9 @@ namespace playerr
             Dictionary<string, BitmapSource> existingImages,
             int generation)
         {
+            long artworkBatchStarted =
+                VinylMotionDiagnostics.StartOperation();
+
             bool workerFailed = false;
 
             try
@@ -959,6 +1042,9 @@ namespace playerr
 
             if (!keepRunning)
                 _visibleArtworkRefreshTimer?.Stop();
+
+            VinylMotionDiagnostics.RecordArtworkBatch(
+                artworkBatchStarted);
         }
 
 
