@@ -353,178 +353,40 @@ namespace playerr.Library
                     header[9];
 
                 if (tagSize < 0 ||
-                    tagSize > MaximumId3TagSize)
+                    tagSize > MaximumId3TagSize ||
+                    tagSize > stream.Length - stream.Position)
                 {
                     return null;
                 }
 
-                byte[] body = new byte[tagSize];
 
-                if (!ReadExactly(stream, body))
-                    return null;
-
-
-                // ----------------------------------------------------
-                // UNSYNCHRONISATION
-                // ----------------------------------------------------
-
-                // Для ID3v2.3 unsynchronisation применяется
-                // ко всему содержимому тега.
+                // В ID3v2.3 без unsynchronisation можно читать
+                // заголовки кадров прямо из файла. Большие APIC
+                // и другие бинарные кадры пропускаются через Seek:
+                // в памяти остаются только нужные TPE1/TPE2.
                 //
-                // Снимаем её до разбора размеров кадров.
+                // При unsynchronisation сохраняем прежний путь:
+                // сначала нормализуем всё тело тега, затем разбираем
+                // кадры. Это не меняет обработку таких тегов.
 
                 if ((headerFlags & 0x80) != 0)
                 {
-                    body =
-                        RemoveUnsynchronisation(body);
+                    byte[] body = new byte[tagSize];
+
+                    if (!ReadExactly(stream, body))
+                        return null;
+
+                    body = RemoveUnsynchronisation(body);
+
+                    return ParseId3v23ArtistFramesFromBuffer(
+                        body,
+                        (headerFlags & 0x40) != 0);
                 }
 
-
-                // ----------------------------------------------------
-                // EXTENDED HEADER
-                // ----------------------------------------------------
-
-                int offset = 0;
-
-                if ((headerFlags & 0x40) != 0)
-                {
-                    if (body.Length < 4)
-                        return null;
-
-                    uint extendedHeaderPayloadSize =
-                        ReadUInt32BigEndian(
-                            body,
-                            0);
-
-                    long totalExtendedHeaderSize =
-                        4L + extendedHeaderPayloadSize;
-
-                    if (totalExtendedHeaderSize > body.Length)
-                        return null;
-
-                    offset =
-                        (int)totalExtendedHeaderSize;
-                }
-
-
-                // ----------------------------------------------------
-                // ЧТЕНИЕ КАДРОВ
-                // ----------------------------------------------------
-
-                var performerNames =
-                    new List<string>();
-
-                var albumArtistNames =
-                    new List<string>();
-
-                while (offset + 10 <= body.Length)
-                {
-                    // Нулевой байт означает начало padding.
-                    if (body[offset] == 0)
-                        break;
-
-                    string frameId =
-                        Encoding.ASCII.GetString(
-                            body,
-                            offset,
-                            4);
-
-                    if (!IsValidFrameIdentifier(frameId))
-                        return null;
-
-                    uint frameSize =
-                        ReadUInt32BigEndian(
-                            body,
-                            offset + 4);
-
-                    if (frameSize > int.MaxValue)
-                        return null;
-
-                    int frameDataLength =
-                        (int)frameSize;
-
-                    if (frameDataLength >
-                        body.Length - offset - 10)
-                    {
-                        return null;
-                    }
-
-                    byte formatFlags =
-                        body[offset + 9];
-
-
-                    bool isPerformerFrame =
-                        frameId == "TPE1";
-
-                    bool isAlbumArtistFrame =
-                        frameId == "TPE2";
-
-
-                    if (isPerformerFrame ||
-                        isAlbumArtistFrame)
-                    {
-                        // TagLibSharp не сможет корректно
-                        // предоставить исходный текст кадра,
-                        // если он сжат или зашифрован.
-                        //
-                        // В таком случае используем обычный
-                        // путь чтения TagLibSharp.
-
-                        if ((formatFlags & 0xC0) != 0)
-                            return null;
-
-
-                        int dataOffset =
-                            offset + 10;
-
-                        int dataLength =
-                            frameDataLength;
-
-
-                        // Grouping identity:
-                        // первый байт данных — идентификатор группы.
-
-                        if ((formatFlags & 0x20) != 0)
-                        {
-                            if (dataLength < 1)
-                                return null;
-
-                            dataOffset++;
-                            dataLength--;
-                        }
-
-
-                        if (dataLength > 0)
-                        {
-                            string value =
-                                DecodeId3v23Text(
-                                    body,
-                                    dataOffset,
-                                    dataLength);
-
-                            if (!string.IsNullOrWhiteSpace(value))
-                            {
-                                if (isPerformerFrame)
-                                {
-                                    performerNames.Add(value);
-                                }
-                                else
-                                {
-                                    albumArtistNames.Add(value);
-                                }
-                            }
-                        }
-                    }
-
-
-                    offset +=
-                        10 + frameDataLength;
-                }
-
-
-                return new Id3v23ArtistFrames(
-                    performerNames.ToArray(),
-                    albumArtistNames.ToArray());
+                return ParseId3v23ArtistFramesFromStream(
+                    stream,
+                    tagSize,
+                    (headerFlags & 0x40) != 0);
             }
             catch (Exception ex) when (
                 ex is IOException ||
@@ -537,6 +399,298 @@ namespace playerr.Library
 
                 return null;
             }
+        }
+
+
+        private static Id3v23ArtistFrames?
+            ParseId3v23ArtistFramesFromStream(
+                FileStream stream,
+                int tagSize,
+                bool hasExtendedHeader)
+        {
+            int remaining = tagSize;
+
+            // --------------------------------------------------------
+            // EXTENDED HEADER
+            // --------------------------------------------------------
+
+            if (hasExtendedHeader)
+            {
+                if (remaining < 4)
+                    return null;
+
+                byte[] extendedHeaderSizeBytes = new byte[4];
+
+                if (!ReadExactly(
+                    stream,
+                    extendedHeaderSizeBytes))
+                {
+                    return null;
+                }
+
+                remaining -= 4;
+
+                uint extendedHeaderPayloadSize =
+                    ReadUInt32BigEndian(
+                        extendedHeaderSizeBytes,
+                        0);
+
+                if (extendedHeaderPayloadSize > int.MaxValue ||
+                    extendedHeaderPayloadSize > remaining)
+                {
+                    return null;
+                }
+
+                stream.Seek(
+                    extendedHeaderPayloadSize,
+                    SeekOrigin.Current);
+
+                remaining -=
+                    (int)extendedHeaderPayloadSize;
+            }
+
+
+            // --------------------------------------------------------
+            // ЧТЕНИЕ ТОЛЬКО TPE1 И TPE2
+            // --------------------------------------------------------
+
+            var performerNames =
+                new List<string>();
+
+            var albumArtistNames =
+                new List<string>();
+
+            byte[] frameHeader = new byte[10];
+
+            while (remaining >= 10)
+            {
+                if (!ReadExactly(stream, frameHeader))
+                    return null;
+
+                remaining -= 10;
+
+                // Нулевой байт означает начало padding.
+                if (frameHeader[0] == 0)
+                    break;
+
+                string frameId =
+                    Encoding.ASCII.GetString(
+                        frameHeader,
+                        0,
+                        4);
+
+                if (!IsValidFrameIdentifier(frameId))
+                    return null;
+
+                uint frameSize =
+                    ReadUInt32BigEndian(
+                        frameHeader,
+                        4);
+
+                if (frameSize > int.MaxValue ||
+                    frameSize > remaining)
+                {
+                    return null;
+                }
+
+                int frameDataLength =
+                    (int)frameSize;
+
+                byte formatFlags =
+                    frameHeader[9];
+
+                bool isPerformerFrame =
+                    frameId == "TPE1";
+
+                bool isAlbumArtistFrame =
+                    frameId == "TPE2";
+
+                if (!isPerformerFrame &&
+                    !isAlbumArtistFrame)
+                {
+                    // APIC с обложкой и все остальные ненужные
+                    // кадры не загружаются в managed-массивы.
+                    stream.Seek(
+                        frameDataLength,
+                        SeekOrigin.Current);
+
+                    remaining -= frameDataLength;
+                    continue;
+                }
+
+                // TagLibSharp не сможет корректно предоставить
+                // исходный текст кадра, если он сжат или зашифрован.
+                // В таком случае используем обычное чтение TagLibSharp.
+                if ((formatFlags & 0xC0) != 0)
+                    return null;
+
+                byte[] frameData =
+                    new byte[frameDataLength];
+
+                if (!ReadExactly(stream, frameData))
+                    return null;
+
+                remaining -= frameDataLength;
+
+                int dataOffset = 0;
+                int dataLength = frameDataLength;
+
+                // Grouping identity:
+                // первый байт данных — идентификатор группы.
+                if ((formatFlags & 0x20) != 0)
+                {
+                    if (dataLength < 1)
+                        return null;
+
+                    dataOffset++;
+                    dataLength--;
+                }
+
+                if (dataLength <= 0)
+                    continue;
+
+                string value =
+                    DecodeId3v23Text(
+                        frameData,
+                        dataOffset,
+                        dataLength);
+
+                if (string.IsNullOrWhiteSpace(value))
+                    continue;
+
+                if (isPerformerFrame)
+                    performerNames.Add(value);
+                else
+                    albumArtistNames.Add(value);
+            }
+
+            return new Id3v23ArtistFrames(
+                performerNames.ToArray(),
+                albumArtistNames.ToArray());
+        }
+
+
+        private static Id3v23ArtistFrames?
+            ParseId3v23ArtistFramesFromBuffer(
+                byte[] body,
+                bool hasExtendedHeader)
+        {
+            // Буферный путь остаётся для ID3v2.3 с
+            // unsynchronisation. Его поведение сохранено.
+
+            int offset = 0;
+
+            if (hasExtendedHeader)
+            {
+                if (body.Length < 4)
+                    return null;
+
+                uint extendedHeaderPayloadSize =
+                    ReadUInt32BigEndian(
+                        body,
+                        0);
+
+                long totalExtendedHeaderSize =
+                    4L + extendedHeaderPayloadSize;
+
+                if (totalExtendedHeaderSize > body.Length)
+                    return null;
+
+                offset =
+                    (int)totalExtendedHeaderSize;
+            }
+
+            var performerNames =
+                new List<string>();
+
+            var albumArtistNames =
+                new List<string>();
+
+            while (offset + 10 <= body.Length)
+            {
+                if (body[offset] == 0)
+                    break;
+
+                string frameId =
+                    Encoding.ASCII.GetString(
+                        body,
+                        offset,
+                        4);
+
+                if (!IsValidFrameIdentifier(frameId))
+                    return null;
+
+                uint frameSize =
+                    ReadUInt32BigEndian(
+                        body,
+                        offset + 4);
+
+                if (frameSize > int.MaxValue)
+                    return null;
+
+                int frameDataLength =
+                    (int)frameSize;
+
+                if (frameDataLength >
+                    body.Length - offset - 10)
+                {
+                    return null;
+                }
+
+                byte formatFlags =
+                    body[offset + 9];
+
+                bool isPerformerFrame =
+                    frameId == "TPE1";
+
+                bool isAlbumArtistFrame =
+                    frameId == "TPE2";
+
+                if (isPerformerFrame ||
+                    isAlbumArtistFrame)
+                {
+                    if ((formatFlags & 0xC0) != 0)
+                        return null;
+
+                    int dataOffset =
+                        offset + 10;
+
+                    int dataLength =
+                        frameDataLength;
+
+                    if ((formatFlags & 0x20) != 0)
+                    {
+                        if (dataLength < 1)
+                            return null;
+
+                        dataOffset++;
+                        dataLength--;
+                    }
+
+                    if (dataLength > 0)
+                    {
+                        string value =
+                            DecodeId3v23Text(
+                                body,
+                                dataOffset,
+                                dataLength);
+
+                        if (!string.IsNullOrWhiteSpace(value))
+                        {
+                            if (isPerformerFrame)
+                                performerNames.Add(value);
+                            else
+                                albumArtistNames.Add(value);
+                        }
+                    }
+                }
+
+                offset += 10 + frameDataLength;
+            }
+
+            return new Id3v23ArtistFrames(
+                performerNames.ToArray(),
+                albumArtistNames.ToArray());
         }
 
 
