@@ -38,6 +38,9 @@ namespace playerr
         private static int _realizedCountAtStart;
         private static int _renderTier;
         private static string _renderMode = string.Empty;
+        private static bool _artworkBatchRunningAtStart;
+        private static bool _artworkBatchRunningAtCompletion;
+        private static bool _hasCompletionSnapshot;
 
         private static long[] _frameIntervals = new long[MaximumSamples];
         private static int _frameIntervalCount;
@@ -134,7 +137,8 @@ namespace playerr
             int itemCount,
             int realizedCount,
             int renderTier,
-            string renderMode)
+            string renderMode,
+            bool artworkBatchRunning)
         {
             int sessionVersion;
 
@@ -147,6 +151,9 @@ namespace playerr
                 _realizedCountAtStart = realizedCount;
                 _renderTier = renderTier;
                 _renderMode = renderMode;
+                _artworkBatchRunningAtStart = artworkBatchRunning;
+                _artworkBatchRunningAtCompletion = false;
+                _hasCompletionSnapshot = false;
 
                 _startedTicks = Stopwatch.GetTimestamp();
                 _completedTicks = 0;
@@ -317,12 +324,16 @@ namespace playerr
         public static void RecordArtworkBatch(long startedTicks) =>
             RecordDuration(ArtworkBatch, startedTicks);
 
-        public static void MarkCompleted()
+        public static void MarkCompleted(bool artworkBatchRunning)
         {
             lock (Sync)
             {
                 if (_active != 0 && _completedTicks == 0)
+                {
                     _completedTicks = Stopwatch.GetTimestamp();
+                    _artworkBatchRunningAtCompletion = artworkBatchRunning;
+                    _hasCompletionSnapshot = true;
+                }
             }
         }
 
@@ -450,9 +461,16 @@ namespace playerr
                 ToMilliseconds(now - _startedTicks);
 
             double frameSilenceMs =
+                _completedTicks != 0
+                    ? 0
+                    : _lastFrameTicks == 0
+                        ? elapsedMs
+                        : ToMilliseconds(now - _lastFrameTicks);
+
+            double lastFrameOffsetMs =
                 _lastFrameTicks == 0
-                    ? elapsedMs
-                    : ToMilliseconds(now - _lastFrameTicks);
+                    ? 0
+                    : ToMilliseconds(_lastFrameTicks - _startedTicks);
 
             double cpuPercent = 0;
             long workingSet = 0;
@@ -508,7 +526,15 @@ namespace playerr
             builder.AppendLine(
                 $"Интервалы между кадрами: {FormatIntervals(_frameIntervals, _frameIntervalCount)}");
             builder.AppendLine(
-                $"Последнее событие кадра было {frameSilenceMs:F1} мс назад");
+                _completedTicks != 0
+                    ? $"Последний кадр во время движения: +{lastFrameOffsetMs:F1} мс от старта."
+                    : $"Пауза с последнего кадра: {frameSilenceMs:F1} мс.");
+            builder.AppendLine(
+                $"Предзагрузка обложек уже шла в начале: {(_artworkBatchRunningAtStart ? "да" : "нет")}");
+            builder.AppendLine(
+                _hasCompletionSnapshot
+                    ? $"Предзагрузка обложек шла в момент завершения движения: {(_artworkBatchRunningAtCompletion ? "да" : "нет")}"
+                    : "Состояние предзагрузки на завершении: движение не завершилось.");
             builder.AppendLine();
 
             builder.AppendLine("ОТЗЫВЧИВОСТЬ UI-ПОТОКА");
