@@ -190,6 +190,8 @@ namespace playerr
                 return;
 
             BeginVinylMotionDiagnostics("Открытие");
+            long motionPreparationStarted =
+                VinylMotionDiagnostics.StartOperation();
 
             if (restoreClosedList)
                 RestoreClosedVinylListContext();
@@ -220,6 +222,9 @@ namespace playerr
                 opening: true,
                 startsFullyHidden: startsFullyHidden,
                 reverseFromActiveMotion: wasClosing);
+
+            VinylMotionDiagnostics.RecordMotionPreparation(
+                motionPreparationStarted);
         }
 
         private List<LibraryItem> SnapshotContextItems(
@@ -542,6 +547,8 @@ namespace playerr
             }
 
             BeginVinylMotionDiagnostics("Закрытие");
+            long motionPreparationStarted =
+                VinylMotionDiagnostics.StartOperation();
 
             // Сохраняем именно тот список и тот режим, которые пользователь
             // видел в момент закрытия. Это не зависит от того, является ли
@@ -629,6 +636,9 @@ namespace playerr
                 opening: false,
                 startsFullyHidden: false,
                 reverseFromActiveMotion: reverseFromActiveMotion);
+
+            VinylMotionDiagnostics.RecordMotionPreparation(
+                motionPreparationStarted);
         }
 
         private static double GetRotationAngleForPosition(double x)
