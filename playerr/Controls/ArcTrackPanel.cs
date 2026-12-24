@@ -40,6 +40,70 @@ namespace playerr.Controls
             _titleWidthCache = new();
 
 
+        private readonly struct TitleOpacityMaskKey : IEquatable<TitleOpacityMaskKey>
+        {
+            public TitleOpacityMaskKey(
+                double width,
+                double height,
+                double dpiScaleX,
+                double dpiScaleY,
+                double centerX,
+                double centerY,
+                Point origin,
+                Point unitX,
+                Point unitY)
+            {
+                Width = width;
+                Height = height;
+                DpiScaleX = dpiScaleX;
+                DpiScaleY = dpiScaleY;
+                CenterX = centerX;
+                CenterY = centerY;
+                Origin = origin;
+                UnitX = unitX;
+                UnitY = unitY;
+            }
+
+            private double Width { get; }
+            private double Height { get; }
+            private double DpiScaleX { get; }
+            private double DpiScaleY { get; }
+            private double CenterX { get; }
+            private double CenterY { get; }
+            private Point Origin { get; }
+            private Point UnitX { get; }
+            private Point UnitY { get; }
+
+            public bool Equals(TitleOpacityMaskKey other)
+            {
+                return Width.Equals(other.Width) &&
+                       Height.Equals(other.Height) &&
+                       DpiScaleX.Equals(other.DpiScaleX) &&
+                       DpiScaleY.Equals(other.DpiScaleY) &&
+                       CenterX.Equals(other.CenterX) &&
+                       CenterY.Equals(other.CenterY) &&
+                       Origin.Equals(other.Origin) &&
+                       UnitX.Equals(other.UnitX) &&
+                       UnitY.Equals(other.UnitY);
+            }
+
+            public override bool Equals(object? obj) =>
+                obj is TitleOpacityMaskKey other && Equals(other);
+
+            public override int GetHashCode() =>
+                HashCode.Combine(
+                    Width,
+                    Height,
+                    DpiScaleX,
+                    DpiScaleY,
+                    CenterX,
+                    CenterY,
+                    Origin,
+                    UnitX,
+                    UnitY);
+        }
+
+
         private sealed class TitleWidthCache
         {
             public bool IsInitialized { get; set; }
@@ -52,6 +116,10 @@ namespace playerr.Controls
             public FlowDirection FlowDirection { get; set; }
             public double PixelsPerDip { get; set; }
             public double Width { get; set; }
+
+            public bool HasOpacityMaskCache { get; set; }
+            public TitleOpacityMaskKey OpacityMaskKey { get; set; }
+            public Brush? OpacityMask { get; set; }
 
             public int RetryCount { get; set; }
         }
@@ -1193,6 +1261,33 @@ namespace playerr.Controls
             }
 
 
+            if (!TryCreateTitleOpacityMaskKey(
+                title,
+                actualWidth,
+                out TitleOpacityMaskKey maskKey))
+            {
+                QueueTitleLayoutRetry(cache);
+                return;
+            }
+
+            if (cache.HasOpacityMaskCache &&
+                cache.OpacityMaskKey.Equals(maskKey))
+            {
+                cache.RetryCount = 0;
+
+                if (!ReferenceEquals(
+                    title.OpacityMask,
+                    cache.OpacityMask))
+                {
+                    title.SetCurrentValue(
+                        UIElement.OpacityMaskProperty,
+                        cache.OpacityMask);
+                }
+
+                VinylMotionDiagnostics.RecordTitleMaskCacheHit();
+                return;
+            }
+
             Brush? opacityMask =
                 CreateTitleOpacityMask(
                     title,
@@ -1208,6 +1303,9 @@ namespace playerr.Controls
             }
 
             cache.RetryCount = 0;
+            cache.OpacityMaskKey = maskKey;
+            cache.OpacityMask = opacityMask;
+            cache.HasOpacityMaskCache = true;
 
             title.SetCurrentValue(
                 UIElement.OpacityMaskProperty,
@@ -1244,6 +1342,71 @@ namespace playerr.Controls
                     InvalidateArrange();
                 }));
         }
+
+
+        // ------------------------------------------------------------
+        // КЕШ ГЕОМЕТРИИ МАСКИ
+        // ------------------------------------------------------------
+
+        private bool TryCreateTitleOpacityMaskKey(
+            TextBlock title,
+            double actualWidth,
+            out TitleOpacityMaskKey key)
+        {
+            key = default;
+
+            double height = title.ActualHeight;
+
+            if (!double.IsFinite(actualWidth) ||
+                !double.IsFinite(height) ||
+                actualWidth <= 0 ||
+                height <= 0)
+            {
+                return false;
+            }
+
+            GeneralTransform localToPanel;
+
+            try
+            {
+                localToPanel = title.TransformToAncestor(this);
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
+            }
+
+            Point origin = localToPanel.Transform(new Point(0, 0));
+            Point unitX = localToPanel.Transform(new Point(1, 0));
+            Point unitY = localToPanel.Transform(new Point(0, 1));
+
+            if (!IsFinite(origin) ||
+                !IsFinite(unitX) ||
+                !IsFinite(unitY))
+            {
+                return false;
+            }
+
+            DpiScale dpi = VisualTreeHelper.GetDpi(title);
+
+            key = new TitleOpacityMaskKey(
+                actualWidth,
+                height,
+                dpi.DpiScaleX,
+                dpi.DpiScaleY,
+                CenterX,
+                CenterY,
+                origin,
+                unitX,
+                unitY);
+
+            return true;
+        }
+
+
+        private static bool IsFinite(Point point) =>
+            double.IsFinite(point.X) &&
+            double.IsFinite(point.Y);
 
 
         // ------------------------------------------------------------
