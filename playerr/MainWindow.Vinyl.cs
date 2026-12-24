@@ -472,7 +472,19 @@ namespace playerr
                     : targetItems;
 
             TrackList.ItemsSource = restoredSequence;
-            TrackList.UpdateLayout();
+
+            long layoutUpdateStarted =
+                VinylMotionDiagnostics.StartOperation();
+
+            try
+            {
+                TrackList.UpdateLayout();
+            }
+            finally
+            {
+                VinylMotionDiagnostics.RecordForcedLayoutUpdate(
+                    layoutUpdateStarted);
+            }
 
             ArcTrackPanel? panel =
                 FindVisualChild<ArcTrackPanel>(TrackList);
