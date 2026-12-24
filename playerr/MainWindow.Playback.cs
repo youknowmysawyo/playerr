@@ -1463,6 +1463,10 @@ namespace playerr
 
             if (shouldBeVisible)
             {
+                // Пока линия скрыта, её ширина не пересчитывается на каждом
+                // тике воспроизведения. Перед показом обновляем актуальный прогресс.
+                UpdatePlaybackTimeline();
+
                 PlaybackTimelineHitArea.IsHitTestVisible = true;
                 _isPlaybackTimelineHovered =
                     PlaybackTimelineHitArea.IsMouseOver;
