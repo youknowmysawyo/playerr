@@ -161,8 +161,14 @@ namespace playerr
                 _lastFrameTicks = 0;
                 _lastUiHeartbeatTicks = 0;
 
-                Array.Clear(_frameIntervals);
-                Array.Clear(_uiIntervals);
+                Array.Clear(
+                    _frameIntervals,
+                    0,
+                    _frameIntervals.Length);
+                Array.Clear(
+                    _uiIntervals,
+                    0,
+                    _uiIntervals.Length);
                 _frameIntervalCount = 0;
                 _uiIntervalCount = 0;
 
