@@ -47,6 +47,7 @@ namespace playerr
         private static long[] _uiIntervals = new long[MaximumSamples];
         private static int _uiIntervalCount;
 
+        private static readonly DurationMetric MotionPreparation = new();
         private static readonly DurationMetric RenderCallback = new();
         private static readonly DurationMetric PanelMeasure = new();
         private static readonly DurationMetric PanelArrange = new();
@@ -165,6 +166,7 @@ namespace playerr
                 _frameIntervalCount = 0;
                 _uiIntervalCount = 0;
 
+                MotionPreparation.Reset();
                 RenderCallback.Reset();
                 PanelMeasure.Reset();
                 PanelArrange.Reset();
@@ -228,6 +230,9 @@ namespace playerr
         {
             RecordDuration(RenderCallback, startedTicks);
         }
+
+        public static void RecordMotionPreparation(long startedTicks) =>
+            RecordDuration(MotionPreparation, startedTicks);
 
         public static void RecordUiHeartbeat()
         {
@@ -518,6 +523,10 @@ namespace playerr
             builder.AppendLine(
                 $"WPF Render Tier: {_renderTier >> 16} " +
                 $"(Tier={_renderTier}); ProcessRenderMode={_renderMode}");
+            builder.AppendLine();
+
+            builder.AppendLine("ПОДГОТОВКА ДВИЖЕНИЯ ДО ПЕРВОГО КАДРА");
+            builder.AppendLine(MotionPreparation.Format());
             builder.AppendLine();
 
             builder.AppendLine("КАДРЫ COMPOSITIONTARGET.RENDERING");
