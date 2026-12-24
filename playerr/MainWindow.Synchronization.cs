@@ -43,6 +43,45 @@ namespace playerr
         private int _syncIconAnimationVersion;
         private bool _syncPopupVisible;
 
+        private readonly LatestSynchronizationProgress
+            _latestSynchronizationProgress = new();
+
+        private DispatcherTimer? _syncProgressRefreshTimer;
+
+
+        private sealed class LatestSynchronizationProgress
+            : IProgress<LibrarySynchronizationProgress>
+        {
+            private readonly object _sync = new();
+            private LibrarySynchronizationProgress? _latest;
+
+            public void Report(LibrarySynchronizationProgress value)
+            {
+                lock (_sync)
+                    _latest = value;
+
+                VinylMotionDiagnostics.RecordSyncProgressReport();
+            }
+
+            public bool TryTakeLatest(
+                out LibrarySynchronizationProgress? value)
+            {
+                lock (_sync)
+                {
+                    value = _latest;
+                    _latest = null;
+                }
+
+                return value != null;
+            }
+
+            public void Clear()
+            {
+                lock (_sync)
+                    _latest = null;
+            }
+        }
+
 
         // ------------------------------------------------------------
         // ЗАПУСК И ОСТАНОВКА СИНХРОНИЗАЦИИ
@@ -127,6 +166,8 @@ namespace playerr
             _libraryReloadTimer?.Stop();
             _syncWatcherRetryTimer?.Stop();
             _syncToastTimer?.Stop();
+            _syncProgressRefreshTimer?.Stop();
+            _latestSynchronizationProgress.Clear();
             _syncToastAnimationVersion++;
 
             if (_libraryFileWatcher != null)
@@ -370,9 +411,22 @@ namespace playerr
 
                 SyncNowButton.IsEnabled = false;
 
-                var progress =
-                    new Progress<LibrarySynchronizationProgress>(
-                        UpdateLibrarySynchronizationProgress);
+                _latestSynchronizationProgress.Clear();
+
+                _syncProgressRefreshTimer ??=
+                    new DispatcherTimer(DispatcherPriority.Background)
+                    {
+                        Interval = TimeSpan.FromMilliseconds(100)
+                    };
+
+                _syncProgressRefreshTimer.Tick -=
+                    SyncProgressRefreshTimer_Tick;
+                _syncProgressRefreshTimer.Tick +=
+                    SyncProgressRefreshTimer_Tick;
+                _syncProgressRefreshTimer.Start();
+
+                IProgress<LibrarySynchronizationProgress> progress =
+                    _latestSynchronizationProgress;
 
                 LibrarySynchronizationResult result;
 
@@ -391,6 +445,18 @@ namespace playerr
                         LibrarySynchronizationResult.Failure(
                             exception.Message);
                 }
+
+                _syncProgressRefreshTimer?.Stop();
+
+                if (_latestSynchronizationProgress.TryTakeLatest(
+                    out LibrarySynchronizationProgress? finalProgress) &&
+                    finalProgress != null)
+                {
+                    UpdateLibrarySynchronizationProgress(finalProgress);
+                    VinylMotionDiagnostics.RecordSyncProgressUiUpdate();
+                }
+
+                _latestSynchronizationProgress.Clear();
 
                 if (_librarySyncShuttingDown)
                     return;
@@ -480,6 +546,9 @@ namespace playerr
             }
             finally
             {
+                _syncProgressRefreshTimer?.Stop();
+                _latestSynchronizationProgress.Clear();
+
                 if (ReferenceEquals(
                     _syncCancellation,
                     cancellationSource))
@@ -487,6 +556,23 @@ namespace playerr
                     _syncCancellation = null;
                 }
             }
+        }
+
+
+        private void SyncProgressRefreshTimer_Tick(
+            object? sender,
+            EventArgs e)
+        {
+            if (_librarySyncShuttingDown ||
+                !_latestSynchronizationProgress.TryTakeLatest(
+                    out LibrarySynchronizationProgress? progress) ||
+                progress == null)
+            {
+                return;
+            }
+
+            UpdateLibrarySynchronizationProgress(progress);
+            VinylMotionDiagnostics.RecordSyncProgressUiUpdate();
         }
 
 
