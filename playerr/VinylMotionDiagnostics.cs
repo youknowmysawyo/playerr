@@ -646,7 +646,7 @@ namespace playerr
 
             builder.AppendLine("ОТЗЫВЧИВОСТЬ UI-ПОТОКА");
             builder.AppendLine(
-                $"Пульс Dispatcher (таймер 33 мс): {FormatIntervals(_uiIntervals, _uiIntervalCount)}");
+                $"Пульс Dispatcher (таймер 33 мс, приоритет Input): {FormatIntervals(_uiIntervals, _uiIntervalCount)}");
             builder.AppendLine();
 
             builder.AppendLine("WPF LAYOUT И ТЕКСТОВЫЕ МАСКИ");
