@@ -26,6 +26,7 @@ namespace playerr
         private static readonly object Sync = new();
 
         private static int _active;
+        private static int _sessionVersion;
         private static long _startedTicks;
         private static long _completedTicks;
         private static long _lastFrameTicks;
@@ -135,8 +136,11 @@ namespace playerr
             int renderTier,
             string renderMode)
         {
+            int sessionVersion;
+
             lock (Sync)
             {
+                sessionVersion = ++_sessionVersion;
                 _direction = direction;
                 _uiThreadId = Environment.CurrentManagedThreadId;
                 _itemCountAtStart = itemCount;
@@ -178,7 +182,8 @@ namespace playerr
                 Volatile.Write(ref _active, 1);
             }
 
-            _watchdogThread = new Thread(WatchdogLoop)
+            _watchdogThread = new Thread(
+                () => WatchdogLoop(sessionVersion))
             {
                 IsBackground = true,
                 Name = "playerr vinyl motion profiler",
@@ -354,9 +359,10 @@ namespace playerr
         private static double ToMilliseconds(long ticks) =>
             ticks * 1000.0 / Stopwatch.Frequency;
 
-        private static void WatchdogLoop()
+        private static void WatchdogLoop(int sessionVersion)
         {
-            while (IsActive)
+            while (IsActive &&
+                   Volatile.Read(ref _sessionVersion) == sessionVersion)
             {
                 Thread.Sleep(100);
 
@@ -367,8 +373,11 @@ namespace playerr
 
                 lock (Sync)
                 {
-                    if (_active == 0)
+                    if (_active == 0 ||
+                        _sessionVersion != sessionVersion)
+                    {
                         return;
+                    }
 
                     long now = Stopwatch.GetTimestamp();
 
