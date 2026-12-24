@@ -125,6 +125,26 @@ namespace playerr
         private static readonly DurationMetric PlaybackTimelineUpdate = new();
         private static long _playbackTimelineHiddenSkips;
 
+        private static readonly DurationMetric OpenStopScrolling = new();
+        private static readonly DurationMetric OpenRequestArtworkRefresh = new();
+        private static readonly DurationMetric OpenHidePlaybackTimeline = new();
+        private static readonly DurationMetric OpenArtworkMotionSetup = new();
+        private static readonly DurationMetric OpenStartVinylMotion = new();
+        private static readonly DurationMetric StartMotionPanelLookup = new();
+        private static readonly DurationMetric StartMotionPanelPreparation = new();
+        private static readonly DurationMetric StartMotionStateSetup = new();
+        private static readonly DurationMetric StartMotionRenderingSubscription = new();
+
+        private static long _measureBeforeFirstFrame;
+        private static long _arrangeBeforeFirstFrame;
+        private static long _forcedLayoutBeforeFirstFrame;
+        private static long _lastMeasureStartOffsetTicks;
+        private static long _lastArrangeStartOffsetTicks;
+        private static long _lastForcedLayoutStartOffsetTicks;
+        private static bool _lastMeasureBeforeFirstFrame;
+        private static bool _lastArrangeBeforeFirstFrame;
+        private static bool _lastForcedLayoutBeforeFirstFrame;
+
         private static int _maximumPanelItemCount;
         private static int _maximumRealizedChildCount;
 
@@ -265,6 +285,26 @@ namespace playerr
                 PlaybackTimelineUpdate.Reset();
                 _playbackTimelineHiddenSkips = 0;
 
+                OpenStopScrolling.Reset();
+                OpenRequestArtworkRefresh.Reset();
+                OpenHidePlaybackTimeline.Reset();
+                OpenArtworkMotionSetup.Reset();
+                OpenStartVinylMotion.Reset();
+                StartMotionPanelLookup.Reset();
+                StartMotionPanelPreparation.Reset();
+                StartMotionStateSetup.Reset();
+                StartMotionRenderingSubscription.Reset();
+
+                _measureBeforeFirstFrame = 0;
+                _arrangeBeforeFirstFrame = 0;
+                _forcedLayoutBeforeFirstFrame = 0;
+                _lastMeasureStartOffsetTicks = 0;
+                _lastArrangeStartOffsetTicks = 0;
+                _lastForcedLayoutStartOffsetTicks = 0;
+                _lastMeasureBeforeFirstFrame = false;
+                _lastArrangeBeforeFirstFrame = false;
+                _lastForcedLayoutBeforeFirstFrame = false;
+
                 _maximumPanelItemCount = itemCount;
                 _maximumRealizedChildCount = realizedCount;
 
@@ -365,6 +405,13 @@ namespace playerr
 
                 PanelMeasure.Add(elapsed);
 
+                _lastMeasureStartOffsetTicks =
+                    Math.Max(0, startedTicks - _startedTicks);
+                _lastMeasureBeforeFirstFrame =
+                    _firstFrameTicks == 0 || startedTicks < _firstFrameTicks;
+                if (_lastMeasureBeforeFirstFrame)
+                    _measureBeforeFirstFrame++;
+
                 if (itemCount > _maximumPanelItemCount)
                     _maximumPanelItemCount = itemCount;
 
@@ -390,6 +437,13 @@ namespace playerr
 
                 PanelArrange.Add(elapsed);
 
+                _lastArrangeStartOffsetTicks =
+                    Math.Max(0, startedTicks - _startedTicks);
+                _lastArrangeBeforeFirstFrame =
+                    _firstFrameTicks == 0 || startedTicks < _firstFrameTicks;
+                if (_lastArrangeBeforeFirstFrame)
+                    _arrangeBeforeFirstFrame++;
+
                 if (itemCount > _maximumPanelItemCount)
                     _maximumPanelItemCount = itemCount;
 
@@ -413,8 +467,54 @@ namespace playerr
         public static void RecordArtworkPreloadPlanning(long startedTicks) =>
             RecordDuration(ArtworkPreloadPlanning, startedTicks);
 
-        public static void RecordForcedLayoutUpdate(long startedTicks) =>
-            RecordDuration(ForcedLayoutUpdate, startedTicks);
+        public static void RecordForcedLayoutUpdate(long startedTicks)
+        {
+            if (startedTicks == 0 || !IsActive)
+                return;
+
+            long elapsed = Stopwatch.GetTimestamp() - startedTicks;
+
+            lock (Sync)
+            {
+                if (_active == 0)
+                    return;
+
+                ForcedLayoutUpdate.Add(elapsed);
+                _lastForcedLayoutStartOffsetTicks =
+                    Math.Max(0, startedTicks - _startedTicks);
+                _lastForcedLayoutBeforeFirstFrame =
+                    _firstFrameTicks == 0 || startedTicks < _firstFrameTicks;
+                if (_lastForcedLayoutBeforeFirstFrame)
+                    _forcedLayoutBeforeFirstFrame++;
+            }
+        }
+
+        public static void RecordOpenStopScrolling(long startedTicks) =>
+            RecordDuration(OpenStopScrolling, startedTicks);
+
+        public static void RecordOpenRequestArtworkRefresh(long startedTicks) =>
+            RecordDuration(OpenRequestArtworkRefresh, startedTicks);
+
+        public static void RecordOpenHidePlaybackTimeline(long startedTicks) =>
+            RecordDuration(OpenHidePlaybackTimeline, startedTicks);
+
+        public static void RecordOpenArtworkMotionSetup(long startedTicks) =>
+            RecordDuration(OpenArtworkMotionSetup, startedTicks);
+
+        public static void RecordOpenStartVinylMotion(long startedTicks) =>
+            RecordDuration(OpenStartVinylMotion, startedTicks);
+
+        public static void RecordStartMotionPanelLookup(long startedTicks) =>
+            RecordDuration(StartMotionPanelLookup, startedTicks);
+
+        public static void RecordStartMotionPanelPreparation(long startedTicks) =>
+            RecordDuration(StartMotionPanelPreparation, startedTicks);
+
+        public static void RecordStartMotionStateSetup(long startedTicks) =>
+            RecordDuration(StartMotionStateSetup, startedTicks);
+
+        public static void RecordStartMotionRenderingSubscription(long startedTicks) =>
+            RecordDuration(StartMotionRenderingSubscription, startedTicks);
 
         public static void RecordArtworkBatch(long startedTicks) =>
             RecordDuration(ArtworkBatch, startedTicks);
@@ -724,6 +824,33 @@ namespace playerr
             builder.AppendLine("UpdatePlaybackTimeline: " + PlaybackTimelineUpdate.Format());
             builder.AppendLine(
                 $"Обновления прогресса пропущены, пока полоса скрыта: {_playbackTimelineHiddenSkips}");
+            builder.AppendLine();
+
+            builder.AppendLine("ЭТАПЫ ПОДГОТОВКИ ОТКРЫТИЯ");
+            builder.AppendLine("OpenVinyl → StopScrolling: " + OpenStopScrolling.Format());
+            builder.AppendLine("OpenVinyl → RequestVisibleArtworkRefresh: " + OpenRequestArtworkRefresh.Format());
+            builder.AppendLine("OpenVinyl → Hide playback timeline: " + OpenHidePlaybackTimeline.Format());
+            builder.AppendLine("OpenVinyl → SetArtworkMotionRendering: " + OpenArtworkMotionSetup.Format());
+            builder.AppendLine("OpenVinyl → StartVinylMotion: " + OpenStartVinylMotion.Format());
+            builder.AppendLine("StartVinylMotion → поиск ArcTrackPanel: " + StartMotionPanelLookup.Format());
+            builder.AppendLine("StartVinylMotion → подготовка смещения панели: " + StartMotionPanelPreparation.Format());
+            builder.AppendLine("StartVinylMotion → расчёт параметров движения: " + StartMotionStateSetup.Format());
+            builder.AppendLine("StartVinylMotion → подписка на Rendering: " + StartMotionRenderingSubscription.Format());
+            builder.AppendLine();
+
+            builder.AppendLine("LAYOUT ОТНОСИТЕЛЬНО ПЕРВОГО КАДРА");
+            builder.AppendLine(
+                $"MeasureOverride до первого кадра: {_measureBeforeFirstFrame}; " +
+                $"последний запуск: +{ToMilliseconds(_lastMeasureStartOffsetTicks):F2} мс; " +
+                $"до первого кадра: {(_lastMeasureBeforeFirstFrame ? "да" : "нет")}");
+            builder.AppendLine(
+                $"ArrangeOverride до первого кадра: {_arrangeBeforeFirstFrame}; " +
+                $"последний запуск: +{ToMilliseconds(_lastArrangeStartOffsetTicks):F2} мс; " +
+                $"до первого кадра: {(_lastArrangeBeforeFirstFrame ? "да" : "нет")}");
+            builder.AppendLine(
+                $"TrackList.UpdateLayout до первого кадра: {_forcedLayoutBeforeFirstFrame}; " +
+                $"последний запуск: +{ToMilliseconds(_lastForcedLayoutStartOffsetTicks):F2} мс; " +
+                $"до первого кадра: {(_lastForcedLayoutBeforeFirstFrame ? "да" : "нет")}");
             builder.AppendLine();
 
             builder.AppendLine("РЕСУРСЫ ПРОЦЕССА");
