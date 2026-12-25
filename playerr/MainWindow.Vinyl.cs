@@ -542,19 +542,10 @@ namespace playerr
 
             TrackList.ItemsSource = restoredSequence;
 
-            long layoutUpdateStarted =
-                VinylMotionDiagnostics.StartOperation();
-
-            try
-            {
-                TrackList.UpdateLayout();
-            }
-            finally
-            {
-                VinylMotionDiagnostics.RecordForcedLayoutUpdate(
-                    layoutUpdateStarted);
-            }
-
+            // ItemsSource обновляет ItemsControl и инвалидирует layout панели
+            // синхронно. Принудительный UpdateLayout здесь не нужен:
+            // смещение можно восстановить сразу, а WPF измерит и разместит
+            // новый виртуализированный диапазон перед следующим кадром.
             ArcTrackPanel? panel =
                 FindVisualChild<ArcTrackPanel>(TrackList);
 
@@ -596,6 +587,63 @@ namespace playerr
             _searchOriginSnapshot = snapshot.SearchOrigin;
             _isArtistBrowseMode = snapshot.IsArtistBrowseMode;
             CenterButtonText.Text = GetCenterButtonLabel();
+        }
+
+
+        private int GetFirstVisibleRealizedItemIndex(
+            ArcTrackPanel panel,
+            int itemCount)
+        {
+            if (itemCount <= 0 ||
+                Content is not FrameworkElement root ||
+                root.ActualWidth <= 0 ||
+                root.ActualHeight <= 0)
+            {
+                return 0;
+            }
+
+            // ArcTrackPanel рассчитывает ограниченный диапазон строк,
+            // который должен быть реализован для текущего VerticalOffset.
+            // Проверяем только его, а не все элементы библиотеки.
+            if (!panel.TryGetRealizedItemRange(
+                itemCount,
+                out int firstIndex,
+                out int lastIndex))
+            {
+                return 0;
+            }
+
+            var generator = TrackList.ItemContainerGenerator;
+
+            for (int i = firstIndex; i <= lastIndex; i++)
+            {
+                if (TrackList.Items[i] is not LibraryItem item)
+                    continue;
+
+                if (generator.ContainerFromIndex(i)
+                    is not FrameworkElement container)
+                {
+                    continue;
+                }
+
+                TextBlock? titleBlock =
+                    FindTitleTextBlock(
+                        container,
+                        item.Title);
+
+                if (titleBlock == null ||
+                    !titleBlock.IsVisible ||
+                    titleBlock.ActualWidth <= 0 ||
+                    titleBlock.ActualHeight <= 0)
+                {
+                    continue;
+                }
+
+                if (IsTitleActuallyVisible(titleBlock, root))
+                    return i;
+            }
+
+            return 0;
         }
 
 
@@ -669,7 +717,9 @@ namespace playerr
                 if (panel != null)
                 {
                     _closedListFirstVisibleIndex =
-                        GetFirstVisibleItemIndex(TrackList.Items.Count);
+                        GetFirstVisibleRealizedItemIndex(
+                            panel,
+                            TrackList.Items.Count);
 
                     _hasClosedListFirstVisibleIndex = true;
 
