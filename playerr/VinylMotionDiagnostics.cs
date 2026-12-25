@@ -72,7 +72,7 @@ namespace playerr
         private const double RenderSilenceReportMilliseconds = 1800.0;
         private const double MaximumSessionMilliseconds = 15000.0;
 
-        // Модальное окно отчёта выключено на время проверки исправления В1.
+        // Автоматически показываем отчёт после завершения движения пластинки.
         private const bool ShowAutomaticReportWindow = true;
 
         private const uint MessageBoxOk = 0x00000000;
