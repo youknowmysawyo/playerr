@@ -73,7 +73,7 @@ namespace playerr
         private const double MaximumSessionMilliseconds = 15000.0;
 
         // Модальное окно отчёта выключено на время проверки исправления В1.
-        private const bool ShowAutomaticReportWindow = false;
+        private const bool ShowAutomaticReportWindow = true;
 
         private const uint MessageBoxOk = 0x00000000;
         private const uint MessageBoxIconInformation = 0x00000040;
