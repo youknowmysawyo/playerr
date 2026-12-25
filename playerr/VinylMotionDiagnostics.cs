@@ -110,6 +110,12 @@ namespace playerr
 
         private static long[] _frameIntervals = new long[MaximumSamples];
         private static int _frameIntervalCount;
+        private static long[] _renderingTimeIntervals = new long[MaximumSamples];
+        private static int _renderingTimeIntervalCount;
+        private static long _lastRenderingTimeTicks;
+        private static bool _hasLastRenderingTime;
+        private static long _renderingTimeDuplicateCount;
+        private static long _renderingTimeBackwardsCount;
         private static long[] _uiIntervals = new long[MaximumSamples];
         private static int _uiIntervalCount;
 
@@ -274,6 +280,15 @@ namespace playerr
                     0,
                     _uiIntervals.Length);
                 _frameIntervalCount = 0;
+                Array.Clear(
+                    _renderingTimeIntervals,
+                    0,
+                    _renderingTimeIntervals.Length);
+                _renderingTimeIntervalCount = 0;
+                _lastRenderingTimeTicks = 0;
+                _hasLastRenderingTime = false;
+                _renderingTimeDuplicateCount = 0;
+                _renderingTimeBackwardsCount = 0;
                 _uiIntervalCount = 0;
 
                 MotionPreparation.Reset();
@@ -338,7 +353,7 @@ namespace playerr
             _watchdogThread.Start();
         }
 
-        public static long FrameStarted()
+        public static long FrameStarted(TimeSpan? renderingTime)
         {
             if (!IsActive)
                 return 0;
@@ -360,6 +375,41 @@ namespace playerr
                         now - _lastFrameTicks);
 
                 _lastFrameTicks = now;
+
+                if (renderingTime.HasValue)
+                {
+                    long renderingTicks = renderingTime.Value.Ticks;
+
+                    if (_hasLastRenderingTime)
+                    {
+                        long renderingDelta = renderingTicks - _lastRenderingTimeTicks;
+
+                        if (renderingDelta > 0)
+                        {
+                            long stopwatchTicks =
+                                (long)Math.Round(
+                                    (double)renderingDelta *
+                                    Stopwatch.Frequency /
+                                    TimeSpan.TicksPerSecond);
+
+                            AddSample(
+                                _renderingTimeIntervals,
+                                ref _renderingTimeIntervalCount,
+                                stopwatchTicks);
+                        }
+                        else if (renderingDelta == 0)
+                        {
+                            _renderingTimeDuplicateCount++;
+                        }
+                        else
+                        {
+                            _renderingTimeBackwardsCount++;
+                        }
+                    }
+
+                    _lastRenderingTimeTicks = renderingTicks;
+                    _hasLastRenderingTime = true;
+                }
             }
 
             return now;
@@ -823,7 +873,11 @@ namespace playerr
             builder.AppendLine(
                 $"Обработчик кадров: {RenderCallback.Format()}");
             builder.AppendLine(
-                $"Интервалы между кадрами: {FormatIntervals(_frameIntervals, _frameIntervalCount)}");
+                $"Интервалы между входами в обработчик (Stopwatch): {FormatIntervals(_frameIntervals, _frameIntervalCount)}");
+            builder.AppendLine(
+                $"Интервалы WPF RenderingTime (временная шкала анимации): {FormatIntervals(_renderingTimeIntervals, _renderingTimeIntervalCount)}; " +
+                $"повторяющихся временных меток={_renderingTimeDuplicateCount}; " +
+                $"обратных скачков времени={_renderingTimeBackwardsCount}");
             builder.AppendLine(
                 firstFrameOffsetMs >= 0
                     ? $"Первый кадр после начала движения: {firstFrameOffsetMs:F1} мс."
@@ -993,11 +1047,12 @@ namespace playerr
                 $"Частота монитора: {refreshHz:F2} Гц; " +
                 $"частота композиции DWM в конце: {composeHz:F2} Гц; " +
                 $"обновлений экрана за движение: {GetDelta(end.RefreshCount, _dwmAtStart.RefreshCount)}; " +
-                $"показано кадров: {end.FramesDisplayed}; " +
-                $"завершено кадров: {end.FramesComplete}; " +
-                $"отброшено: {end.FramesDropped}; " +
-                $"пропущено: {end.FramesMissed}; " +
-                $"поздно показано: {end.FramesLate}; " +
+                $"DWM frame ID Δ: displayed={GetDelta(end.FrameDisplayed, _dwmAtStart.FrameDisplayed)}, " +
+                $"complete={GetDelta(end.FrameComplete, _dwmAtStart.FrameComplete)}, " +
+                $"refresh-displayed={GetDelta(end.RefreshFrameDisplayed, _dwmAtStart.RefreshFrameDisplayed)}; " +
+                $"счётчики интервала: показано={end.FramesDisplayed}, " +
+                $"завершено={end.FramesComplete}, отброшено={end.FramesDropped}, " +
+                $"пропущено={end.FramesMissed}, поздно={end.FramesLate}; " +
                 $"ожидает подтверждения сейчас: {end.FramesOutstanding}.";
 
 
