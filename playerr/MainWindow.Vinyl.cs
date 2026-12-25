@@ -1021,8 +1021,13 @@ namespace playerr
             object? sender,
             EventArgs e)
         {
+            TimeSpan? renderingTime =
+                e is RenderingEventArgs renderingArgs
+                    ? renderingArgs.RenderingTime
+                    : null;
+
             long diagnosticFrame =
-                VinylMotionDiagnostics.FrameStarted();
+                VinylMotionDiagnostics.FrameStarted(renderingTime);
 
             try
             {
