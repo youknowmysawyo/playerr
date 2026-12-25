@@ -540,7 +540,27 @@ namespace playerr
                     ? snapshot.DisplayedSequence
                     : targetItems;
 
-            TrackList.ItemsSource = restoredSequence;
+            // Если последовательность и так осталась прежней, не переназначаем
+            // ItemsSource: это вызвало бы Reset и повторную реализацию строк.
+            bool sameSequence =
+                TrackList.Items.Count == restoredSequence.Count;
+
+            if (sameSequence)
+            {
+                for (int i = 0; i < restoredSequence.Count; i++)
+                {
+                    if (!ReferenceEquals(
+                        TrackList.Items[i],
+                        restoredSequence[i]))
+                    {
+                        sameSequence = false;
+                        break;
+                    }
+                }
+            }
+
+            if (!sameSequence)
+                TrackList.ItemsSource = restoredSequence;
 
             // ItemsSource обновляет ItemsControl и инвалидирует layout панели
             // синхронно. Принудительный UpdateLayout здесь не нужен:
