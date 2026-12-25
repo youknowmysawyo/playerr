@@ -89,6 +89,9 @@ namespace playerr
         private static long _firstFrameTicks;
         private static long _lastFrameTicks;
         private static long _lastUiHeartbeatTicks;
+        private static TimeSpan _gcPauseAtStart;
+        private static TimeSpan _gcPauseAtCompletion;
+        private static bool _hasGcPauseCompletionSnapshot;
 
         private static DwmTimingInfo _dwmAtStart;
         private static bool _hasDwmStartSnapshot;
@@ -257,6 +260,10 @@ namespace playerr
                 _artworkBatchRunningAtStart = artworkBatchRunning;
                 _artworkBatchRunningAtCompletion = false;
                 _hasCompletionSnapshot = false;
+
+                _gcPauseAtStart = GC.GetTotalPauseDuration();
+                _gcPauseAtCompletion = TimeSpan.Zero;
+                _hasGcPauseCompletionSnapshot = false;
 
                 _startedTicks = Stopwatch.GetTimestamp();
                 _completedTicks = 0;
@@ -647,6 +654,8 @@ namespace playerr
                 if (_active != 0 && _completedTicks == 0)
                 {
                     _completedTicks = Stopwatch.GetTimestamp();
+                    _gcPauseAtCompletion = GC.GetTotalPauseDuration();
+                    _hasGcPauseCompletionSnapshot = true;
                     _artworkBatchRunningAtCompletion = artworkBatchRunning;
                     _hasCompletionSnapshot = true;
                     _dwmAtCompletion = dwmAtCompletion;
@@ -798,6 +807,18 @@ namespace playerr
                 _firstFrameTicks == 0
                     ? -1
                     : ToMilliseconds(_firstFrameTicks - _startedTicks);
+
+            TimeSpan gcPauseAtReport = GC.GetTotalPauseDuration();
+
+            TimeSpan gcPauseDuringMotion =
+                _hasGcPauseCompletionSnapshot
+                    ? _gcPauseAtCompletion - _gcPauseAtStart
+                    : gcPauseAtReport - _gcPauseAtStart;
+
+            TimeSpan gcPauseAfterMotion =
+                _hasGcPauseCompletionSnapshot
+                    ? gcPauseAtReport - _gcPauseAtCompletion
+                    : TimeSpan.Zero;
 
             DwmTimingInfo dwmAtEnd;
             bool hasDwmEndSnapshot;
@@ -959,6 +980,23 @@ namespace playerr
                 $"TrackList.UpdateLayout до первого кадра: {_forcedLayoutBeforeFirstFrame}; " +
                 $"последний запуск: +{ToMilliseconds(_lastForcedLayoutStartOffsetTicks):F2} мс; " +
                 $"до первого кадра: {(_lastForcedLayoutBeforeFirstFrame ? "да" : "нет")}");
+            builder.AppendLine();
+
+            builder.AppendLine("ПАУЗЫ СБОРЩИКА МУСОРА (GC)");
+            if (_hasGcPauseCompletionSnapshot)
+            {
+                builder.AppendLine(
+                    $"Во время движения: {gcPauseDuringMotion.TotalMilliseconds:F2} мс");
+                builder.AppendLine(
+                    $"После движения до отчёта: {gcPauseAfterMotion.TotalMilliseconds:F2} мс");
+            }
+            else
+            {
+                builder.AppendLine(
+                    $"От начала диагностики до отчёта (движение не завершилось): {gcPauseDuringMotion.TotalMilliseconds:F2} мс");
+            }
+            builder.AppendLine(
+                "Источник: разница снимков GC.GetTotalPauseDuration(), накопительного времени пауз GC с начала процесса.");
             builder.AppendLine();
 
             builder.AppendLine("РЕСУРСЫ ПРОЦЕССА");
