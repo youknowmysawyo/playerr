@@ -35,6 +35,48 @@ namespace playerr
         // при первом полном открытии пластинки после запуска приложения.
         private readonly VinylDisplayCapture _vinylDisplayCapture = new();
 
+        // Сравнительный тест: на первом открытии убрать только отрисовку
+        // списка, сохранив саму пластинку и параметры её движения.
+        private const bool VinylTrackListRenderIsolationTestEnabled = true;
+        private bool _vinylDisplayCaptureTestHidTrackList;
+        private Visibility _vinylDisplayCaptureTestPreviousTrackListVisibility;
+        private bool _vinylDisplayCaptureTestPreviousTrackListHitTest;
+
+        private bool BeginVinylDisplayCaptureTrackListIsolationTest()
+        {
+            if (!VinylTrackListRenderIsolationTestEnabled ||
+                _vinylDisplayCaptureTestHidTrackList)
+            {
+                return false;
+            }
+
+            _vinylDisplayCaptureTestPreviousTrackListVisibility =
+                TrackList.Visibility;
+
+            _vinylDisplayCaptureTestPreviousTrackListHitTest =
+                TrackList.IsHitTestVisible;
+
+            TrackList.IsHitTestVisible = false;
+            TrackList.Visibility = Visibility.Hidden;
+            _vinylDisplayCaptureTestHidTrackList = true;
+
+            return true;
+        }
+
+        private void RestoreVinylDisplayCaptureTrackList()
+        {
+            if (!_vinylDisplayCaptureTestHidTrackList)
+                return;
+
+            TrackList.Visibility =
+                _vinylDisplayCaptureTestPreviousTrackListVisibility;
+
+            TrackList.IsHitTestVisible =
+                _vinylDisplayCaptureTestPreviousTrackListHitTest;
+
+            _vinylDisplayCaptureTestHidTrackList = false;
+        }
+
         private void BeginVinylMotionDiagnostics(string direction)
         {
             if (!VinylMotionDiagnosticsEnabled)
@@ -790,7 +832,8 @@ namespace playerr
                    (Math.PI * VinylRollRadius);
         }
 
-        private void StartVinylDisplayCapture()
+        private void StartVinylDisplayCapture(
+            bool trackListHiddenForIsolationTest)
         {
             if (MainRootGrid == null ||
                 VinylPanel == null ||
@@ -799,7 +842,9 @@ namespace playerr
             {
                 _vinylDisplayCapture.StartFirstOpening(
                     0, 0, 0, 0,
-                    "WPF-геометрия окна ещё не готова.");
+                    "WPF-геометрия окна ещё не готова.",
+                    trackListHiddenForIsolationTest:
+                        trackListHiddenForIsolationTest);
                 return;
             }
 
@@ -867,13 +912,17 @@ namespace playerr
                     left,
                     top,
                     right - left,
-                    bottom - top);
+                    bottom - top,
+                    trackListHiddenForIsolationTest:
+                        trackListHiddenForIsolationTest);
             }
             catch (Exception exception)
             {
                 _vinylDisplayCapture.StartFirstOpening(
                     0, 0, 0, 0,
-                    exception.ToString());
+                    exception.ToString(),
+                    trackListHiddenForIsolationTest:
+                        trackListHiddenForIsolationTest);
             }
         }
 
@@ -1133,7 +1182,13 @@ namespace playerr
             _vinylMotionRunning = true;
 
             if (opening && startsFullyHidden)
-                StartVinylDisplayCapture();
+            {
+                bool trackListHiddenForIsolationTest =
+                    BeginVinylDisplayCaptureTrackListIsolationTest();
+
+                StartVinylDisplayCapture(
+                    trackListHiddenForIsolationTest);
+            }
 
             long renderingSubscriptionStarted =
                 VinylMotionDiagnostics.StartOperation();
@@ -1338,6 +1393,7 @@ namespace playerr
         private void CompleteVinylMotion()
         {
             _vinylDisplayCapture.StopAfterMotion();
+            RestoreVinylDisplayCaptureTrackList();
             StopVinylMotion();
             _isVinylAnimating = false;
             _isVinylOpen = _vinylMotionOpening;

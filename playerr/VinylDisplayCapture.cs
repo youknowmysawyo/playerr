@@ -68,6 +68,7 @@ namespace playerr
             public int Width { get; init; }
             public int Height { get; init; }
             public string? CropWarning { get; init; }
+            public bool TrackListHiddenForIsolationTest { get; init; }
         }
 
         private sealed class PendingImage
@@ -138,7 +139,8 @@ namespace playerr
             int screenTop,
             int width,
             int height,
-            string? cropWarning = null)
+            string? cropWarning = null,
+            bool trackListHiddenForIsolationTest = false)
         {
             if (Volatile.Read(ref _disposed) != 0 ||
                 Interlocked.CompareExchange(ref _requestCreated, 1, 0) != 0)
@@ -154,7 +156,9 @@ namespace playerr
                     ScreenTop = screenTop,
                     Width = width,
                     Height = height,
-                    CropWarning = cropWarning
+                    CropWarning = cropWarning,
+                    TrackListHiddenForIsolationTest =
+                        trackListHiddenForIsolationTest
                 };
             }
 
@@ -911,6 +915,11 @@ namespace playerr
             builder.AppendLine(
                 $"Область захвата: экран X={request.ScreenLeft}, Y={request.ScreenTop}, " +
                 $"ширина={request.Width}, высота={request.Height} пикселей");
+            builder.AppendLine(
+                "Изоляция отрисовки TrackList: " +
+                (request.TrackListHiddenForIsolationTest
+                    ? "включена — на время движения Visibility.Hidden; список сохраняет место в разметке."
+                    : "выключена."));
             builder.AppendLine();
             builder.AppendLine("ОБНОВЛЕНИЯ ЭКРАНА");
             builder.AppendLine("Desktop image updates: " + statistics.DesktopUpdates);
