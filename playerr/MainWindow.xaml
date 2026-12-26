@@ -519,7 +519,13 @@
 
                 <Grid Width="410"
                       Height="410"
-                      ClipToBounds="True">
+                      ClipToBounds="True"
+                      Visibility="{Binding Visibility, ElementName=AlbumCoverImage}"
+                      Opacity="{Binding Opacity, ElementName=AlbumCoverImage}"
+                      RenderOptions.BitmapScalingMode="Linear">
+                    <Grid.CacheMode>
+                        <BitmapCache RenderAtScale="1"/>
+                    </Grid.CacheMode>
                     <Grid.Clip>
                         <EllipseGeometry Center="205,205"
                                          RadiusX="205"
@@ -527,9 +533,8 @@
                     </Grid.Clip>
 
                     <Image Source="{Binding Source, ElementName=AlbumCoverImage}"
-                           Visibility="{Binding Visibility, ElementName=AlbumCoverImage}"
-                           Opacity="{Binding Opacity, ElementName=AlbumCoverImage}"
                            Stretch="UniformToFill"
+                           RenderOptions.BitmapScalingMode="Linear"
                            SnapsToDevicePixels="True"
                            IsHitTestVisible="False"/>
                 </Grid>
