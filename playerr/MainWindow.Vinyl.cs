@@ -31,6 +31,10 @@ namespace playerr
         private static readonly bool VinylMotionDiagnosticsEnabled = false;
         private DispatcherTimer? _vinylMotionDiagnosticsHeartbeatTimer;
 
+        // Временный захват фактических обновлений изображения монитора
+        // при первом полном открытии пластинки после запуска приложения.
+        private readonly VinylDisplayCapture _vinylDisplayCapture = new();
+
         private void BeginVinylMotionDiagnostics(string direction)
         {
             if (!VinylMotionDiagnosticsEnabled)
@@ -786,6 +790,93 @@ namespace playerr
                    (Math.PI * VinylRollRadius);
         }
 
+        private void StartVinylDisplayCapture()
+        {
+            if (MainRootGrid == null ||
+                VinylPanel == null ||
+                MainRootGrid.ActualWidth <= 0 ||
+                MainRootGrid.ActualHeight <= 0)
+            {
+                _vinylDisplayCapture.StartFirstOpening(
+                    0, 0, 0, 0,
+                    "WPF-геометрия окна ещё не готова.");
+                return;
+            }
+
+            Rect captureBounds;
+
+            try
+            {
+                Rect currentPanelBounds =
+                    VinylPanel.TransformToAncestor(MainRootGrid)
+                        .TransformBounds(
+                            new Rect(
+                                0,
+                                0,
+                                VinylPanel.ActualWidth,
+                                VinylPanel.ActualHeight));
+
+                Rect finalPanelBounds = currentPanelBounds;
+                finalPanelBounds.Offset(
+                    _vinylTargetX - VinylTransform.X,
+                    0);
+
+                captureBounds =
+                    Rect.Union(currentPanelBounds, finalPanelBounds);
+
+                captureBounds.Intersect(
+                    new Rect(
+                        0,
+                        0,
+                        MainRootGrid.ActualWidth,
+                        MainRootGrid.ActualHeight));
+
+                if (captureBounds.IsEmpty ||
+                    captureBounds.Width <= 0 ||
+                    captureBounds.Height <= 0)
+                {
+                    throw new InvalidOperationException(
+                        "Не удалось определить видимую область движения пластинки.");
+                }
+            }
+            catch
+            {
+                // Резервная область ограничена левой частью окна, чтобы
+                // диагностическая запись не захватывала весь рабочий стол.
+                captureBounds = new Rect(
+                    0,
+                    0,
+                    Math.Min(700.0, MainRootGrid.ActualWidth),
+                    MainRootGrid.ActualHeight);
+            }
+
+            try
+            {
+                Point screenTopLeft =
+                    MainRootGrid.PointToScreen(captureBounds.TopLeft);
+
+                Point screenBottomRight =
+                    MainRootGrid.PointToScreen(captureBounds.BottomRight);
+
+                int left = (int)Math.Floor(screenTopLeft.X);
+                int top = (int)Math.Floor(screenTopLeft.Y);
+                int right = (int)Math.Ceiling(screenBottomRight.X);
+                int bottom = (int)Math.Ceiling(screenBottomRight.Y);
+
+                _vinylDisplayCapture.StartFirstOpening(
+                    left,
+                    top,
+                    right - left,
+                    bottom - top);
+            }
+            catch (Exception exception)
+            {
+                _vinylDisplayCapture.StartFirstOpening(
+                    0, 0, 0, 0,
+                    exception.ToString());
+            }
+        }
+
         private void StopVinylMotion()
         {
             if (!_vinylMotionRunning)
@@ -1041,6 +1132,9 @@ namespace playerr
 
             _vinylMotionRunning = true;
 
+            if (opening && startsFullyHidden)
+                StartVinylDisplayCapture();
+
             long renderingSubscriptionStarted =
                 VinylMotionDiagnostics.StartOperation();
             CompositionTarget.Rendering += VinylMotion_Rendering;
@@ -1243,6 +1337,7 @@ namespace playerr
 
         private void CompleteVinylMotion()
         {
+            _vinylDisplayCapture.StopAfterMotion();
             StopVinylMotion();
             _isVinylAnimating = false;
             _isVinylOpen = _vinylMotionOpening;

@@ -44,6 +44,11 @@ namespace playerr
                 InputManager.Current.PreProcessInput += InputManager_PreProcessInput;
                 _inputManagerHooked = true;
             }
+
+            // DXGI-устройство подготавливается в фоне заранее, до первой
+            // анимации, чтобы инициализация захвата не отняла её первые кадры.
+            _vinylDisplayCapture.Initialize(
+                new WindowInteropHelper(this).Handle);
         }
 
         private void InputManager_PreProcessInput(
@@ -217,6 +222,7 @@ namespace playerr
 
             StopScrolling();
             StopVinylMotion();
+            _vinylDisplayCapture.Dispose();
             DisposePlayback();
 
             base.OnClosed(e);
