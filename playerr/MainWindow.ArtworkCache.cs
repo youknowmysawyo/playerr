@@ -89,6 +89,9 @@ namespace playerr
 
         private void SetArtworkMotionRendering(bool motionActive)
         {
+            if (_artworkMotionRenderingActive == motionActive)
+                return;
+
             _artworkMotionRenderingActive = motionActive;
             ApplyArtworkMotionRendering();
         }
@@ -145,11 +148,11 @@ namespace playerr
                 if (artworkImage == null)
                     continue;
 
-                RenderOptions.SetBitmapScalingMode(
-                    artworkImage,
-                    scalingMode);
-
-                if (VisualTreeHelper.GetParent(artworkImage) is UIElement imageGrid)
+                // Image всегда остаётся HighQuality: её размер 76×76 не
+                // анимируется. Меняется только режим кэшируемой Grid,
+                // которая движется и масштабируется вместе со строкой.
+                if (VisualTreeHelper.GetParent(artworkImage) is UIElement imageGrid &&
+                    RenderOptions.GetBitmapScalingMode(imageGrid) != scalingMode)
                 {
                     RenderOptions.SetBitmapScalingMode(
                         imageGrid,
@@ -328,9 +331,11 @@ namespace playerr
                     firstRealizedIndex,
                     lastRealizedIndex);
 
-            // Новые виртуализированные строки получают подходящий режим
-            // масштабирования после изменения реализованного диапазона.
-            ApplyArtworkMotionRendering();
+            // Новые строки уже имеют HighQuality из XAML. Во время движения
+            // переключаем только те кэши Grid, которые реально появились
+            // или ещё не получили Linear.
+            if (_artworkMotionRenderingActive)
+                ApplyArtworkMotionRendering();
 
             _lastArtworkFirstRealizedIndex = firstRealizedIndex;
             _lastArtworkLastRealizedIndex = lastRealizedIndex;
