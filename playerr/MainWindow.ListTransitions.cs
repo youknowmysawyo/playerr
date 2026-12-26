@@ -614,7 +614,6 @@ namespace playerr
 
                             CenterRotation.Angle = 0;
 
-                            CenterButtonText.Text = GetCenterButtonLabel();
                         }
                     }
                 }

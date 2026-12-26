@@ -61,7 +61,6 @@ namespace playerr
         private string _diagPrevSearchArtistId = string.Empty;
         private string _diagPrevAppliedQuery = string.Empty;
         private string _diagPrevPendingQuery = string.Empty;
-        private string _diagPrevCenterText = string.Empty;
         private string _diagPrevSearchText = string.Empty;
         private int _diagPrevDisplayedCount = -1;
         private int _diagPrevTracksCount = -1;
@@ -224,7 +223,6 @@ namespace playerr
             _diagPrevSearchArtistId = _searchArtistId ?? string.Empty;
             _diagPrevAppliedQuery = _lastAppliedSearchQuery;
             _diagPrevPendingQuery = _pendingSearchQuery;
-            _diagPrevCenterText = CenterButtonText.Text;
             _diagPrevSearchText = SearchTextBox.Text;
             _diagPrevDisplayedCount = TrackList.Items.Count;
             _diagPrevTracksCount = _tracks.Count;
@@ -260,7 +258,6 @@ namespace playerr
             DiagText("searchArtistId", _searchArtistId, ref _diagPrevSearchArtistId);
             DiagText("appliedQuery", _lastAppliedSearchQuery, ref _diagPrevAppliedQuery);
             DiagText("pendingQuery", _pendingSearchQuery, ref _diagPrevPendingQuery);
-            DiagText("centerText", CenterButtonText.Text, ref _diagPrevCenterText);
             DiagText("searchText", SearchTextBox.Text, ref _diagPrevSearchText);
 
             DiagCount("displayedItems", TrackList.Items.Count, ref _diagPrevDisplayedCount);

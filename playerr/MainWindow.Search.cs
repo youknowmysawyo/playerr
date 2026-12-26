@@ -949,7 +949,6 @@ namespace playerr
             _pendingSearchQuery = string.Empty;
             _lastAppliedSearchQuery = string.Empty;
             _searchClosingWithVinyl = false;
-            CenterButtonText.Text = GetCenterButtonLabel();
         }
 
         private async Task RestoreSearchOriginAsync()
@@ -1008,7 +1007,6 @@ namespace playerr
             _searchAlbumResults.Clear();
             _searchTrackListOffset = 0;
             _searchAlbumListOffset = 0;
-            CenterButtonText.Text = GetCenterButtonLabel();
         }
 
         private static bool AreSearchItemListsEquivalent(

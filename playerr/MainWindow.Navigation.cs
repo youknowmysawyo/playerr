@@ -525,7 +525,6 @@ namespace playerr
                 }
             }
 
-            CenterButtonText.Text = GetCenterButtonLabel();
         }
 
         private string GetCenterButtonLabel()
