@@ -4,6 +4,7 @@ using SharpDX.Direct3D11;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
@@ -56,6 +57,8 @@ namespace playerr
         private int _textureWidth;
         private int _textureHeight;
         private string _outputRotation = "не определён";
+        private double _outputRefreshRateHz;
+        private double _outputRefreshIntervalMilliseconds;
 
         private sealed class CaptureRequest
         {
@@ -99,6 +102,10 @@ namespace playerr
             public long LastPresentQpc;
             public long FirstArrivalQpc;
             public long LastArrivalQpc;
+            public long EstimatedRefreshSlots;
+            public long EstimatedUnchangedRefreshes;
+            public int MaximumRefreshSlots;
+            public long PngSaved;
             public bool HardLimitReached;
             public readonly List<double> PresentIntervalsMilliseconds = new();
             public readonly List<double> CaptureLagMilliseconds = new();
@@ -295,6 +302,21 @@ namespace playerr
                             duplicateDescription.ModeDescription.Width;
                         _textureHeight =
                             duplicateDescription.ModeDescription.Height;
+
+                        Rational refreshRate =
+                            duplicateDescription.ModeDescription.RefreshRate;
+
+                        _outputRefreshRateHz =
+                            refreshRate.Denominator > 0
+                                ? (double)refreshRate.Numerator /
+                                  refreshRate.Denominator
+                                : 0;
+
+                        _outputRefreshIntervalMilliseconds =
+                            _outputRefreshRateHz > 0
+                                ? 1000.0 / _outputRefreshRateHz
+                                : 0;
+
                         _outputRotation =
                             duplicateDescription.Rotation.ToString();
 
@@ -405,7 +427,8 @@ namespace playerr
             {
                 csv.WriteLine(
                     "frame_index,last_present_qpc,arrival_qpc,interval_ms," +
-                    "capture_lag_ms,accumulated_frames,identical_to_previous," +
+                    "capture_lag_ms,accumulated_frames,estimated_refresh_slots," +
+                    "estimated_unchanged_refreshes,identical_to_previous," +
                     "image_file,protected_content_masked_out,rects_coalesced");
 
                 if (errors.Count == 0)
@@ -616,6 +639,27 @@ namespace playerr
 
                         previousPresentQpc = presentQpc;
 
+                        int estimatedRefreshSlots = 1;
+
+                        if (intervalMilliseconds > 0 &&
+                            _outputRefreshIntervalMilliseconds > 0)
+                        {
+                            estimatedRefreshSlots = Math.Max(
+                                1,
+                                (int)Math.Round(
+                                    intervalMilliseconds /
+                                    _outputRefreshIntervalMilliseconds));
+
+                            statistics.EstimatedRefreshSlots +=
+                                estimatedRefreshSlots;
+                            statistics.EstimatedUnchangedRefreshes +=
+                                Math.Max(0, estimatedRefreshSlots - 1);
+                            statistics.MaximumRefreshSlots =
+                                Math.Max(
+                                    statistics.MaximumRefreshSlots,
+                                    estimatedRefreshSlots);
+                        }
+
                         statistics.AccumulatedFrameEvents +=
                             frameInfo.AccumulatedFrames;
 
@@ -626,9 +670,6 @@ namespace playerr
                             Math.Max(
                                 statistics.MaximumAccumulatedFrames,
                                 frameInfo.AccumulatedFrames);
-
-                        if (frameInfo.AccumulatedFrames > 1)
-                            statistics.ProtectedContentFrames += 0;
 
                         if (frameInfo.ProtectedContentMaskedOut == true)
                             statistics.ProtectedContentFrames++;
@@ -742,6 +783,8 @@ namespace playerr
                                 intervalMilliseconds.ToString("F4", CultureInfo.InvariantCulture),
                                 captureLagMilliseconds.ToString("F4", CultureInfo.InvariantCulture),
                                 frameInfo.AccumulatedFrames.ToString(CultureInfo.InvariantCulture),
+                                estimatedRefreshSlots.ToString(CultureInfo.InvariantCulture),
+                                Math.Max(0, estimatedRefreshSlots - 1).ToString(CultureInfo.InvariantCulture),
                                 identicalToPrevious ? "true" : "false",
                                 imageFile,
                                 frameInfo.ProtectedContentMaskedOut == true ? "true" : "false",
@@ -852,6 +895,19 @@ namespace playerr
             builder.AppendLine(
                 $"DXGI-поверхность: {_textureWidth}×{_textureHeight}; поворот={_outputRotation}");
             builder.AppendLine(
+                "Номинальная частота выхода: " +
+                (_outputRefreshRateHz > 0
+                    ? _outputRefreshRateHz.ToString("F3", CultureInfo.InvariantCulture) + " Гц"
+                    : "не определена"));
+            builder.AppendLine(
+                "Интервал обновления по номинальной частоте: " +
+                (_outputRefreshIntervalMilliseconds > 0
+                    ? _outputRefreshIntervalMilliseconds.ToString("F3", CultureInfo.InvariantCulture) + " мс"
+                    : "не определён"));
+            builder.AppendLine(
+                "Оценка неизменившихся обновлений: число интервалов LastPresentTime / номинальный период минус один; " +
+                "это оценка, а не прямой счётчик физических VBlank.");
+            builder.AppendLine(
                 $"Область захвата: экран X={request.ScreenLeft}, Y={request.ScreenTop}, " +
                 $"ширина={request.Width}, высота={request.Height} пикселей");
             builder.AppendLine();
@@ -863,6 +919,14 @@ namespace playerr
             builder.AppendLine("Capture arrival lag: " +
                                FormatStatistics(statistics.CaptureLagMilliseconds));
             builder.AppendLine("Backwards QPC timestamps: " + statistics.BackwardsTimestampCount);
+            builder.AppendLine(
+                "Estimated refresh slots (sum): " + statistics.EstimatedRefreshSlots);
+            builder.AppendLine(
+                "Estimated unchanged refresh slots (sum): " +
+                statistics.EstimatedUnchangedRefreshes);
+            builder.AppendLine(
+                "Maximum estimated refresh slots between image updates: " +
+                statistics.MaximumRefreshSlots);
             builder.AppendLine();
             builder.AppendLine("PIXEL COMPARISON");
             builder.AppendLine("Identical crop images to previous frame: " + statistics.IdenticalCropImages);
