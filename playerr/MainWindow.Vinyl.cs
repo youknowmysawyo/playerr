@@ -306,7 +306,7 @@ namespace playerr
             List<LibraryItem> displayedItems = GetDisplayedItems();
 
             if (!cloneForPresentation)
-                return displayedItems.ToList();
+                return displayedItems;
 
             return displayedItems
                 .Select(item =>
