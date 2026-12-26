@@ -1136,6 +1136,11 @@ namespace playerr
                 $"движение завершено: {(_completedTicks != 0 ? "да" : "нет")}.");
 
             builder.AppendLine(
+                "Источник: координаты и угол WPF Transform после каждого обработчика " +
+                "CompositionTarget.Rendering; единицы — WPF DIP. Это не захват " +
+                "физических пикселей монитора.");
+
+            builder.AppendLine(
                 "Начальные 120 мс: " +
                 FormatVisualMotionWindow(
                     motionStartTicks,
