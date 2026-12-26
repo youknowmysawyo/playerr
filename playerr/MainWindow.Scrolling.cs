@@ -20,7 +20,6 @@ namespace playerr
     public partial class MainWindow
     {
         private bool _closeBrakeUsesExponential = false;
-        private long _lastScrollStoppedAtTicks;
         private double _closeBrakeRate = 0.0;
 
         private const double CloseBrakeProjectionFriction = 8.0;
@@ -59,17 +58,11 @@ namespace playerr
             _lastScrollTime = DateTime.Now;
             _renderingScrollActive = true;
 
-            long artworkSetupStarted =
-                ScrollStartupDiagnostics.StartOperation();
-
             SetArtworkMotionRendering(true);
-
-            ScrollStartupDiagnostics.RecordArtworkSetup(
-                artworkSetupStarted);
 
             // Запускаем периодическую проверку только на время прокрутки.
             // Она сравнивает диапазон, а не перестраивает весь список.
-            RequestVisibleArtworkRefresh();
+            RequestVisibleArtworkRefresh(invalidateRealizedRange: false);
 
             CompositionTarget.Rendering += Scroll_Rendering;
         }
@@ -104,26 +97,6 @@ namespace playerr
 
             if (steps == 0)
                 return;
-
-            // Одноразово измеряем первые кадры после достаточно долгого простоя.
-            // Диагностика отключается сама после первых 12 событий Rendering.
-            if (!_renderingScrollActive)
-            {
-                int realizedCount =
-                    panel.TryGetRealizedItemRange(
-                        list.Items.Count,
-                        out int firstRealizedIndex,
-                        out int lastRealizedIndex)
-                            ? lastRealizedIndex - firstRealizedIndex + 1
-                            : 0;
-
-                ScrollStartupDiagnostics.TryBeginAfterIdle(
-                    _lastScrollStoppedAtTicks,
-                    list.Items.Count,
-                    realizedCount,
-                    _visibleArtworkPreloadWorkerRunning,
-                    _visibleArtworkRefreshTimer?.IsEnabled == true);
-            }
 
             DateTime now = DateTime.Now;
 
@@ -221,11 +194,6 @@ namespace playerr
             object? sender,
             EventArgs e)
         {
-            ScrollStartupDiagnostics.RecordFrame(
-                (e as RenderingEventArgs)?.RenderingTime,
-                _visibleArtworkPreloadWorkerRunning,
-                _visibleArtworkRefreshTimer?.IsEnabled == true);
-
             ItemsControl list = ActiveList;
 
             var panel = FindVisualChild<ArcTrackPanel>(list);
@@ -581,8 +549,6 @@ namespace playerr
 
         private void StopScrolling()
         {
-            bool wasActive = _renderingScrollActive;
-
             CompositionTarget.Rendering -= Scroll_Rendering;
 
             _renderingScrollActive = false;
@@ -593,26 +559,8 @@ namespace playerr
             _closeBrakeUsesExponential = false;
             _closeBrakeRate = 0.0;
 
-            RequestVisibleArtworkRefresh();
+            RequestVisibleArtworkRefresh(invalidateRealizedRange: false);
 
-            if (wasActive)
-            {
-                _lastScrollStoppedAtTicks =
-                    ScrollStartupDiagnostics.GetTimestamp();
-
-                string? report =
-                    ScrollStartupDiagnostics.FinishAndGetReport();
-
-                if (report != null)
-                {
-                    MessageBox.Show(
-                        this,
-                        report,
-                        "playerr — первые кадры прокрутки после простоя",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Information);
-                }
-            }
         }
     }
 }
