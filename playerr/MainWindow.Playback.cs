@@ -411,7 +411,10 @@ namespace playerr
                          _currentArtworkContentHash,
                          StringComparison.OrdinalIgnoreCase));
 
-                if (!artworkIsAlreadyDisplayed)
+                // Главная обложка не должна показывать уменьшенную миниатюру
+                // из списка. Предпросмотр разрешён только в полном разрешении.
+                if (!artworkIsAlreadyDisplayed &&
+                    !cachedArtwork.IsThumbnail)
                 {
                     previousArtworkSource = AlbumCoverImage.Source;
                     previousArtworkVisibility = AlbumCoverImage.Visibility;
@@ -867,10 +870,9 @@ namespace playerr
                     _currentArtworkContentHash);
             }
 
-            // Миниатюра нужна для мгновенного предпросмотра в момент
-            // выбора строки. Для большой обложки отдельно загружаем
-            // исходное качество и заменяем миниатюру, даже если SHA-256
-            // совпадает с уже показанным изображением.
+            // Если результат взят из кеша миниатюр списка, сначала
+            // загружаем главную обложку в полном разрешении. Миниатюру
+            // на большой обложке не показываем даже временно.
             bool currentCoverAlreadyHasFullResolution =
                 !string.IsNullOrWhiteSpace(result.ContentHash) &&
                 string.Equals(
@@ -887,15 +889,15 @@ namespace playerr
                         filePath,
                         currentContentHash: null);
 
-                if (fullResolutionResult.HasEmbeddedArtwork &&
-                    fullResolutionResult.Image != null)
-                {
-                    PresentTrackArtworkWhenSafe(
-                        fullResolutionResult,
-                        requestVersion,
-                        allowSameContentHashReplacement: true);
-                    return;
-                }
+                // Показываем только результат полной загрузки.
+                // Если она не удалась, ApplyTrackArtworkResult покажет
+                // штатную заглушку, но низкокачественная миниатюра
+                // не будет выведена на главную обложку.
+                PresentTrackArtworkWhenSafe(
+                    fullResolutionResult,
+                    requestVersion,
+                    allowSameContentHashReplacement: true);
+                return;
             }
 
             PresentTrackArtworkWhenSafe(
@@ -912,6 +914,11 @@ namespace playerr
             // При быстром переключении старый запрос не имеет права
             // перезаписывать изображение уже запущенной композиции.
             if (requestVersion != _artworkRequestVersion)
+                return;
+
+            // Большая обложка главного экрана всегда использует полное
+            // разрешение; миниатюры допустимы только внутри списка.
+            if (result.IsThumbnail)
                 return;
 
             bool hasSameContent =
