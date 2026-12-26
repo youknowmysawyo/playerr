@@ -45,6 +45,7 @@ namespace playerr
         private int _requestCreated;
         private int _disposed;
         private long _stopAfterQpc;
+        private Action<string>? _showSummary;
         private readonly ConcurrentQueue<WpfRenderingSample> _wpfRenderingSamples = new();
         private long _wpfRenderingFrameIndex;
 
@@ -151,8 +152,11 @@ namespace playerr
             public readonly List<double> WpfVinylPositionSteps = new();
         }
 
-        public void Initialize(IntPtr windowHandle)
+        public void Initialize(
+            IntPtr windowHandle,
+            Action<string> showSummary)
         {
+            ArgumentNullException.ThrowIfNull(showSummary);
             if (windowHandle == IntPtr.Zero ||
                 Interlocked.CompareExchange(ref _initializeCalled, 1, 0) != 0 ||
                 Volatile.Read(ref _disposed) != 0)
@@ -161,6 +165,7 @@ namespace playerr
             }
 
             _windowHandle = windowHandle;
+            _showSummary = showSummary;
 
             _captureThread = new Thread(CaptureThreadMain)
             {
@@ -307,7 +312,7 @@ namespace playerr
             }
             catch (Exception exception)
             {
-                TryWriteFailureArchive(exception);
+                TryShowFailureSummary(exception);
             }
             finally
             {
@@ -547,11 +552,6 @@ namespace playerr
                     captureFinishedQpc,
                     captureStopReason);
 
-            File.WriteAllText(
-                Path.Combine(sessionDirectory, "summary.txt"),
-                summary,
-                new UTF8Encoding(false));
-
             if (errors.Count > 0)
             {
                 File.WriteAllLines(
@@ -560,16 +560,8 @@ namespace playerr
                     new UTF8Encoding(false));
             }
 
-            // Короткая сводка доступна отдельно от ZIP с PNG-кадрами:
-            // пользователю достаточно скопировать этот небольшой TXT в чат.
-            File.WriteAllText(
-                Path.Combine(
-                    diagnosticsRoot,
-                    "vinyl-display-capture-summary.txt"),
-                summary,
-                new UTF8Encoding(false));
-
             CreateArchive(sessionDirectory, diagnosticsRoot);
+            PublishSummary(summary);
         }
 
         private void CaptureFrames(
@@ -1256,22 +1248,24 @@ namespace playerr
             }
         }
 
-        private void TryWriteFailureArchive(Exception exception)
+        private void PublishSummary(string summary)
         {
             try
             {
-                string root = GetDiagnosticsRoot();
-                Directory.CreateDirectory(root);
-
-                File.WriteAllText(
-                    Path.Combine(root, "vinyl-display-capture-error.txt"),
-                    "Не удалось сформировать архив захвата.\n\n" + exception,
-                    new UTF8Encoding(false));
+                _showSummary?.Invoke(summary);
             }
             catch
             {
-                // Диагностическая запись не должна влиять на завершение плеера.
+                // Ошибка показа диагностического окна не должна влиять на плеер.
             }
+        }
+
+        private void TryShowFailureSummary(Exception exception)
+        {
+            PublishSummary(
+                "playerr — ошибка диагностики движения пластинки\n\n" +
+                "Не удалось завершить захват изображения монитора.\n\n" +
+                exception);
         }
 
         private static string GetDiagnosticsRoot()
