@@ -45,118 +45,6 @@ namespace playerr
                 _inputManagerHooked = true;
             }
 
-            // DXGI-устройство подготавливается в фоне заранее, до первой
-            // анимации, чтобы инициализация захвата не отняла её первые кадры.
-            _vinylDisplayCapture.Initialize(
-                new WindowInteropHelper(this).Handle,
-                ShowVinylDisplayCaptureSummary);
-        }
-
-        private void ShowVinylDisplayCaptureSummary(string summary)
-        {
-            if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
-                return;
-
-            Dispatcher.BeginInvoke(
-                DispatcherPriority.Normal,
-                new Action(() =>
-                {
-                    if (!IsLoaded || !IsVisible || Dispatcher.HasShutdownStarted)
-                        return;
-
-                    var dialog = new Window
-                    {
-                        Title = "playerr — диагностика движения пластинки",
-                        Owner = this,
-                        WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                        Width = 900,
-                        Height = 700,
-                        MinWidth = 640,
-                        MinHeight = 420,
-                        ResizeMode = ResizeMode.CanResize,
-                        ShowInTaskbar = false,
-                        Background = new SolidColorBrush(Color.FromRgb(25, 25, 28)),
-                        Foreground = new SolidColorBrush(Color.FromRgb(235, 235, 238))
-                    };
-
-                    var root = new Grid
-                    {
-                        Margin = new Thickness(14)
-                    };
-                    root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-                    root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-                    var output = new TextBox
-                    {
-                        Text = summary,
-                        IsReadOnly = true,
-                        AcceptsReturn = true,
-                        AcceptsTab = true,
-                        TextWrapping = TextWrapping.NoWrap,
-                        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                        HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-                        FontFamily = new FontFamily("Consolas"),
-                        FontSize = 13,
-                        Padding = new Thickness(12),
-                        Background = new SolidColorBrush(Color.FromRgb(17, 17, 19)),
-                        Foreground = new SolidColorBrush(Color.FromRgb(225, 225, 230)),
-                        BorderBrush = new SolidColorBrush(Color.FromRgb(67, 67, 74)),
-                        BorderThickness = new Thickness(1)
-                    };
-                    Grid.SetRow(output, 0);
-                    root.Children.Add(output);
-
-                    var buttons = new StackPanel
-                    {
-                        Orientation = Orientation.Horizontal,
-                        HorizontalAlignment = HorizontalAlignment.Right,
-                        Margin = new Thickness(0, 12, 0, 0)
-                    };
-
-                    var copyButton = new Button
-                    {
-                        Content = "Копировать всё",
-                        MinWidth = 150,
-                        Height = 34,
-                        Margin = new Thickness(0, 0, 8, 0),
-                        Padding = new Thickness(12, 4, 12, 4)
-                    };
-                    copyButton.Click += (_, _) =>
-                    {
-                        try
-                        {
-                            Clipboard.SetText(output.Text);
-                            copyButton.Content = "Скопировано";
-                        }
-                        catch (Exception exception)
-                        {
-                            MessageBox.Show(
-                                dialog,
-                                "Не удалось скопировать текст.\n\n" + exception.Message,
-                                "playerr",
-                                MessageBoxButton.OK,
-                                MessageBoxImage.Warning);
-                        }
-                    };
-                    buttons.Children.Add(copyButton);
-
-                    var closeButton = new Button
-                    {
-                        Content = "Закрыть",
-                        MinWidth = 110,
-                        Height = 34,
-                        Padding = new Thickness(12, 4, 12, 4),
-                        IsCancel = true
-                    };
-                    closeButton.Click += (_, _) => dialog.Close();
-                    buttons.Children.Add(closeButton);
-
-                    Grid.SetRow(buttons, 1);
-                    root.Children.Add(buttons);
-
-                    dialog.Content = root;
-                    dialog.ShowDialog();
-                }));
         }
 
         private void InputManager_PreProcessInput(
@@ -330,7 +218,6 @@ namespace playerr
 
             StopScrolling();
             StopVinylMotion();
-            _vinylDisplayCapture.Dispose();
             DisposePlayback();
 
             base.OnClosed(e);

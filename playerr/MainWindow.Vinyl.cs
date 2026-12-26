@@ -31,56 +31,6 @@ namespace playerr
         private static readonly bool VinylMotionDiagnosticsEnabled = false;
         private DispatcherTimer? _vinylMotionDiagnosticsHeartbeatTimer;
 
-        // Временный захват фактических обновлений изображения монитора
-        // при первом полном открытии пластинки после запуска приложения.
-        private readonly VinylDisplayCapture _vinylDisplayCapture = new();
-
-        // Сравнительный тест: на первом открытии убрать только отрисовку
-        // списка, сохранив саму пластинку и параметры её движения.
-        private const bool VinylTrackListRenderIsolationTestEnabled = false;
-        private bool _vinylDisplayCaptureTestAttempted;
-        private bool _vinylDisplayCaptureTestHidTrackList;
-        private Visibility _vinylDisplayCaptureTestPreviousTrackListVisibility;
-        private bool _vinylDisplayCaptureTestPreviousTrackListHitTest;
-
-        private bool BeginVinylDisplayCaptureTrackListIsolationTest()
-        {
-            if (!VinylTrackListRenderIsolationTestEnabled ||
-                _vinylDisplayCaptureTestAttempted ||
-                _vinylDisplayCaptureTestHidTrackList)
-            {
-                return false;
-            }
-
-            _vinylDisplayCaptureTestAttempted = true;
-
-            _vinylDisplayCaptureTestPreviousTrackListVisibility =
-                TrackList.Visibility;
-
-            _vinylDisplayCaptureTestPreviousTrackListHitTest =
-                TrackList.IsHitTestVisible;
-
-            TrackList.IsHitTestVisible = false;
-            TrackList.Visibility = Visibility.Hidden;
-            _vinylDisplayCaptureTestHidTrackList = true;
-
-            return true;
-        }
-
-        private void RestoreVinylDisplayCaptureTrackList()
-        {
-            if (!_vinylDisplayCaptureTestHidTrackList)
-                return;
-
-            TrackList.Visibility =
-                _vinylDisplayCaptureTestPreviousTrackListVisibility;
-
-            TrackList.IsHitTestVisible =
-                _vinylDisplayCaptureTestPreviousTrackListHitTest;
-
-            _vinylDisplayCaptureTestHidTrackList = false;
-        }
-
         private void BeginVinylMotionDiagnostics(string direction)
         {
             if (!VinylMotionDiagnosticsEnabled)
@@ -836,100 +786,6 @@ namespace playerr
                    (Math.PI * VinylRollRadius);
         }
 
-        private void StartVinylDisplayCapture(
-            bool trackListHiddenForIsolationTest)
-        {
-            if (MainRootGrid == null ||
-                VinylPanel == null ||
-                MainRootGrid.ActualWidth <= 0 ||
-                MainRootGrid.ActualHeight <= 0)
-            {
-                _vinylDisplayCapture.StartFirstOpening(
-                    0, 0, 0, 0,
-                    "WPF-геометрия окна ещё не готова.",
-                    trackListHiddenForIsolationTest:
-                        trackListHiddenForIsolationTest);
-                return;
-            }
-
-            Rect captureBounds;
-
-            try
-            {
-                Rect currentPanelBounds =
-                    VinylPanel.TransformToAncestor(MainRootGrid)
-                        .TransformBounds(
-                            new Rect(
-                                0,
-                                0,
-                                VinylPanel.ActualWidth,
-                                VinylPanel.ActualHeight));
-
-                Rect finalPanelBounds = currentPanelBounds;
-                finalPanelBounds.Offset(
-                    _vinylTargetX - VinylTransform.X,
-                    0);
-
-                captureBounds =
-                    Rect.Union(currentPanelBounds, finalPanelBounds);
-
-                captureBounds.Intersect(
-                    new Rect(
-                        0,
-                        0,
-                        MainRootGrid.ActualWidth,
-                        MainRootGrid.ActualHeight));
-
-                if (captureBounds.IsEmpty ||
-                    captureBounds.Width <= 0 ||
-                    captureBounds.Height <= 0)
-                {
-                    throw new InvalidOperationException(
-                        "Не удалось определить видимую область движения пластинки.");
-                }
-            }
-            catch
-            {
-                // Резервная область ограничена левой частью окна, чтобы
-                // диагностическая запись не захватывала весь рабочий стол.
-                captureBounds = new Rect(
-                    0,
-                    0,
-                    Math.Min(700.0, MainRootGrid.ActualWidth),
-                    MainRootGrid.ActualHeight);
-            }
-
-            try
-            {
-                Point screenTopLeft =
-                    MainRootGrid.PointToScreen(captureBounds.TopLeft);
-
-                Point screenBottomRight =
-                    MainRootGrid.PointToScreen(captureBounds.BottomRight);
-
-                int left = (int)Math.Floor(screenTopLeft.X);
-                int top = (int)Math.Floor(screenTopLeft.Y);
-                int right = (int)Math.Ceiling(screenBottomRight.X);
-                int bottom = (int)Math.Ceiling(screenBottomRight.Y);
-
-                _vinylDisplayCapture.StartFirstOpening(
-                    left,
-                    top,
-                    right - left,
-                    bottom - top,
-                    trackListHiddenForIsolationTest:
-                        trackListHiddenForIsolationTest);
-            }
-            catch (Exception exception)
-            {
-                _vinylDisplayCapture.StartFirstOpening(
-                    0, 0, 0, 0,
-                    exception.ToString(),
-                    trackListHiddenForIsolationTest:
-                        trackListHiddenForIsolationTest);
-            }
-        }
-
         private void StopVinylMotion()
         {
             if (!_vinylMotionRunning)
@@ -992,8 +848,10 @@ namespace playerr
             }
 
             double vinylEaseDerivative = _vinylMotionOpening
-                ? 3.0 * Math.Pow(1.0 - progress, 2.0)
-                : 3.0 * progress * progress;
+                ? 12.0 * progress *
+                  (1.0 - progress) * (1.0 - progress)
+                : 12.0 * (1.0 - progress) *
+                  progress * progress;
 
             vinylVelocity =
                 (_vinylTargetX - _vinylStartX) *
@@ -1185,15 +1043,6 @@ namespace playerr
 
             _vinylMotionRunning = true;
 
-            if (opening && startsFullyHidden)
-            {
-                bool trackListHiddenForIsolationTest =
-                    BeginVinylDisplayCaptureTrackListIsolationTest();
-
-                StartVinylDisplayCapture(
-                    trackListHiddenForIsolationTest);
-            }
-
             long renderingSubscriptionStarted =
                 VinylMotionDiagnostics.StartOperation();
             CompositionTarget.Rendering += VinylMotion_Rendering;
@@ -1210,9 +1059,6 @@ namespace playerr
                     ? renderingArgs.RenderingTime
                     : null;
 
-            long displayCaptureFrameStarted =
-                _vinylDisplayCapture.BeginWpfRenderingFrame();
-
             long diagnosticFrame =
                 VinylMotionDiagnostics.FrameStarted(renderingTime);
 
@@ -1222,13 +1068,6 @@ namespace playerr
             }
             finally
             {
-                _vinylDisplayCapture.CompleteWpfRenderingFrame(
-                    displayCaptureFrameStarted,
-                    renderingTime?.Ticks ?? -1,
-                    VinylTransform.X,
-                    VinylRotation.Angle,
-                    CoverTransform.X);
-
                 VinylMotionDiagnostics.FrameFinished(
                     diagnosticFrame,
                     VinylTransform.X,
@@ -1349,10 +1188,19 @@ namespace playerr
                         1,
                         elapsed / _vinylMotionDuration));
 
-            double easedProgress =
-                _vinylMotionOpening
-                    ? 1.0 - Math.Pow(1.0 - rawProgress, 3.0)
-                    : rawProgress * rawProgress * rawProgress;
+            double easedProgress;
+            if (_vinylMotionOpening)
+            {
+                double t = rawProgress;
+                easedProgress =
+                    t * t * (6.0 - 8.0 * t + 3.0 * t * t);
+            }
+            else
+            {
+                double u = 1.0 - rawProgress;
+                easedProgress =
+                    1.0 - u * u * (6.0 - 8.0 * u + 3.0 * u * u);
+            }
 
             VinylTransform.X =
                 _vinylStartX +
@@ -1406,8 +1254,6 @@ namespace playerr
 
         private void CompleteVinylMotion()
         {
-            _vinylDisplayCapture.StopAfterMotion();
-            RestoreVinylDisplayCaptureTrackList();
             StopVinylMotion();
             _isVinylAnimating = false;
             _isVinylOpen = _vinylMotionOpening;
