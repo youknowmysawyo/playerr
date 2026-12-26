@@ -879,7 +879,6 @@ namespace playerr
                 IsElementWithin(source, WindowMenuHost) ||
                 IsElementWithin(source, AlbumCover) ||
                 IsElementWithin(source, VolumeGlassPanel) ||
-                IsElementWithin(source, VinylMotionSpeedPanel) ||
                 IsElementWithin(source, PlaybackTimelineHitArea) ||
                 IsInsideButton(source);
 

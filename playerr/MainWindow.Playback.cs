@@ -241,7 +241,6 @@ namespace playerr
             // там по-прежнему можно выбирать композиции и прокручивать список.
             if (IsDescendantOf(source, VinylPanel) ||
                 IsDescendantOf(source, VolumeGlassPanel) ||
-                IsDescendantOf(source, VinylMotionSpeedPanel) ||
                 IsDescendantOf(source, PlaybackTimelineHitArea))
             {
                 return;
