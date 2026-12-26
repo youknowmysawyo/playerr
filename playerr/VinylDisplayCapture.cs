@@ -16,6 +16,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Device = SharpDX.Direct3D11.Device;
 using MapFlags = SharpDX.Direct3D11.MapFlags;
+using DxgiResource = SharpDX.DXGI.Resource;
 
 namespace playerr
 {
@@ -569,7 +570,7 @@ namespace playerr
                         break;
                     }
 
-                    Resource? desktopResource = null;
+                    DxgiResource? desktopResource = null;
                     bool frameAcquired = false;
 
                     try
@@ -578,7 +579,7 @@ namespace playerr
                             _duplication!.TryAcquireNextFrame(
                                 AcquireTimeoutMilliseconds,
                                 out OutputDuplicateFrameInformation frameInfo,
-                                out Resource acquiredResource);
+                                out DxgiResource acquiredResource);
 
                         if (acquireResult.Code == DxgiErrorWaitTimeout)
                             continue;
