@@ -38,6 +38,7 @@ namespace playerr
         // Сравнительный тест: на первом открытии убрать только отрисовку
         // списка, сохранив саму пластинку и параметры её движения.
         private const bool VinylTrackListRenderIsolationTestEnabled = true;
+        private bool _vinylDisplayCaptureTestAttempted;
         private bool _vinylDisplayCaptureTestHidTrackList;
         private Visibility _vinylDisplayCaptureTestPreviousTrackListVisibility;
         private bool _vinylDisplayCaptureTestPreviousTrackListHitTest;
@@ -45,10 +46,13 @@ namespace playerr
         private bool BeginVinylDisplayCaptureTrackListIsolationTest()
         {
             if (!VinylTrackListRenderIsolationTestEnabled ||
+                _vinylDisplayCaptureTestAttempted ||
                 _vinylDisplayCaptureTestHidTrackList)
             {
                 return false;
             }
+
+            _vinylDisplayCaptureTestAttempted = true;
 
             _vinylDisplayCaptureTestPreviousTrackListVisibility =
                 TrackList.Visibility;
