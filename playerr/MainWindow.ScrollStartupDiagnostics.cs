@@ -80,6 +80,7 @@ namespace playerr
         private static long _lastFrameTicks;
         private static long _lastRenderingTimeTicks;
         private static TimeSpan _gcPauseAtStart;
+        private static TimeSpan _gcPauseAtSampleEnd;
 
         private static double _idleMilliseconds;
         private static int _itemCount;
@@ -164,6 +165,7 @@ namespace playerr
             Array.Clear(RenderingTimeIntervals, 0, RenderingTimeIntervals.Length);
 
             _gcPauseAtStart = GC.GetTotalPauseDuration();
+            _gcPauseAtSampleEnd = TimeSpan.Zero;
         }
 
         public static void RecordArtworkSetup(long startedTicks) =>
@@ -245,7 +247,10 @@ namespace playerr
             _frameCount++;
 
             if (_frameCount >= FrameSampleLimit)
+            {
+                _gcPauseAtSampleEnd = GC.GetTotalPauseDuration();
                 _active = false;
+            }
         }
 
         public static string? FinishAndGetReport()
@@ -266,8 +271,13 @@ namespace playerr
                     ? 0
                     : _firstFrameTicks - _startedTicks;
 
+            TimeSpan gcPauseEnd =
+                _frameCount >= FrameSampleLimit
+                    ? _gcPauseAtSampleEnd
+                    : GC.GetTotalPauseDuration();
+
             TimeSpan gcPause =
-                GC.GetTotalPauseDuration() - _gcPauseAtStart;
+                gcPauseEnd - _gcPauseAtStart;
 
             var builder = new StringBuilder(2400);
 
