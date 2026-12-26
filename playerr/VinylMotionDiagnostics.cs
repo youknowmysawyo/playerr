@@ -73,7 +73,7 @@ namespace playerr
         private const double MaximumSessionMilliseconds = 15000.0;
 
         // Автоматические окна профилирования отключены.
-        private const bool ShowAutomaticReportWindow = false;
+        private static readonly bool ShowAutomaticReportWindow = false;
 
         private const uint MessageBoxOk = 0x00000000;
         private const uint MessageBoxIconInformation = 0x00000040;

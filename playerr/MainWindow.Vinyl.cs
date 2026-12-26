@@ -36,7 +36,7 @@ namespace playerr
 
         // Временное профилирование завершено; оставляем его код для возможного
         // повторного включения, но в обычном запуске не собираем метрики.
-        private const bool VinylMotionDiagnosticsEnabled = false;
+        private static readonly bool VinylMotionDiagnosticsEnabled = false;
         private DispatcherTimer? _vinylMotionDiagnosticsHeartbeatTimer;
 
         private void VinylMotionSpeedSlider_ValueChanged(
