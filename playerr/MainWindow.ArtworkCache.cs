@@ -196,16 +196,17 @@ namespace playerr
         }
 
 
-        private List<LibraryItem> GetVisibleTrackArtworkItems(
+        private bool TryGetVisibleTrackArtworkRange(
+            out ArcTrackPanel? panel,
             out int firstRealizedIndex,
             out int lastRealizedIndex)
         {
-            var result = new List<LibraryItem>();
+            panel = null;
             firstRealizedIndex = -1;
             lastRealizedIndex = -1;
 
             if (!TrackList.IsLoaded || TrackList.Items.Count == 0)
-                return result;
+                return false;
 
             if (!_visibleArtworkLayoutPrepared)
             {
@@ -225,16 +226,30 @@ namespace playerr
                 _visibleArtworkLayoutPrepared = true;
             }
 
-            ArcTrackPanel? panel = FindVisualChild<ArcTrackPanel>(TrackList);
-            if (panel == null ||
-                !panel.TryGetArtworkPreloadRange(
+            ArcTrackPanel? realizedPanel =
+                FindVisualChild<ArcTrackPanel>(TrackList);
+
+            if (realizedPanel == null ||
+                !realizedPanel.TryGetArtworkPreloadRange(
                     TrackList.Items.Count,
                     ArtworkPreloadExtraRows,
                     out firstRealizedIndex,
                     out lastRealizedIndex))
             {
-                return result;
+                return false;
             }
+
+            panel = realizedPanel;
+            return true;
+        }
+
+
+        private List<LibraryItem> GetVisibleTrackArtworkItems(
+            ArcTrackPanel panel,
+            int firstRealizedIndex,
+            int lastRealizedIndex)
+        {
+            var result = new List<LibraryItem>();
 
             // Для предзагрузки не требуется визуальный контейнер.
             // Берём данные по индексу: это позволяет загрузить изображения
@@ -289,18 +304,25 @@ namespace playerr
 
         private void RefreshVisibleArtworkBindingsCore()
         {
-            List<LibraryItem> visibleItems =
-                GetVisibleTrackArtworkItems(
-                    out int firstRealizedIndex,
-                    out int lastRealizedIndex);
+            TryGetVisibleTrackArtworkRange(
+                out ArcTrackPanel? panel,
+                out int firstRealizedIndex,
+                out int lastRealizedIndex);
 
-            // Пока состав виртуализированных строк не изменился, не трогаем
-            // визуальное дерево, словари и WPF-привязки на каждом тике прокрутки.
+            // Пока состав виртуализированных строк не изменился, не создаём
+            // временные списки и не сортируем один и тот же диапазон на каждом тике.
             if (firstRealizedIndex == _lastArtworkFirstRealizedIndex &&
                 lastRealizedIndex == _lastArtworkLastRealizedIndex)
             {
                 return;
             }
+
+            List<LibraryItem> visibleItems = panel == null
+                ? new List<LibraryItem>()
+                : GetVisibleTrackArtworkItems(
+                    panel,
+                    firstRealizedIndex,
+                    lastRealizedIndex);
 
             // Новые виртуализированные строки получают подходящий режим
             // масштабирования после изменения реализованного диапазона.
