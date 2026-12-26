@@ -57,7 +57,24 @@ namespace playerr
                 return 0;
             }
 
-            for (int i = 0; i < itemCount; i++)
+            ArcTrackPanel? panel =
+                FindVisualChild<ArcTrackPanel>(TrackList);
+
+            if (panel == null ||
+                !panel.TryGetRealizedItemRange(
+                    itemCount,
+                    out int firstRealizedIndex,
+                    out int lastRealizedIndex))
+            {
+                return 0;
+            }
+
+            // Виртуализированная панель не создаёт контейнеры для остального
+            // списка. Поэтому достаточно проверять только её реализованный
+            // диапазон, а не перебирать все 2220+ записей.
+            for (int i = firstRealizedIndex;
+                 i <= lastRealizedIndex;
+                 i++)
             {
                 if (TrackList.Items[i] is not LibraryItem item)
                     continue;
