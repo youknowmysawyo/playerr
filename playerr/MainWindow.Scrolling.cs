@@ -31,7 +31,14 @@ namespace playerr
         private readonly List<ScrollImpulseRamp> _scrollImpulseRamps = new();
         private double _scrollPendingImpulse;
 
+        private bool _isMiddleDragScrolling;
+        private Point _middleDragStartPosition;
+        private double _middleDragTargetVelocity;
+        private double _middleDragMaximumVelocity;
+
         private const double ScrollStartImpulseRampDuration = 0.14;
+        private const double MiddleDragFullSpeedDistance = 300.0;
+        private const double MiddleDragVelocityResponseSeconds = 0.12;
 
         private const double CloseBrakeProjectionFriction = 8.0;
         private const double CloseBrakeMaximumRate = 8.0;
@@ -78,11 +85,169 @@ namespace playerr
             CompositionTarget.Rendering += Scroll_Rendering;
         }
 
+        private void VinylPanel_PreviewMouseDown(
+            object sender,
+            MouseButtonEventArgs e)
+        {
+            if (e.Handled ||
+                e.ChangedButton != MouseButton.Middle ||
+                !_isVinylOpen ||
+                _isVinylClosing ||
+                _isVinylAnimating ||
+                _isSwitchingList ||
+                _isWaitingToSwitchAfterScroll ||
+                _isBrakingForListSwitch ||
+                _isBrakingBeforeVinylClose)
+            {
+                return;
+            }
+
+            ArcTrackPanel? panel =
+                FindVisualChild<ArcTrackPanel>(TrackList);
+
+            if (panel == null)
+                return;
+
+            double spacing =
+                (panel.EndY - panel.StartY) / 6.0;
+
+            if (!double.IsFinite(spacing) || spacing <= 0)
+                return;
+
+            if (!VinylPanel.CaptureMouse())
+                return;
+
+            _middleDragStartPosition =
+                e.GetPosition(VinylPanel);
+
+            _middleDragMaximumVelocity =
+                spacing * ScrollMaxSpeed;
+
+            _middleDragTargetVelocity = 0.0;
+            _isMiddleDragScrolling = true;
+            _isSnapping = false;
+
+            // Если до нажатия уже шёл обычный разгон колёсиком,
+            // переносим управление в новый режим без старых отложенных импульсов.
+            _scrollImpulseRamps.Clear();
+            _scrollPendingImpulse = 0.0;
+
+            _lastWheelTime = DateTime.Now;
+
+            StartScrolling();
+            e.Handled = true;
+        }
+
+
+        private void VinylPanel_PreviewMouseMove(
+            object sender,
+            MouseEventArgs e)
+        {
+            if (!_isMiddleDragScrolling)
+                return;
+
+            if (e.MiddleButton != MouseButtonState.Pressed)
+            {
+                EndMiddleDragScrolling(releaseCapture: false);
+                return;
+            }
+
+            UpdateMiddleDragTargetVelocity(
+                e.GetPosition(VinylPanel));
+
+            e.Handled = true;
+        }
+
+
+        private void VinylPanel_PreviewMouseUp(
+            object sender,
+            MouseButtonEventArgs e)
+        {
+            if (!_isMiddleDragScrolling ||
+                e.ChangedButton != MouseButton.Middle)
+            {
+                return;
+            }
+
+            UpdateMiddleDragTargetVelocity(
+                e.GetPosition(VinylPanel));
+
+            EndMiddleDragScrolling(releaseCapture: true);
+            e.Handled = true;
+        }
+
+
+        private void VinylPanel_LostMouseCapture(
+            object sender,
+            MouseEventArgs e)
+        {
+            EndMiddleDragScrolling(releaseCapture: false);
+        }
+
+
+        private void UpdateMiddleDragTargetVelocity(Point pointerPosition)
+        {
+            double verticalDistance =
+                pointerPosition.Y - _middleDragStartPosition.Y;
+
+            double normalizedDistance =
+                Math.Clamp(
+                    verticalDistance / MiddleDragFullSpeedDistance,
+                    -1.0,
+                    1.0);
+
+            _middleDragTargetVelocity =
+                normalizedDistance * _middleDragMaximumVelocity;
+        }
+
+
+        private void UpdateMiddleDragVelocity(double deltaTime)
+        {
+            if (!_isMiddleDragScrolling)
+                return;
+
+            // Экспоненциальное приближение не зависит от частоты кадров:
+            // смена направления и скорости не создаёт резких скачков.
+            double blend =
+                1.0 - Math.Exp(
+                    -deltaTime / MiddleDragVelocityResponseSeconds);
+
+            _scrollVelocity +=
+                (_middleDragTargetVelocity - _scrollVelocity) * blend;
+
+            _scrollVelocity = Math.Max(
+                -_middleDragMaximumVelocity,
+                Math.Min(
+                    _middleDragMaximumVelocity,
+                    _scrollVelocity));
+        }
+
+
+        private void EndMiddleDragScrolling(bool releaseCapture)
+        {
+            if (!_isMiddleDragScrolling)
+                return;
+
+            _isMiddleDragScrolling = false;
+            _middleDragTargetVelocity = 0.0;
+            _middleDragMaximumVelocity = 0.0;
+
+            // После отпускания оставляем набранную скорость обычной инерции,
+            // чтобы движение не обрывалось мгновенно.
+            _lastWheelTime = DateTime.Now;
+            _isSnapping = false;
+
+            if (releaseCapture && VinylPanel.IsMouseCaptured)
+                VinylPanel.ReleaseMouseCapture();
+        }
+
+
         private void TrackList_PreviewMouseWheel(
             object sender,
             MouseWheelEventArgs e)
         {
-            if (_isSwitchingList ||
+            if (_isMiddleDragScrolling ||
+                _isSwitchingList ||
                 _isWaitingToSwitchAfterScroll ||
                 _isBrakingForListSwitch ||
                 _isVinylAnimating ||
@@ -338,6 +503,7 @@ namespace playerr
                 Math.Min(deltaTime, 0.04));
 
             ApplyScrollImpulseRamps(deltaTime);
+            UpdateMiddleDragVelocity(deltaTime);
 
             GetScrollLimits(
                 list,
@@ -586,7 +752,8 @@ namespace playerr
             }
             else
             {
-                if (!_isSnapping &&
+                if (!_isMiddleDragScrolling &&
+                    !_isSnapping &&
                     Math.Abs(_scrollVelocity) < SnapStartSpeed &&
                     (now - _lastWheelTime).TotalSeconds >= SnapIdleDelay)
                 {
@@ -600,7 +767,12 @@ namespace playerr
                     _isSnapping = true;
                 }
 
-                if (_isSnapping)
+                if (_isMiddleDragScrolling)
+                {
+                    newPosition =
+                        position + _scrollVelocity * deltaTime;
+                }
+                else if (_isSnapping)
                 {
                     double distance =
                         _snapTarget - position;
@@ -661,6 +833,9 @@ namespace playerr
 
         private void StopScrolling()
         {
+            if (_isMiddleDragScrolling)
+                EndMiddleDragScrolling(releaseCapture: true);
+
             CompositionTarget.Rendering -= Scroll_Rendering;
 
             _renderingScrollActive = false;
