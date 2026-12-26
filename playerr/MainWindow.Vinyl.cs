@@ -1210,6 +1210,9 @@ namespace playerr
                     ? renderingArgs.RenderingTime
                     : null;
 
+            long displayCaptureFrameStarted =
+                _vinylDisplayCapture.BeginWpfRenderingFrame();
+
             long diagnosticFrame =
                 VinylMotionDiagnostics.FrameStarted(renderingTime);
 
@@ -1219,6 +1222,13 @@ namespace playerr
             }
             finally
             {
+                _vinylDisplayCapture.CompleteWpfRenderingFrame(
+                    displayCaptureFrameStarted,
+                    renderingTime?.Ticks ?? -1,
+                    VinylTransform.X,
+                    VinylRotation.Angle,
+                    CoverTransform.X);
+
                 VinylMotionDiagnostics.FrameFinished(
                     diagnosticFrame,
                     VinylTransform.X,

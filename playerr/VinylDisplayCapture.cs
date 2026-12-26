@@ -45,6 +45,8 @@ namespace playerr
         private int _requestCreated;
         private int _disposed;
         private long _stopAfterQpc;
+        private readonly ConcurrentQueue<WpfRenderingSample> _wpfRenderingSamples = new();
+        private long _wpfRenderingFrameIndex;
 
         private string? _initializationError;
         private Device? _device;
@@ -60,6 +62,35 @@ namespace playerr
         private string _outputRotation = "не определён";
         private double _outputRefreshRateHz;
         private double _outputRefreshIntervalMilliseconds;
+
+        private readonly struct WpfRenderingSample
+        {
+            public WpfRenderingSample(
+                long frameIndex,
+                long startQpc,
+                long endQpc,
+                long renderingTimeTicks,
+                double vinylX,
+                double vinylAngle,
+                double coverX)
+            {
+                FrameIndex = frameIndex;
+                StartQpc = startQpc;
+                EndQpc = endQpc;
+                RenderingTimeTicks = renderingTimeTicks;
+                VinylX = vinylX;
+                VinylAngle = vinylAngle;
+                CoverX = coverX;
+            }
+
+            public long FrameIndex { get; }
+            public long StartQpc { get; }
+            public long EndQpc { get; }
+            public long RenderingTimeTicks { get; }
+            public double VinylX { get; }
+            public double VinylAngle { get; }
+            public double CoverX { get; }
+        }
 
         private sealed class CaptureRequest
         {
@@ -109,8 +140,15 @@ namespace playerr
             public int MaximumRefreshSlots;
             public long PngSaved;
             public bool HardLimitReached;
+            public long WpfRenderingCallbacks;
+            public long WpfRenderingTimeDuplicateCount;
+            public long WpfRenderingTimeBackwardsCount;
             public readonly List<double> PresentIntervalsMilliseconds = new();
             public readonly List<double> CaptureLagMilliseconds = new();
+            public readonly List<double> WpfCallbackIntervalsMilliseconds = new();
+            public readonly List<double> WpfCallbackDurationsMilliseconds = new();
+            public readonly List<double> WpfRenderingTimeIntervalsMilliseconds = new();
+            public readonly List<double> WpfVinylPositionSteps = new();
         }
 
         public void Initialize(IntPtr windowHandle)
@@ -163,6 +201,42 @@ namespace playerr
             }
 
             _startRequested.Set();
+        }
+
+        public long BeginWpfRenderingFrame()
+        {
+            if (Volatile.Read(ref _requestCreated) == 0 ||
+                Volatile.Read(ref _disposed) != 0 ||
+                Interlocked.Read(ref _stopAfterQpc) != 0)
+            {
+                return 0;
+            }
+
+            return Stopwatch.GetTimestamp();
+        }
+
+        public void CompleteWpfRenderingFrame(
+            long startedQpc,
+            long renderingTimeTicks,
+            double vinylX,
+            double vinylAngle,
+            double coverX)
+        {
+            if (startedQpc <= 0)
+                return;
+
+            long completedQpc = Stopwatch.GetTimestamp();
+            long frameIndex = Interlocked.Increment(ref _wpfRenderingFrameIndex);
+
+            _wpfRenderingSamples.Enqueue(
+                new WpfRenderingSample(
+                    frameIndex,
+                    startedQpc,
+                    completedQpc,
+                    renderingTimeTicks,
+                    vinylX,
+                    vinylAngle,
+                    coverX));
         }
 
         public void StopAfterMotion()
@@ -454,6 +528,10 @@ namespace playerr
 
             foreach (string writerError in writerErrors)
                 errors.Add("Сохранение PNG: " + writerError);
+
+            WriteWpfRenderingSamples(
+                Path.Combine(sessionDirectory, "wpf-rendering.csv"),
+                statistics);
 
             DateTime captureFinishedUtc = DateTime.UtcNow;
             long captureFinishedQpc = Stopwatch.GetTimestamp();
@@ -867,6 +945,124 @@ namespace playerr
             }
         }
 
+        private void WriteWpfRenderingSamples(
+            string csvPath,
+            CaptureStatistics statistics)
+        {
+            WpfRenderingSample[] samples = _wpfRenderingSamples.ToArray();
+            statistics.WpfRenderingCallbacks = samples.LongLength;
+
+            using var csv = new StreamWriter(
+                csvPath,
+                false,
+                new UTF8Encoding(false));
+
+            csv.WriteLine(
+                "frame_index,start_qpc,end_qpc,callback_interval_ms," +
+                "callback_duration_ms,rendering_time_ticks," +
+                "rendering_time_interval_ms,vinyl_x,vinyl_angle,cover_x,vinyl_delta_px");
+
+            long previousStartQpc = 0;
+            long previousRenderingTimeTicks = -1;
+            double previousVinylX = 0;
+            bool hasPreviousVinylX = false;
+
+            foreach (WpfRenderingSample sample in samples)
+            {
+                double callbackIntervalMilliseconds = 0;
+                bool hasCallbackInterval = previousStartQpc > 0;
+
+                if (hasCallbackInterval)
+                {
+                    long deltaQpc = sample.StartQpc - previousStartQpc;
+                    if (deltaQpc > 0)
+                    {
+                        callbackIntervalMilliseconds =
+                            deltaQpc * 1000.0 / Stopwatch.Frequency;
+
+                        statistics.WpfCallbackIntervalsMilliseconds.Add(
+                            callbackIntervalMilliseconds);
+                    }
+                }
+
+                double callbackDurationMilliseconds =
+                    (sample.EndQpc - sample.StartQpc) *
+                    1000.0 /
+                    Stopwatch.Frequency;
+
+                statistics.WpfCallbackDurationsMilliseconds.Add(
+                    callbackDurationMilliseconds);
+
+                double renderingTimeIntervalMilliseconds = 0;
+                bool hasRenderingTimeInterval = false;
+
+                if (sample.RenderingTimeTicks >= 0 &&
+                    previousRenderingTimeTicks >= 0)
+                {
+                    long deltaRenderingTicks =
+                        sample.RenderingTimeTicks - previousRenderingTimeTicks;
+
+                    if (deltaRenderingTicks > 0)
+                    {
+                        renderingTimeIntervalMilliseconds =
+                            deltaRenderingTicks * 1000.0 /
+                            TimeSpan.TicksPerSecond;
+
+                        statistics.WpfRenderingTimeIntervalsMilliseconds.Add(
+                            renderingTimeIntervalMilliseconds);
+                        hasRenderingTimeInterval = true;
+                    }
+                    else if (deltaRenderingTicks == 0)
+                    {
+                        statistics.WpfRenderingTimeDuplicateCount++;
+                    }
+                    else
+                    {
+                        statistics.WpfRenderingTimeBackwardsCount++;
+                    }
+                }
+
+                double vinylDelta = 0;
+                bool hasVinylDelta = hasPreviousVinylX;
+
+                if (hasVinylDelta)
+                {
+                    vinylDelta = Math.Abs(sample.VinylX - previousVinylX);
+                    statistics.WpfVinylPositionSteps.Add(vinylDelta);
+                }
+
+                csv.WriteLine(string.Join(
+                    ",",
+                    sample.FrameIndex.ToString(CultureInfo.InvariantCulture),
+                    sample.StartQpc.ToString(CultureInfo.InvariantCulture),
+                    sample.EndQpc.ToString(CultureInfo.InvariantCulture),
+                    hasCallbackInterval
+                        ? callbackIntervalMilliseconds.ToString("F4", CultureInfo.InvariantCulture)
+                        : string.Empty,
+                    callbackDurationMilliseconds.ToString("F4", CultureInfo.InvariantCulture),
+                    sample.RenderingTimeTicks >= 0
+                        ? sample.RenderingTimeTicks.ToString(CultureInfo.InvariantCulture)
+                        : string.Empty,
+                    hasRenderingTimeInterval
+                        ? renderingTimeIntervalMilliseconds.ToString("F4", CultureInfo.InvariantCulture)
+                        : string.Empty,
+                    sample.VinylX.ToString("F4", CultureInfo.InvariantCulture),
+                    sample.VinylAngle.ToString("F4", CultureInfo.InvariantCulture),
+                    sample.CoverX.ToString("F4", CultureInfo.InvariantCulture),
+                    hasVinylDelta
+                        ? vinylDelta.ToString("F4", CultureInfo.InvariantCulture)
+                        : string.Empty));
+
+                previousStartQpc = sample.StartQpc;
+
+                if (sample.RenderingTimeTicks >= 0)
+                    previousRenderingTimeTicks = sample.RenderingTimeTicks;
+
+                previousVinylX = sample.VinylX;
+                hasPreviousVinylX = true;
+            }
+        }
+
         private string BuildSummary(
             CaptureRequest request,
             CaptureStatistics statistics,
@@ -945,6 +1141,23 @@ namespace playerr
                                Interlocked.Read(ref statistics.PngSaved));
             builder.AppendLine("Unique images omitted because the PNG queue was full: " +
                                statistics.UniqueImagesNotQueued);
+            builder.AppendLine();
+            builder.AppendLine("WPF RENDER CALLBACKS");
+            builder.AppendLine("WPF Rendering callbacks captured: " +
+                               statistics.WpfRenderingCallbacks);
+            builder.AppendLine("Callback intervals (Stopwatch/QPC): " +
+                               FormatStatistics(statistics.WpfCallbackIntervalsMilliseconds));
+            builder.AppendLine("Callback execution duration: " +
+                               FormatStatistics(statistics.WpfCallbackDurationsMilliseconds));
+            builder.AppendLine("WPF RenderingTime intervals: " +
+                               FormatStatistics(statistics.WpfRenderingTimeIntervalsMilliseconds));
+            builder.AppendLine("Repeated RenderingTime values: " +
+                               statistics.WpfRenderingTimeDuplicateCount);
+            builder.AppendLine("Backwards RenderingTime values: " +
+                               statistics.WpfRenderingTimeBackwardsCount);
+            builder.AppendLine("Vinyl X step between callbacks: " +
+                               FormatStatistics(statistics.WpfVinylPositionSteps));
+            builder.AppendLine("Detailed callback timeline: wpf-rendering.csv");
             builder.AppendLine();
             builder.AppendLine("DXGI ACCUMULATION");
             builder.AppendLine("Sum of AccumulatedFrames values: " + statistics.AccumulatedFrameEvents);
