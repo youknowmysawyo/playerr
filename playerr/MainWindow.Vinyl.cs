@@ -612,7 +612,6 @@ namespace playerr
 
             _searchOriginSnapshot = snapshot.SearchOrigin;
             _isArtistBrowseMode = snapshot.IsArtistBrowseMode;
-            CenterButtonText.Text = GetCenterButtonLabel();
         }
 
 

@@ -264,6 +264,7 @@
                     Width="460"
                     Height="460"
                     CornerRadius="11"
+                    Background="#030405"
                     ClipToBounds="True"
                     VerticalAlignment="Center"
                     Cursor="Hand"
@@ -280,15 +281,6 @@
                     </TransformGroup>
                 </Border.RenderTransform>
 
-                <Border.Background>
-                    <LinearGradientBrush StartPoint="0,0"
-                                         EndPoint="1,1">
-                        <GradientStop Color="#52647D" Offset="0"/>
-                        <GradientStop Color="#28303D" Offset="0.5"/>
-                        <GradientStop Color="#A34B3D" Offset="1"/>
-                    </LinearGradientBrush>
-                </Border.Background>
-
                 <Grid>
                     <Grid.Clip>
                         <RectangleGeometry Rect="0,0,460,460"
@@ -303,13 +295,32 @@
                            SnapsToDevicePixels="True"/>
 
                     <TextBlock x:Name="AlbumCoverPlaceholder"
-                               Text="PLAYERR"
-                               FontSize="32"
-                               FontWeight="Light"
-                               Foreground="#E8E8E8"
+                               Text="playerr"
+                               FontFamily="Bahnschrift"
+                               FontSize="44"
+                               FontWeight="SemiBold"
+                               FontStretch="Condensed"
                                HorizontalAlignment="Center"
                                VerticalAlignment="Center"
-                               Opacity="0.8"/>
+                               Opacity="0.96">
+                        <TextBlock.Foreground>
+                            <LinearGradientBrush StartPoint="0,0"
+                                                 EndPoint="0,1">
+                                <GradientStop Color="#68717C" Offset="0"/>
+                                <GradientStop Color="#F4F6F8" Offset="0.19"/>
+                                <GradientStop Color="#AAB2BC" Offset="0.43"/>
+                                <GradientStop Color="#F8FAFC" Offset="0.56"/>
+                                <GradientStop Color="#626B76" Offset="0.82"/>
+                                <GradientStop Color="#DDE1E6" Offset="1"/>
+                            </LinearGradientBrush>
+                        </TextBlock.Foreground>
+                        <TextBlock.Effect>
+                            <DropShadowEffect Color="#B8C2CE"
+                                              BlurRadius="16"
+                                              ShadowDepth="0"
+                                              Opacity="0.18"/>
+                        </TextBlock.Effect>
+                    </TextBlock>
                 </Grid>
 
             </Border>
@@ -465,14 +476,15 @@
                                     </Ellipse.Fill>
                                 </Ellipse>
 
-                                <Ellipse Margin="12"
-                                         Stroke="#D5D5D5"
-                                         StrokeThickness="1"
-                                         Opacity="0.18"/>
-
                                 <ContentPresenter
                                     HorizontalAlignment="Center"
                                     VerticalAlignment="Center"/>
+
+                                <Ellipse Margin="12"
+                                         Stroke="#D5D5D5"
+                                         StrokeThickness="1"
+                                         Opacity="0.24"
+                                         IsHitTestVisible="False"/>
 
                                 <Ellipse Width="20"
                                          Height="20"
@@ -480,18 +492,28 @@
                                          Stroke="#77777D"
                                          StrokeThickness="1"
                                          HorizontalAlignment="Center"
-                                         VerticalAlignment="Center"/>
+                                         VerticalAlignment="Center"
+                                         IsHitTestVisible="False"/>
                             </Grid>
                         </ControlTemplate>
                     </Button.Template>
 
-                    <TextBlock x:Name="CenterButtonText"
-                               Text="THE STROKES"
-                               FontSize="16"
-                               FontWeight="Light"
-                               Foreground="#EEEEEE"
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center"/>
+                    <Grid Width="410"
+                          Height="410"
+                          ClipToBounds="True">
+                        <Grid.Clip>
+                            <EllipseGeometry Center="205,205"
+                                             RadiusX="205"
+                                             RadiusY="205"/>
+                        </Grid.Clip>
+
+                        <Image Source="{Binding Source, ElementName=AlbumCoverImage}"
+                               Visibility="{Binding Visibility, ElementName=AlbumCoverImage}"
+                               Opacity="{Binding Opacity, ElementName=AlbumCoverImage}"
+                               Stretch="UniformToFill"
+                               SnapsToDevicePixels="True"
+                               IsHitTestVisible="False"/>
+                    </Grid>
 
                 </Button>
 

@@ -598,9 +598,6 @@ namespace playerr
                     ? string.Empty
                     : albumId;
 
-            if (!_isSearchMode)
-                CenterButtonText.Text = GetCenterButtonLabel();
-
             // Обложка текущего трека берётся из кеша видимых строк,
             // а если её там нет — загружается обычным фоновым способом.
             int artworkRequestVersion =
