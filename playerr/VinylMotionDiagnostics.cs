@@ -72,8 +72,8 @@ namespace playerr
         private const double RenderSilenceReportMilliseconds = 1800.0;
         private const double MaximumSessionMilliseconds = 15000.0;
 
-        // Автоматически показываем отчёт после завершения движения пластинки.
-        private const bool ShowAutomaticReportWindow = true;
+        // Автоматические окна профилирования отключены.
+        private const bool ShowAutomaticReportWindow = false;
 
         private const uint MessageBoxOk = 0x00000000;
         private const uint MessageBoxIconInformation = 0x00000040;

@@ -96,6 +96,7 @@ namespace playerr
         private const double CompletedReportDelayMilliseconds = 3500.0;
         private const double MaximumSessionMilliseconds = 25000.0;
         private const int MaximumEventCount = 100;
+        private const bool ShowAutomaticReportWindow = false;
 
         private const uint MessageBoxOk = 0x00000000;
         private const uint MessageBoxIconWarning = 0x00000030;
@@ -359,21 +360,24 @@ namespace playerr
 
                 if (report != null)
                 {
-                    try
+                    if (ShowAutomaticReportWindow)
                     {
-                        NativeMessageBox(
-                            IntPtr.Zero,
-                            report,
-                            "playerr — диагностика перехода к артисту",
-                            MessageBoxOk |
-                            MessageBoxIconWarning |
-                            MessageBoxSystemModal |
-                            MessageBoxSetForeground);
-                    }
-                    catch
-                    {
-                        // Watchdog не должен завершать поток приложения
-                        // из-за ошибки показа диагностического окна.
+                        try
+                        {
+                            NativeMessageBox(
+                                IntPtr.Zero,
+                                report,
+                                "playerr — диагностика перехода к артисту",
+                                MessageBoxOk |
+                                MessageBoxIconWarning |
+                                MessageBoxSystemModal |
+                                MessageBoxSetForeground);
+                        }
+                        catch
+                        {
+                            // Watchdog не должен завершать поток приложения
+                            // из-за ошибки показа диагностического окна.
+                        }
                     }
 
                     return;

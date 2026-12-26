@@ -26,10 +26,39 @@ namespace playerr
         private const double CoverMotionOpenDuration =
             VinylMotionDuration * (1.0 - CoverMotionCloseDelayRatio);
 
+        private const double MinimumVinylMotionSpeed = 1.5;
+        private const double MaximumVinylMotionSpeed = 3.0;
+
+        // Значение — скорость старта открытия / финиша закрытия
+        // относительно средней скорости движения за всю длительность.
+        private double _vinylMotionSpeedSetting = MaximumVinylMotionSpeed;
+        private double _activeVinylMotionSpeed = MaximumVinylMotionSpeed;
+
+        // Временное профилирование завершено; оставляем его код для возможного
+        // повторного включения, но в обычном запуске не собираем метрики.
+        private const bool VinylMotionDiagnosticsEnabled = false;
         private DispatcherTimer? _vinylMotionDiagnosticsHeartbeatTimer;
+
+        private void VinylMotionSpeedSlider_ValueChanged(
+            object sender,
+            RoutedPropertyChangedEventArgs<double> e)
+        {
+            _vinylMotionSpeedSetting = Math.Clamp(
+                e.NewValue,
+                MinimumVinylMotionSpeed,
+                MaximumVinylMotionSpeed);
+
+            VinylMotionSpeedValueText.Text =
+                _vinylMotionSpeedSetting.ToString(
+                    "F2",
+                    CultureInfo.CurrentCulture) + "×";
+        }
 
         private void BeginVinylMotionDiagnostics(string direction)
         {
+            if (!VinylMotionDiagnosticsEnabled)
+                return;
+
             try
             {
                 ArcTrackPanel? panel =
@@ -780,6 +809,40 @@ namespace playerr
                    (Math.PI * VinylRollRadius);
         }
 
+        private static double GetVinylMotionEaseProgress(
+            double progress,
+            bool opening,
+            double initialSpeed)
+        {
+            double p = opening ? progress : 1.0 - progress;
+            double pSquared = p * p;
+
+            // Кубическая кривая Эрмита с заданной начальной скоростью.
+            // Для диапазона 1.5–3.0 скорость открытия всё время уменьшается,
+            // а закрытия — зеркально увеличивается.
+            double openingProgress =
+                (initialSpeed - 2.0) * pSquared * p +
+                (3.0 - 2.0 * initialSpeed) * pSquared +
+                initialSpeed * p;
+
+            return opening
+                ? openingProgress
+                : 1.0 - openingProgress;
+        }
+
+        private static double GetVinylMotionEaseDerivative(
+            double progress,
+            bool opening,
+            double initialSpeed)
+        {
+            double p = opening ? progress : 1.0 - progress;
+
+            return
+                3.0 * (initialSpeed - 2.0) * p * p +
+                2.0 * (3.0 - 2.0 * initialSpeed) * p +
+                initialSpeed;
+        }
+
         private void StopVinylMotion()
         {
             if (!_vinylMotionRunning)
@@ -841,9 +904,11 @@ namespace playerr
                 return;
             }
 
-            double vinylEaseDerivative = _vinylMotionOpening
-                ? 3.0 * Math.Pow(1.0 - progress, 2.0)
-                : 3.0 * progress * progress;
+            double vinylEaseDerivative =
+                GetVinylMotionEaseDerivative(
+                    progress,
+                    _vinylMotionOpening,
+                    _activeVinylMotionSpeed);
 
             vinylVelocity =
                 (_vinylTargetX - _vinylStartX) *
@@ -937,6 +1002,7 @@ namespace playerr
                 GetRotationAngleForPosition(targetX);
 
             _vinylMotionOpening = opening;
+            _activeVinylMotionSpeed = _vinylMotionSpeedSetting;
             _vinylMotionDuration = VinylMotionDuration;
             _vinylMotionStartTime = DateTime.UtcNow;
 
@@ -1181,9 +1247,10 @@ namespace playerr
                         elapsed / _vinylMotionDuration));
 
             double easedProgress =
-                _vinylMotionOpening
-                    ? 1.0 - Math.Pow(1.0 - rawProgress, 3.0)
-                    : rawProgress * rawProgress * rawProgress;
+                GetVinylMotionEaseProgress(
+                    rawProgress,
+                    _vinylMotionOpening,
+                    _activeVinylMotionSpeed);
 
             VinylTransform.X =
                 _vinylStartX +

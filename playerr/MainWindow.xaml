@@ -1109,6 +1109,67 @@
                     ValueChanged="VolumeSlider_ValueChanged"/>
         </Border>
 
+        <!-- Временный регулятор скорости старта открытия и финиша закрытия винила. -->
+        <Border x:Name="VinylMotionSpeedPanel"
+                Width="272"
+                Height="82"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Bottom"
+                Margin="24,0,0,24"
+                Panel.ZIndex="360"
+                CornerRadius="18"
+                Background="#29292F"
+                BorderBrush="#45454D"
+                BorderThickness="1"
+                Padding="14,9"
+                ToolTip="Значение применяется к следующему открытию или закрытию пластинки.">
+            <Border.Effect>
+                <DropShadowEffect Color="#000000"
+                                  BlurRadius="18"
+                                  ShadowDepth="2"
+                                  Opacity="0.28"/>
+            </Border.Effect>
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="16"/>
+                    <RowDefinition Height="27"/>
+                    <RowDefinition Height="12"/>
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0">
+                    <TextBlock Text="СКОРОСТЬ СТАРТА / ФИНИША"
+                               FontSize="9"
+                               FontWeight="SemiBold"
+                               Foreground="#C8C8CE"
+                               VerticalAlignment="Center"/>
+                    <TextBlock x:Name="VinylMotionSpeedValueText"
+                               Text="3,00×"
+                               FontSize="10"
+                               FontWeight="SemiBold"
+                               Foreground="#F0F0F2"
+                               HorizontalAlignment="Right"
+                               VerticalAlignment="Center"/>
+                </Grid>
+
+                <Slider x:Name="VinylMotionSpeedSlider"
+                        Grid.Row="1"
+                        Style="{StaticResource GlassVolumeSliderStyle}"
+                        Minimum="1.5"
+                        Maximum="3.0"
+                        Value="3.0"
+                        SmallChange="0.05"
+                        LargeChange="0.1"
+                        VerticalAlignment="Center"
+                        ValueChanged="VinylMotionSpeedSlider_ValueChanged"/>
+
+                <TextBlock Grid.Row="2"
+                           Text="Открытие — старт · Закрытие — финиш"
+                           FontSize="8.5"
+                           Foreground="#A8A8B0"
+                           VerticalAlignment="Center"/>
+            </Grid>
+        </Border>
+
         <!-- Полоса длительности на самом нижнем краю окна. -->
         <Grid x:Name="PlaybackTimelineHitArea"
               Height="12"
