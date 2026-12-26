@@ -210,7 +210,7 @@ namespace playerr
             bool transitionCommitted = false;
             bool transitionSuperseded = false;
             bool originalTransitionCarryOverList = _transitionCarryOverList;
-            double rotationStartAngle = VinylRotation.Angle;
+            double rotationStartAngle = VinylSpinRotation.Angle;
             double rotationTarget = rotationStartAngle;
 
             try
@@ -411,7 +411,7 @@ namespace playerr
                         }
                     };
 
-                    VinylRotation.BeginAnimation(
+                    VinylSpinRotation.BeginAnimation(
                         RotateTransform.AngleProperty,
                         rotate);
                 }
@@ -460,11 +460,11 @@ namespace playerr
                 currentPanel.VerticalOffset =
                     transitionEnd;
 
-                VinylRotation.BeginAnimation(
+                VinylSpinRotation.BeginAnimation(
                     RotateTransform.AngleProperty,
                     null);
 
-                VinylRotation.Angle = rotationTarget % 360.0;
+                VinylSpinRotation.Angle = rotationTarget % 360.0;
 
                 SetListContext(
                     targetAlbumsMode,
@@ -512,7 +512,7 @@ namespace playerr
                         transitionItems != null)
                     {
                         double liveOffset = currentPanel.VerticalOffset;
-                        double liveRotation = VinylRotation.Angle;
+                        double liveRotation = VinylSpinRotation.Angle;
 
                         double spacing =
                             (currentPanel.EndY - currentPanel.StartY) / 6.0;
@@ -559,7 +559,7 @@ namespace playerr
                             ArcTrackPanel.VerticalOffsetProperty,
                             null);
 
-                        VinylRotation.BeginAnimation(
+                        VinylSpinRotation.BeginAnimation(
                             RotateTransform.AngleProperty,
                             null);
 
@@ -569,7 +569,7 @@ namespace playerr
                             0,
                             liveOffset - captureStart * spacing);
 
-                        VinylRotation.Angle = liveRotation;
+                        VinylSpinRotation.Angle = liveRotation;
                         _transitionCarryOverList = true;
                     }
                     else
@@ -583,7 +583,7 @@ namespace playerr
 
                         if (!transitionCommitted)
                         {
-                            VinylRotation.BeginAnimation(
+                            VinylSpinRotation.BeginAnimation(
                                 RotateTransform.AngleProperty,
                                 null);
                         }
@@ -611,7 +611,7 @@ namespace playerr
 
                             StoreCurrentListOffset(currentOffset);
 
-                            VinylRotation.Angle = rotationStartAngle;
+                            VinylSpinRotation.Angle = rotationStartAngle;
 
                         }
                     }
