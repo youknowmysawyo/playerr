@@ -25,7 +25,6 @@ namespace playerr.Audio
         private float _userVolume = 1.0f;
         private float _fadeLevel = 1.0f;
 
-        public const int TrackFadeInDurationMilliseconds = 300;
         public const int PauseFadeDurationMilliseconds = 280;
         public const int ResumeFadeDurationMilliseconds = 300;
         public const int TrackSwitchFadeOutDurationMilliseconds = 400;
@@ -176,10 +175,10 @@ namespace playerr.Audio
                     newOutputDevice =
                         new WasapiPlayerBuilder().Build();
 
-                    // Новая композиция начинает звучать с нулевой громкости,
-                    // после чего плавно выходит на обычный уровень.
-                    _fadeLevel = 0.0f;
-                    openedAudioFile.Volume = 0.0f;
+                    // Новая композиция сразу начинает звучать с текущей
+                    // пользовательской громкостью, без стартового fade-in.
+                    _fadeLevel = 1.0f;
+                    ApplyEffectiveVolume(openedAudioFile);
 
                     newOutputDevice.Init(openedAudioFile);
                     newOutputDevice.Play();
@@ -195,12 +194,6 @@ namespace playerr.Audio
                     // Владение ресурсами передано полям сервиса.
                     newAudioFile = null;
                     newOutputDevice = null;
-
-                    await FadeVolumeAsync(
-                        _audioFile!,
-                        startFadeLevel: 0.0f,
-                        targetFadeLevel: 1.0f,
-                        durationMilliseconds: TrackFadeInDurationMilliseconds);
                 }
                 catch
                 {
