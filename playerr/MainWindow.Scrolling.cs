@@ -164,6 +164,31 @@ namespace playerr
             e.Handled = true;
         }
 
+        private void SetScrollPosition(
+            ArcTrackPanel panel,
+            double newPosition)
+        {
+            double previousPosition = panel.VerticalOffset;
+            panel.VerticalOffset = newPosition;
+
+            if (!_isVinylOpen || _isVinylAnimating)
+                return;
+
+            double pathRadius = panel.TrackPathRadius;
+            if (!double.IsFinite(pathRadius) || pathRadius <= 0)
+                return;
+
+            double offsetDelta = newPosition - previousPosition;
+            if (offsetDelta == 0)
+                return;
+
+            // При увеличении VerticalOffset строки движутся вверх по правой
+            // дуге. Это соответствует вращению пластинки против часовой стрелки.
+            VinylSpinRotation.Angle =
+                (VinylSpinRotation.Angle -
+                 offsetDelta * 180.0 / (Math.PI * pathRadius)) % 360.0;
+        }
+
         private void Scroll_Rendering(
             object? sender,
             EventArgs e)
@@ -319,7 +344,7 @@ namespace playerr
                         maxOffset + MaxOverscroll,
                         closeBrakePosition));
 
-                panel.VerticalOffset = closeBrakePosition;
+                SetScrollPosition(panel, closeBrakePosition);
 
                 StoreCurrentListOffset(
                     ClampListOffset(
@@ -339,7 +364,7 @@ namespace playerr
 
                 if (brakeCompleted)
                 {
-                    panel.VerticalOffset = _snapTarget;
+                    SetScrollPosition(panel, _snapTarget);
 
                     StoreCurrentListOffset(_snapTarget);
 
@@ -371,7 +396,7 @@ namespace playerr
                         maxOffset + MaxOverscroll,
                         brakePosition));
 
-                panel.VerticalOffset = brakePosition;
+                SetScrollPosition(panel, brakePosition);
 
                 StoreCurrentListOffset(
                     ClampListOffset(
@@ -384,7 +409,7 @@ namespace playerr
                         ListSwitchBrakeStopDistance &&
                     Math.Abs(_scrollVelocity) <= ListSwitchBrakeStopSpeed)
                 {
-                    panel.VerticalOffset = _listSwitchBrakeTarget;
+                    SetScrollPosition(panel, _listSwitchBrakeTarget);
 
                     StoreCurrentListOffset(_listSwitchBrakeTarget);
 
@@ -437,7 +462,7 @@ namespace playerr
                 if (Math.Abs(newPosition - nearestBoundary) < 0.35 &&
                     Math.Abs(_scrollVelocity) < 4.0)
                 {
-                    panel.VerticalOffset = nearestBoundary;
+                    SetScrollPosition(panel, nearestBoundary);
 
                     StoreCurrentListOffset(nearestBoundary);
 
@@ -480,7 +505,7 @@ namespace playerr
                     if (Math.Abs(distance) < 0.25 &&
                         Math.Abs(_scrollVelocity) < 1.5)
                     {
-                        panel.VerticalOffset = _snapTarget;
+                        SetScrollPosition(panel, _snapTarget);
 
                         StoreCurrentListOffset(_snapTarget);
 
@@ -512,7 +537,7 @@ namespace playerr
                 }
             }
 
-            panel.VerticalOffset = newPosition;
+            SetScrollPosition(panel, newPosition);
 
             StoreCurrentListOffset(
                 ClampListOffset(

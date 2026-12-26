@@ -18,6 +18,7 @@ namespace playerr.Controls
         private const double ItemWidth = 470.0;
         private const double ItemHeight = 96.0;
         private const double ThumbnailRadius = 38.0;
+        private const double TrackPathRadiusAddition = 14.0;
 
         private const double FadeStart = 350.0;
         private const double FadeEnd = 500.0;
@@ -202,6 +203,9 @@ namespace playerr.Controls
             get => (double)GetValue(RadiusProperty);
             set => SetValue(RadiusProperty, value);
         }
+
+        public double TrackPathRadius =>
+            Radius + ThumbnailRadius + TrackPathRadiusAddition;
 
         public double StartY
         {
@@ -793,14 +797,8 @@ namespace playerr.Controls
             if (generator == null)
                 return finalSize;
 
-            const double pathRadiusAddition = 14.0;
-
             double spacing = (EndY - StartY) / 6.0;
-
-            double pathRadius =
-                Radius +
-                ThumbnailRadius +
-                pathRadiusAddition;
+            double pathRadius = TrackPathRadius;
 
             for (int i = 0; i < count; i++)
             {

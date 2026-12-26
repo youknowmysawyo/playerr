@@ -387,7 +387,12 @@
                 </Grid.RenderTransform>
 
                 <Grid x:Name="VinylDisc"
-                      Panel.ZIndex="0">
+                      Panel.ZIndex="0"
+                      RenderTransformOrigin="0.5,0.5">
+                    <Grid.RenderTransform>
+                        <RotateTransform x:Name="VinylSpinRotation"
+                                         Angle="0"/>
+                    </Grid.RenderTransform>
 
                     <Ellipse>
                         <Ellipse.Fill>
@@ -462,11 +467,15 @@
                     Cursor="Hand"
                     RenderTransformOrigin="0.5,0.5">
 
-                <!-- Этикетка расположена рядом с VinylSurface и получает
-                     точно тот же угол поворота, что и сама пластинка. -->
+                <!-- Этикетка повторяет общий угол движения пластинки
+                     и отдельный угол вращения при прокрутке списка. -->
                 <Button.RenderTransform>
-                    <RotateTransform
-                        Angle="{Binding Angle, ElementName=VinylRotation}"/>
+                    <TransformGroup>
+                        <RotateTransform
+                            Angle="{Binding Angle, ElementName=VinylRotation}"/>
+                        <RotateTransform
+                            Angle="{Binding Angle, ElementName=VinylSpinRotation}"/>
+                    </TransformGroup>
                 </Button.RenderTransform>
 
                 <Button.Template>
