@@ -20,6 +20,13 @@ namespace playerr
             public long TotalTicks;
             public long MaximumTicks;
 
+            public void Reset()
+            {
+                Count = 0;
+                TotalTicks = 0;
+                MaximumTicks = 0;
+            }
+
             public void Add(long ticks)
             {
                 if (ticks < 0)
