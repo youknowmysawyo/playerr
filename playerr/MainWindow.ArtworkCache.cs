@@ -128,6 +128,8 @@ namespace playerr
 
             for (int i = firstIndex; i <= lastIndex; i++)
             {
+                ScrollStartupDiagnostics.RecordArtworkRowScanned();
+
                 if (TrackList.ItemContainerGenerator
                     .ContainerFromIndex(i) is not DependencyObject container)
                 {
@@ -139,6 +141,8 @@ namespace playerr
 
                 if (artworkImage == null)
                     continue;
+
+                ScrollStartupDiagnostics.RecordArtworkImageFound();
 
                 RenderOptions.SetBitmapScalingMode(
                     artworkImage,

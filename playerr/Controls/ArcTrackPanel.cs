@@ -402,6 +402,7 @@ namespace playerr.Controls
         protected override Size MeasureOverride(Size availableSize)
         {
             long diagnosticStart = VinylMotionDiagnostics.StartOperation();
+            long scrollDiagnosticStart = playerr.ScrollStartupDiagnostics.StartOperation();
 
             try
             {
@@ -409,6 +410,7 @@ namespace playerr.Controls
             }
             finally
             {
+                playerr.ScrollStartupDiagnostics.RecordPanelMeasure(scrollDiagnosticStart);
                 if (diagnosticStart != 0)
                 {
                     int itemCount = 0;
@@ -755,6 +757,7 @@ namespace playerr.Controls
         protected override Size ArrangeOverride(Size finalSize)
         {
             long diagnosticStart = VinylMotionDiagnostics.StartOperation();
+            long scrollDiagnosticStart = playerr.ScrollStartupDiagnostics.StartOperation();
 
             try
             {
@@ -762,6 +765,7 @@ namespace playerr.Controls
             }
             finally
             {
+                playerr.ScrollStartupDiagnostics.RecordPanelArrange(scrollDiagnosticStart);
                 if (diagnosticStart != 0)
                 {
                     int itemCount = 0;
@@ -1418,6 +1422,7 @@ namespace playerr.Controls
             out bool isReady)
         {
             long diagnosticStart = VinylMotionDiagnostics.StartOperation();
+            long scrollDiagnosticStart = playerr.ScrollStartupDiagnostics.StartOperation();
 
             try
             {
@@ -1428,6 +1433,7 @@ namespace playerr.Controls
             }
             finally
             {
+                playerr.ScrollStartupDiagnostics.RecordTitleMask(scrollDiagnosticStart);
                 VinylMotionDiagnostics.RecordTitleMask(diagnosticStart);
             }
         }
