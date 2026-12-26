@@ -37,7 +37,7 @@ namespace playerr
 
         // Сравнительный тест: на первом открытии убрать только отрисовку
         // списка, сохранив саму пластинку и параметры её движения.
-        private const bool VinylTrackListRenderIsolationTestEnabled = true;
+        private const bool VinylTrackListRenderIsolationTestEnabled = false;
         private bool _vinylDisplayCaptureTestAttempted;
         private bool _vinylDisplayCaptureTestHidTrackList;
         private Visibility _vinylDisplayCaptureTestPreviousTrackListVisibility;
