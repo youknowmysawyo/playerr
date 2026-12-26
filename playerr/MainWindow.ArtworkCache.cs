@@ -294,17 +294,17 @@ namespace playerr
                     out int firstRealizedIndex,
                     out int lastRealizedIndex);
 
-            // Новые виртуализированные строки получают подходящий режим
-            // масштабирования в зависимости от текущего движения.
-            ApplyArtworkMotionRendering();
-
             // Пока состав виртуализированных строк не изменился, не трогаем
-            // словари и WPF-привязки на каждом тике прокрутки.
+            // визуальное дерево, словари и WPF-привязки на каждом тике прокрутки.
             if (firstRealizedIndex == _lastArtworkFirstRealizedIndex &&
                 lastRealizedIndex == _lastArtworkLastRealizedIndex)
             {
                 return;
             }
+
+            // Новые виртуализированные строки получают подходящий режим
+            // масштабирования после изменения реализованного диапазона.
+            ApplyArtworkMotionRendering();
 
             _lastArtworkFirstRealizedIndex = firstRealizedIndex;
             _lastArtworkLastRealizedIndex = lastRealizedIndex;
