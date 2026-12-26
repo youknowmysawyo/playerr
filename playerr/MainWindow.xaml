@@ -447,79 +447,83 @@
 
                 </ItemsControl>
 
-                <Button Width="410"
-                        Height="410"
-                        Panel.ZIndex="10"
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center"
-                        Click="VinylCenter_Click"
-                        Background="Transparent"
-                        BorderThickness="0"
-                        Cursor="Hand"
-                        RenderTransformOrigin="0.5,0.5">
 
-                    <!-- Общий VinylRotation вращает сердцевину вместе с диском.
-                         CenterRotation добавляет полный оборот при смене списка. -->
-                    <Button.RenderTransform>
-                        <RotateTransform x:Name="CenterRotation"
-                                         Angle="0"/>
-                    </Button.RenderTransform>
-
-                    <Button.Template>
-                        <ControlTemplate TargetType="Button">
-                            <Grid>
-                                <Ellipse>
-                                    <Ellipse.Fill>
-                                        <RadialGradientBrush>
-                                            <GradientStop Color="#A34B3D" Offset="0"/>
-                                            <GradientStop Color="#52647D" Offset="0.72"/>
-                                            <GradientStop Color="#25252B" Offset="1"/>
-                                        </RadialGradientBrush>
-                                    </Ellipse.Fill>
-                                </Ellipse>
-
-                                <ContentPresenter
-                                    HorizontalAlignment="Center"
-                                    VerticalAlignment="Center"/>
-
-                                <Ellipse Margin="12"
-                                         Stroke="#D5D5D5"
-                                         StrokeThickness="1"
-                                         Opacity="0.24"
-                                         IsHitTestVisible="False"/>
-
-                                <Ellipse Width="20"
-                                         Height="20"
-                                         Fill="#111114"
-                                         Stroke="#77777D"
-                                         StrokeThickness="1"
-                                         HorizontalAlignment="Center"
-                                         VerticalAlignment="Center"
-                                         IsHitTestVisible="False"/>
-                            </Grid>
-                        </ControlTemplate>
-                    </Button.Template>
-
-                    <Grid Width="410"
-                          Height="410"
-                          ClipToBounds="True">
-                        <Grid.Clip>
-                            <EllipseGeometry Center="205,205"
-                                             RadiusX="205"
-                                             RadiusY="205"/>
-                        </Grid.Clip>
-
-                        <Image Source="{Binding Source, ElementName=AlbumCoverImage}"
-                               Visibility="{Binding Visibility, ElementName=AlbumCoverImage}"
-                               Opacity="{Binding Opacity, ElementName=AlbumCoverImage}"
-                               Stretch="UniformToFill"
-                               SnapsToDevicePixels="True"
-                               IsHitTestVisible="False"/>
-                    </Grid>
-
-                </Button>
 
             </Grid>
+
+            <Button Width="410"
+                    Height="410"
+                    Panel.ZIndex="10"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Click="VinylCenter_Click"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Cursor="Hand"
+                    RenderTransformOrigin="0.5,0.5">
+
+                <!-- Этикетка расположена рядом с VinylSurface и получает
+                     точно тот же угол поворота, что и сама пластинка. -->
+                <Button.RenderTransform>
+                    <RotateTransform
+                        Angle="{Binding Angle, ElementName=VinylRotation}"/>
+                </Button.RenderTransform>
+
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Ellipse>
+                                <Ellipse.Fill>
+                                    <RadialGradientBrush>
+                                        <GradientStop Color="#A34B3D" Offset="0"/>
+                                        <GradientStop Color="#52647D" Offset="0.72"/>
+                                        <GradientStop Color="#25252B" Offset="1"/>
+                                    </RadialGradientBrush>
+                                </Ellipse.Fill>
+                            </Ellipse>
+
+                            <ContentPresenter
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"/>
+
+                            <Ellipse Margin="12"
+                                     Stroke="#D5D5D5"
+                                     StrokeThickness="1"
+                                     Opacity="0.24"
+                                     IsHitTestVisible="False"/>
+
+                            <Ellipse Width="20"
+                                     Height="20"
+                                     Fill="#111114"
+                                     Stroke="#77777D"
+                                     StrokeThickness="1"
+                                     HorizontalAlignment="Center"
+                                     VerticalAlignment="Center"
+                                     IsHitTestVisible="False"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Button.Template>
+
+                <Grid Width="410"
+                      Height="410"
+                      ClipToBounds="True">
+                    <Grid.Clip>
+                        <EllipseGeometry Center="205,205"
+                                         RadiusX="205"
+                                         RadiusY="205"/>
+                    </Grid.Clip>
+
+                    <Image Source="{Binding Source, ElementName=AlbumCoverImage}"
+                           Visibility="{Binding Visibility, ElementName=AlbumCoverImage}"
+                           Opacity="{Binding Opacity, ElementName=AlbumCoverImage}"
+                           Stretch="UniformToFill"
+                           SnapsToDevicePixels="True"
+                           IsHitTestVisible="False"/>
+                </Grid>
+
+            </Button>
+
+
 
         </Grid>
 

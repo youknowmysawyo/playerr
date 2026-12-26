@@ -210,6 +210,8 @@ namespace playerr
             bool transitionCommitted = false;
             bool transitionSuperseded = false;
             bool originalTransitionCarryOverList = _transitionCarryOverList;
+            double rotationStartAngle = VinylRotation.Angle;
+            double rotationTarget = rotationStartAngle;
 
             try
             {
@@ -390,13 +392,10 @@ namespace playerr
                     transitionEnd,
                     duration);
 
-                double rotationStartAngle = CenterRotation.Angle;
-                double rotationTarget = rotationStartAngle;
-
-                // При обычной смене режима (треков/альбомов) сохраняем
-                // полный оборот сердцевины. При обновлении текста запроса
-                // в том же режиме список продолжает анимироваться, но центр
-                // не делает новый оборот на каждую введённую букву.
+                // При обычной смене режима вращаем весь винил вместе
+                // с центральной этикеткой. При обновлении текста запроса
+                // в том же режиме пластинка не делает новый оборот
+                // на каждую введённую букву.
                 if (!isSearchContentRefresh)
                 {
                     rotationTarget = rotationStartAngle + 360.0;
@@ -412,7 +411,7 @@ namespace playerr
                         }
                     };
 
-                    CenterRotation.BeginAnimation(
+                    VinylRotation.BeginAnimation(
                         RotateTransform.AngleProperty,
                         rotate);
                 }
@@ -461,11 +460,11 @@ namespace playerr
                 currentPanel.VerticalOffset =
                     transitionEnd;
 
-                CenterRotation.BeginAnimation(
+                VinylRotation.BeginAnimation(
                     RotateTransform.AngleProperty,
                     null);
 
-                CenterRotation.Angle = rotationTarget % 360.0;
+                VinylRotation.Angle = rotationTarget % 360.0;
 
                 SetListContext(
                     targetAlbumsMode,
@@ -513,7 +512,7 @@ namespace playerr
                         transitionItems != null)
                     {
                         double liveOffset = currentPanel.VerticalOffset;
-                        double liveRotation = CenterRotation.Angle;
+                        double liveRotation = VinylRotation.Angle;
 
                         double spacing =
                             (currentPanel.EndY - currentPanel.StartY) / 6.0;
@@ -560,7 +559,7 @@ namespace playerr
                             ArcTrackPanel.VerticalOffsetProperty,
                             null);
 
-                        CenterRotation.BeginAnimation(
+                        VinylRotation.BeginAnimation(
                             RotateTransform.AngleProperty,
                             null);
 
@@ -570,7 +569,7 @@ namespace playerr
                             0,
                             liveOffset - captureStart * spacing);
 
-                        CenterRotation.Angle = liveRotation;
+                        VinylRotation.Angle = liveRotation;
                         _transitionCarryOverList = true;
                     }
                     else
@@ -584,7 +583,7 @@ namespace playerr
 
                         if (!transitionCommitted)
                         {
-                            CenterRotation.BeginAnimation(
+                            VinylRotation.BeginAnimation(
                                 RotateTransform.AngleProperty,
                                 null);
                         }
@@ -612,7 +611,7 @@ namespace playerr
 
                             StoreCurrentListOffset(currentOffset);
 
-                            CenterRotation.Angle = 0;
+                            VinylRotation.Angle = rotationStartAngle;
 
                         }
                     }
