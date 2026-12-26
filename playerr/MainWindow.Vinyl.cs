@@ -104,7 +104,9 @@ namespace playerr
 
         private void RequestCloseVinyl()
         {
-            if (!_isVinylOpen || _isVinylClosing)
+            if (_isMiddleDragScrolling ||
+                !_isVinylOpen ||
+                _isVinylClosing)
                 return;
 
             if (_isSwitchingList || _isWaitingToSwitchAfterScroll)
@@ -1324,6 +1326,9 @@ namespace playerr
             object sender,
             MouseEventArgs e)
         {
+            if (_isMiddleDragScrolling)
+                return;
+
             if (_isVinylOpen &&
                 !_isVinylClosing &&
                 !_isVinylAnimating)
@@ -1357,7 +1362,8 @@ namespace playerr
                 return;
             }
 
-            if (!_isVinylOpen ||
+            if (_isMiddleDragScrolling ||
+                !_isVinylOpen ||
                 _isVinylClosing ||
                 _isVinylAnimating ||
                 VinylPanel.IsMouseOver)
