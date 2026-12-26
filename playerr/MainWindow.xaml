@@ -365,7 +365,11 @@
               VerticalAlignment="Center"
               Panel.ZIndex="10"
               MouseEnter="VinylPanel_MouseEnter"
-              MouseLeave="VinylPanel_MouseLeave">
+              MouseLeave="VinylPanel_MouseLeave"
+              PreviewMouseDown="VinylPanel_PreviewMouseDown"
+              PreviewMouseMove="VinylPanel_PreviewMouseMove"
+              PreviewMouseUp="VinylPanel_PreviewMouseUp"
+              LostMouseCapture="VinylPanel_LostMouseCapture">
 
             <Grid.RenderTransform>
                 <TranslateTransform x:Name="VinylTransform"
