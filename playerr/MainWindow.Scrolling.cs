@@ -745,8 +745,16 @@ namespace playerr
 
                     StoreCurrentListOffset(nearestBoundary);
 
-                    StopScrolling();
+                    if (_isMiddleDragScrolling)
+                    {
+                        // Достижение края не отменяет удержание кнопки.
+                        // Пользователь сможет плавно сменить направление,
+                        // не теряя захват мыши.
+                        _scrollVelocity = 0.0;
+                        return;
+                    }
 
+                    StopScrolling();
                     return;
                 }
             }
