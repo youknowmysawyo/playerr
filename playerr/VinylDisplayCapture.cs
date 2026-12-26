@@ -560,6 +560,15 @@ namespace playerr
                     new UTF8Encoding(false));
             }
 
+            // Короткая сводка доступна отдельно от ZIP с PNG-кадрами:
+            // пользователю достаточно скопировать этот небольшой TXT в чат.
+            File.WriteAllText(
+                Path.Combine(
+                    diagnosticsRoot,
+                    "vinyl-display-capture-summary.txt"),
+                summary,
+                new UTF8Encoding(false));
+
             CreateArchive(sessionDirectory, diagnosticsRoot);
         }
 
