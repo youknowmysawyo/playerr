@@ -940,6 +940,11 @@ namespace playerr
             _vinylMotionDuration = VinylMotionDuration;
             _vinylMotionStartTime = DateTime.UtcNow;
 
+            VinylMotionDiagnostics.RecordVisualMotionStart(
+                currentX,
+                currentAngle,
+                currentCoverX);
+
             _vinylStartX = currentX;
             _vinylTargetX = targetX;
             _vinylStartAngle = currentAngle;
@@ -1055,7 +1060,11 @@ namespace playerr
             }
             finally
             {
-                VinylMotionDiagnostics.FrameFinished(diagnosticFrame);
+                VinylMotionDiagnostics.FrameFinished(
+                    diagnosticFrame,
+                    VinylTransform.X,
+                    VinylRotation.Angle,
+                    CoverTransform.X);
             }
         }
 

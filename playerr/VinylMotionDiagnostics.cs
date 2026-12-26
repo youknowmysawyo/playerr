@@ -122,6 +122,30 @@ namespace playerr
         private static long[] _uiIntervals = new long[MaximumSamples];
         private static int _uiIntervalCount;
 
+        private readonly struct VisualMotionFrame
+        {
+            public VisualMotionFrame(
+                long ticks,
+                double vinylX,
+                double vinylAngle,
+                double coverX)
+            {
+                Ticks = ticks;
+                VinylX = vinylX;
+                VinylAngle = vinylAngle;
+                CoverX = coverX;
+            }
+
+            public long Ticks { get; }
+            public double VinylX { get; }
+            public double VinylAngle { get; }
+            public double CoverX { get; }
+        }
+
+        private static readonly VisualMotionFrame[] _visualMotionFrames =
+            new VisualMotionFrame[MaximumSamples];
+        private static int _visualMotionFrameCount;
+
         private static readonly DurationMetric MotionPreparation = new();
         private static readonly DurationMetric RenderCallback = new();
         private static readonly DurationMetric PanelMeasure = new();
@@ -297,6 +321,7 @@ namespace playerr
                 _renderingTimeDuplicateCount = 0;
                 _renderingTimeBackwardsCount = 0;
                 _uiIntervalCount = 0;
+                _visualMotionFrameCount = 0;
 
                 MotionPreparation.Reset();
                 RenderCallback.Reset();
@@ -422,9 +447,61 @@ namespace playerr
             return now;
         }
 
-        public static void FrameFinished(long startedTicks)
+        public static void RecordVisualMotionStart(
+            double vinylX,
+            double vinylAngle,
+            double coverX)
         {
-            RecordDuration(RenderCallback, startedTicks);
+            if (!IsActive)
+                return;
+
+            long now = Stopwatch.GetTimestamp();
+
+            lock (Sync)
+            {
+                if (_active == 0 ||
+                    _visualMotionFrameCount >= _visualMotionFrames.Length)
+                {
+                    return;
+                }
+
+                _visualMotionFrames[_visualMotionFrameCount++] =
+                    new VisualMotionFrame(
+                        now,
+                        vinylX,
+                        vinylAngle,
+                        coverX);
+            }
+        }
+
+        public static void FrameFinished(
+            long startedTicks,
+            double vinylX,
+            double vinylAngle,
+            double coverX)
+        {
+            if (startedTicks == 0 || !IsActive)
+                return;
+
+            long finishedTicks = Stopwatch.GetTimestamp();
+
+            lock (Sync)
+            {
+                if (_active == 0)
+                    return;
+
+                RenderCallback.Add(finishedTicks - startedTicks);
+
+                if (_visualMotionFrameCount < _visualMotionFrames.Length)
+                {
+                    _visualMotionFrames[_visualMotionFrameCount++] =
+                        new VisualMotionFrame(
+                            finishedTicks,
+                            vinylX,
+                            vinylAngle,
+                            coverX);
+                }
+            }
         }
 
         public static void RecordMotionPreparation(long startedTicks) =>
@@ -890,6 +967,10 @@ namespace playerr
             builder.AppendLine(MotionPreparation.Format());
             builder.AppendLine();
 
+            builder.AppendLine("ПОКАДРОВАЯ ГЕОМЕТРИЯ ДВИЖЕНИЯ (WPF)");
+            builder.AppendLine(FormatVisualMotionReport());
+            builder.AppendLine();
+
             builder.AppendLine("КАДРЫ COMPOSITIONTARGET.RENDERING");
             builder.AppendLine(
                 $"Обработчик кадров: {RenderCallback.Format()}");
@@ -1027,6 +1108,156 @@ namespace playerr
 
             return builder.ToString();
         }
+
+        private static string FormatVisualMotionReport()
+        {
+            int count = _visualMotionFrameCount;
+
+            if (count < 2)
+                return "Недостаточно кадров для анализа геометрии движения.";
+
+            long motionStartTicks = _visualMotionFrames[0].Ticks;
+            long lastSampleTicks = _visualMotionFrames[count - 1].Ticks;
+
+            long startWindowEndTicks =
+                motionStartTicks + ToTicks(120.0);
+
+            long finishWindowStartTicks =
+                Math.Max(
+                    motionStartTicks,
+                    lastSampleTicks - ToTicks(120.0));
+
+            var builder = new StringBuilder(1200);
+
+            builder.AppendLine(
+                $"Записано кадровых состояний: {count}; " +
+                $"первый отсчёт: +{ToMilliseconds(motionStartTicks - _startedTicks):F2} мс; " +
+                $"последний отсчёт: +{ToMilliseconds(lastSampleTicks - _startedTicks):F2} мс; " +
+                $"движение завершено: {(_completedTicks != 0 ? "да" : "нет")}.");
+
+            builder.AppendLine(
+                "Начальные 120 мс: " +
+                FormatVisualMotionWindow(
+                    motionStartTicks,
+                    startWindowEndTicks));
+
+            builder.AppendLine(
+                "Последние 120 мс: " +
+                FormatVisualMotionWindow(
+                    finishWindowStartTicks,
+                    lastSampleTicks));
+
+            VisualMotionFrame first = _visualMotionFrames[0];
+            VisualMotionFrame last = _visualMotionFrames[count - 1];
+
+            builder.Append(
+                $"Общее изменение: Vinyl X {first.VinylX:F2} → {last.VinylX:F2}; " +
+                $"угол {first.VinylAngle:F3}° → {last.VinylAngle:F3}°; " +
+                $"обложка X {first.CoverX:F2} → {last.CoverX:F2}.");
+
+            return builder.ToString().TrimEnd();
+        }
+
+
+        private static string FormatVisualMotionWindow(
+            long fromTicks,
+            long toTicks)
+        {
+            if (toTicks <= fromTicks)
+                return "временной интервал недоступен";
+
+            int count = _visualMotionFrameCount;
+            if (count < 2)
+                return "недостаточно отсчётов";
+
+            int firstIndex = 0;
+            while (firstIndex < count &&
+                   _visualMotionFrames[firstIndex].Ticks < fromTicks)
+            {
+                firstIndex++;
+            }
+
+            if (firstIndex > 0)
+                firstIndex--;
+
+            int lastIndex = count - 1;
+            while (lastIndex >= firstIndex &&
+                   _visualMotionFrames[lastIndex].Ticks > toTicks)
+            {
+                lastIndex--;
+            }
+
+            if (lastIndex <= firstIndex)
+                return "недостаточно отсчётов в окне";
+
+            double totalDistance = 0;
+            double totalElapsedSeconds = 0;
+            double firstSpeed = 0;
+            double lastSpeed = 0;
+            double maximumStepX = 0;
+            double maximumStepAngle = 0;
+            double maximumStepCover = 0;
+            int intervalCount = 0;
+
+            for (int i = firstIndex + 1; i <= lastIndex; i++)
+            {
+                VisualMotionFrame previous = _visualMotionFrames[i - 1];
+                VisualMotionFrame current = _visualMotionFrames[i];
+
+                if (current.Ticks < fromTicks ||
+                    current.Ticks > toTicks)
+                {
+                    continue;
+                }
+
+                long elapsedTicks = current.Ticks - previous.Ticks;
+                if (elapsedTicks <= 0)
+                    continue;
+
+                double elapsedSeconds =
+                    (double)elapsedTicks / Stopwatch.Frequency;
+
+                double stepX =
+                    Math.Abs(current.VinylX - previous.VinylX);
+                double stepAngle =
+                    Math.Abs(current.VinylAngle - previous.VinylAngle);
+                double stepCover =
+                    Math.Abs(current.CoverX - previous.CoverX);
+
+                double speed = stepX / elapsedSeconds;
+
+                if (intervalCount == 0)
+                    firstSpeed = speed;
+
+                lastSpeed = speed;
+                totalDistance += stepX;
+                totalElapsedSeconds += elapsedSeconds;
+
+                if (stepX > maximumStepX)
+                    maximumStepX = stepX;
+                if (stepAngle > maximumStepAngle)
+                    maximumStepAngle = stepAngle;
+                if (stepCover > maximumStepCover)
+                    maximumStepCover = stepCover;
+
+                intervalCount++;
+            }
+
+            if (intervalCount == 0 || totalElapsedSeconds <= 0)
+                return "нет пригодных интервалов";
+
+            double averageSpeed =
+                totalDistance / totalElapsedSeconds;
+
+            return
+                $"интервалов={intervalCount}; " +
+                $"средняя скорость={averageSpeed:F1} WPF-ед./с; " +
+                $"первая={firstSpeed:F1}; последняя={lastSpeed:F1} WPF-ед./с; " +
+                $"макс. ΔX/кадр={maximumStepX:F2} WPF-ед.; " +
+                $"макс. Δугла/кадр={maximumStepAngle:F4}°; " +
+                $"макс. Δобложки/кадр={maximumStepCover:F2} WPF-ед.";
+        }
+
 
         private static bool TryGetDwmTimingInfo(
             out DwmTimingInfo timingInfo,
