@@ -22,6 +22,17 @@ namespace playerr
         private bool _closeBrakeUsesExponential = false;
         private double _closeBrakeRate = 0.0;
 
+        private struct ScrollImpulseRamp
+        {
+            public double Impulse;
+            public double ElapsedSeconds;
+        }
+
+        private readonly List<ScrollImpulseRamp> _scrollImpulseRamps = new();
+        private double _scrollPendingImpulse;
+
+        private const double ScrollStartImpulseRampDuration = 0.14;
+
         private const double CloseBrakeProjectionFriction = 8.0;
         private const double CloseBrakeMaximumRate = 8.0;
 
@@ -150,20 +161,119 @@ namespace playerr
 
             _isSnapping = false;
 
-            _scrollVelocity +=
+            double impulse =
                 -steps * spacing * ScrollImpulse * speedFactor;
 
             double maxVelocity =
                 spacing * ScrollMaxSpeed;
 
-            _scrollVelocity = Math.Max(
-                -maxVelocity,
-                Math.Min(maxVelocity, _scrollVelocity));
+            AddScrollImpulse(impulse, maxVelocity);
 
             StartScrolling();
 
             e.Handled = true;
         }
+
+        private void AddScrollImpulse(
+            double impulse,
+            double maxVelocity)
+        {
+            // Ограничиваем суммарную фактическую и ещё не применённую
+            // скорость так же, как раньше ограничивали мгновенный импульс.
+            double currentAndPending =
+                _scrollVelocity + _scrollPendingImpulse;
+
+            double limitedTarget =
+                Math.Max(
+                    -maxVelocity,
+                    Math.Min(
+                        maxVelocity,
+                        currentAndPending + impulse));
+
+            double acceptedImpulse =
+                limitedTarget - currentAndPending;
+
+            if (Math.Abs(acceptedImpulse) < 0.0001)
+                return;
+
+            // Первый импульс после остановки и следующие события,
+            // пришедшие в течение разгона, вводятся плавно.
+            // Когда разгон закончился, последующие импульсы работают
+            // по прежней схеме без дополнительной задержки.
+            if (!_renderingScrollActive ||
+                _scrollImpulseRamps.Count > 0)
+            {
+                _scrollImpulseRamps.Add(
+                    new ScrollImpulseRamp
+                    {
+                        Impulse = acceptedImpulse,
+                        ElapsedSeconds = 0.0
+                    });
+
+                _scrollPendingImpulse += acceptedImpulse;
+                return;
+            }
+
+            _scrollVelocity += acceptedImpulse;
+        }
+
+
+        private void ApplyScrollImpulseRamps(double deltaTime)
+        {
+            for (int i = 0; i < _scrollImpulseRamps.Count;)
+            {
+                ScrollImpulseRamp ramp =
+                    _scrollImpulseRamps[i];
+
+                double previousProgress =
+                    Math.Clamp(
+                        ramp.ElapsedSeconds / ScrollStartImpulseRampDuration,
+                        0.0,
+                        1.0);
+
+                double nextElapsed =
+                    Math.Min(
+                        ScrollStartImpulseRampDuration,
+                        ramp.ElapsedSeconds + deltaTime);
+
+                double nextProgress =
+                    nextElapsed / ScrollStartImpulseRampDuration;
+
+                // SmoothStep распределяет один импульс по времени:
+                // в начале скорость набирается мягко, в конце разгон
+                // плавно сходит на нет. Сумма частей равна исходному импульсу.
+                double previousEasedProgress =
+                    previousProgress * previousProgress *
+                    (3.0 - 2.0 * previousProgress);
+
+                double nextEasedProgress =
+                    nextProgress * nextProgress *
+                    (3.0 - 2.0 * nextProgress);
+
+                double releasedImpulse =
+                    ramp.Impulse *
+                    (nextEasedProgress - previousEasedProgress);
+
+                _scrollVelocity += releasedImpulse;
+                _scrollPendingImpulse -= releasedImpulse;
+
+                ramp.ElapsedSeconds = nextElapsed;
+
+                if (nextElapsed >= ScrollStartImpulseRampDuration)
+                {
+                    _scrollImpulseRamps.RemoveAt(i);
+                }
+                else
+                {
+                    _scrollImpulseRamps[i] = ramp;
+                    i++;
+                }
+            }
+
+            if (_scrollImpulseRamps.Count == 0)
+                _scrollPendingImpulse = 0.0;
+        }
+
 
         private void SetScrollPosition(
             ArcTrackPanel panel,
@@ -226,6 +336,8 @@ namespace playerr
             deltaTime = Math.Max(
                 0.001,
                 Math.Min(deltaTime, 0.04));
+
+            ApplyScrollImpulseRamps(deltaTime);
 
             GetScrollLimits(
                 list,
@@ -555,6 +667,8 @@ namespace playerr
             SetArtworkMotionRendering(
                 _isVinylAnimating || _isSwitchingList);
             _scrollVelocity = 0;
+            _scrollImpulseRamps.Clear();
+            _scrollPendingImpulse = 0.0;
             _isSnapping = false;
             _closeBrakeUsesExponential = false;
             _closeBrakeRate = 0.0;
