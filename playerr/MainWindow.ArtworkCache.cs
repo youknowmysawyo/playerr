@@ -114,51 +114,12 @@ namespace playerr
 
         private void ApplyArtworkMotionRenderingCore()
         {
-            if (!TrackList.IsLoaded)
-                return;
-
-            ArcTrackPanel? panel =
-                FindVisualChild<ArcTrackPanel>(TrackList);
-
-            if (panel == null ||
-                !panel.TryGetRealizedItemRange(
-                    TrackList.Items.Count,
-                    out int firstIndex,
-                    out int lastIndex))
-            {
-                return;
-            }
-
-            BitmapScalingMode scalingMode =
-                _artworkMotionRenderingActive
-                    ? BitmapScalingMode.Linear
-                    : BitmapScalingMode.HighQuality;
-
-            for (int i = firstIndex; i <= lastIndex; i++)
-            {
-                if (TrackList.ItemContainerGenerator
-                    .ContainerFromIndex(i) is not DependencyObject container)
-                {
-                    continue;
-                }
-
-                Image? artworkImage =
-                    FindVisualChild<Image>(container);
-
-                if (artworkImage == null)
-                    continue;
-
-                // Image всегда остаётся HighQuality: её размер 76×76 не
-                // анимируется. Меняется только режим кэшируемой Grid,
-                // которая движется и масштабируется вместе со строкой.
-                if (VisualTreeHelper.GetParent(artworkImage) is UIElement imageGrid &&
-                    RenderOptions.GetBitmapScalingMode(imageGrid) != scalingMode)
-                {
-                    RenderOptions.SetBitmapScalingMode(
-                        imageGrid,
-                        scalingMode);
-                }
-            }
+            // Режим масштабирования миниатюр больше не переключаем.
+            // Image всегда остаётся HighQuality, а Grid фиксирован (76×76)
+            // и не масштабируется. Прежнее переключение HighQuality↔Linear
+            // на старте и финише каждого жеста лишь инвалидировало BitmapCache
+            // всех реализованных строк и вызывало рывок в начале движения,
+            // не давая никакой визуальной пользы.
         }
 
 
@@ -606,6 +567,42 @@ namespace playerr
 
             _visibleArtworkPendingTasks.Clear();
             _visibleArtworkByHash.Clear();
+        }
+
+
+        private void ReattachVisibleArtworkToCurrentItems()
+        {
+            // Перезагрузка после добавления новых файлов: TrackId существующих
+            // композиций не изменились, поэтому возвращаем им уже готовые
+            // миниатюры из сохранённого кеша. Следующий жест не декодирует
+            // обложки заново и не дёргается на старте.
+            foreach (object obj in TrackList.Items)
+            {
+                if (obj is not LibraryItem item)
+                    continue;
+
+                TrackArtworkLoadResult? result = null;
+
+                if (item.IsAlbumEntry)
+                {
+                    if (Guid.TryParse(item.AlbumId, out Guid albumId))
+                        _visibleArtworkByAlbumId.TryGetValue(albumId, out result);
+                }
+                else if (item.TrackId.HasValue)
+                {
+                    _visibleArtworkByTrackId.TryGetValue(item.TrackId.Value, out result);
+                }
+
+                if (result?.Image != null)
+                {
+                    item.ArtworkImage = result.Image;
+                    item.ArtworkContentHash = result.ContentHash;
+                }
+            }
+
+            _visibleArtworkItems.Clear();
+            _lastArtworkFirstRealizedIndex = -1;
+            _lastArtworkLastRealizedIndex = -1;
         }
 
 

@@ -38,6 +38,7 @@ namespace playerr
         private bool _librarySyncRunning;
         private bool _librarySyncPending;
         private bool _pendingLibraryReload;
+        private bool _pendingReloadKeepsArtworkCache;
 
         private bool _syncIconVisible;
         private int _syncIconAnimationVersion;
@@ -540,6 +541,16 @@ namespace playerr
                 {
                     ShowLibrarySynchronizationToast(result);
 
+                    // Если композиции только добавлялись, существующие файлы не
+                    // менялись — их обложки в памяти остаются актуальными.
+                    bool keepsCache =
+                        result.UpdatedTrackCount == 0 &&
+                        result.RemovedTrackCount == 0;
+
+                    _pendingReloadKeepsArtworkCache = _pendingLibraryReload
+                        ? _pendingReloadKeepsArtworkCache && keepsCache
+                        : keepsCache;
+
                     _pendingLibraryReload = true;
                     ScheduleLibraryReload();
                 }
@@ -842,6 +853,9 @@ namespace playerr
             _libraryReloadTimer?.Stop();
             _pendingLibraryReload = false;
 
+            bool keepArtworkCache = _pendingReloadKeepsArtworkCache;
+            _pendingReloadKeepsArtworkCache = false;
+
             try
             {
                 // Сохраняем текущую позицию и после обновления возвращаемся
@@ -854,10 +868,10 @@ namespace playerr
                 bool showAlbums =
                     _isAlbumsMode;
 
-                // После изменения состава библиотеки TrackId может ссылаться
-                // на файл с новой обложкой. Сбрасываем недавний кеш и поколение
-                // фоновой загрузки до чтения обновлённых записей.
-                ClearVisibleArtworkMemoryCache();
+                // При обновлении/удалении файлов обложки могли измениться —
+                // сбрасываем кеш, как раньше. При чистом добавлении сохраняем.
+                if (!keepArtworkCache)
+                    ClearVisibleArtworkMemoryCache();
 
                 LoadRealLibraryData();
                 BuildAlbumTrackCatalog();
@@ -867,7 +881,8 @@ namespace playerr
                         ? _albums
                         : _tracks;
 
-                TrackList.UpdateLayout();
+                if (keepArtworkCache)
+                    ReattachVisibleArtworkToCurrentItems();
 
                 ArcTrackPanel? refreshedPanel =
                     FindVisualChild<ArcTrackPanel>(TrackList);
