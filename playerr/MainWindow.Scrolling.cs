@@ -38,6 +38,7 @@ namespace playerr
 
         private const double ScrollStartImpulseRampDuration = 0.14;
         private const double MiddleDragFullSpeedDistance = 300.0;
+        private const double MiddleDragMaximumSpeedFactor = 1.15;
         private const double MiddleDragVelocityResponseSeconds = 0.12;
 
         private const double CloseBrakeProjectionFriction = 8.0;
@@ -121,7 +122,7 @@ namespace playerr
                 e.GetPosition(VinylPanel);
 
             _middleDragMaximumVelocity =
-                spacing * ScrollMaxSpeed;
+                spacing * ScrollMaxSpeed * MiddleDragMaximumSpeedFactor;
 
             _middleDragTargetVelocity = 0.0;
             _isMiddleDragScrolling = true;
