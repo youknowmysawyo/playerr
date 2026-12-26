@@ -411,27 +411,31 @@ namespace playerr
                          _currentArtworkContentHash,
                          StringComparison.OrdinalIgnoreCase));
 
-                // Главная обложка не должна показывать уменьшенную миниатюру
-                // из списка. Предпросмотр разрешён только в полном разрешении.
-                if (!artworkIsAlreadyDisplayed &&
-                    !cachedArtwork.IsThumbnail)
+                // Даже без миниатюрного предпросмотра отменяем незавершённую
+                // загрузку обложки предыдущего трека.
+                if (!artworkIsAlreadyDisplayed)
                 {
-                    previousArtworkSource = AlbumCoverImage.Source;
-                    previousArtworkVisibility = AlbumCoverImage.Visibility;
-                    previousArtworkOpacity = AlbumCoverImage.Opacity;
-                    previousPlaceholderVisibility =
-                        AlbumCoverPlaceholder.Visibility;
-                    previousArtworkContentHash = _currentArtworkContentHash;
-                    previousArtworkIsThumbnail = _currentArtworkIsThumbnail;
-
                     artworkPreviewRequestVersion =
                         ++_artworkRequestVersion;
 
-                    PresentTrackArtworkWhenSafe(
-                        cachedArtwork,
-                        artworkPreviewRequestVersion);
+                    // Главная обложка не должна показывать уменьшенную миниатюру
+                    // из списка. Предпросмотр разрешён только в полном разрешении.
+                    if (!cachedArtwork.IsThumbnail)
+                    {
+                        previousArtworkSource = AlbumCoverImage.Source;
+                        previousArtworkVisibility = AlbumCoverImage.Visibility;
+                        previousArtworkOpacity = AlbumCoverImage.Opacity;
+                        previousPlaceholderVisibility =
+                            AlbumCoverPlaceholder.Visibility;
+                        previousArtworkContentHash = _currentArtworkContentHash;
+                        previousArtworkIsThumbnail = _currentArtworkIsThumbnail;
 
-                    artworkPreviewApplied = true;
+                        PresentTrackArtworkWhenSafe(
+                            cachedArtwork,
+                            artworkPreviewRequestVersion);
+
+                        artworkPreviewApplied = true;
+                    }
                 }
             }
 
