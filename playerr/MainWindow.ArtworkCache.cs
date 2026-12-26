@@ -67,12 +67,17 @@ namespace playerr
         }
 
 
-        private void RequestVisibleArtworkRefresh()
+        private void RequestVisibleArtworkRefresh(
+            bool invalidateRealizedRange = true)
         {
-            // Состав элементов на тех же индексах может измениться при
-            // замене списка, поэтому следующий тик обязан перечитать диапазон.
-            _lastArtworkFirstRealizedIndex = -1;
-            _lastArtworkLastRealizedIndex = -1;
+            // Изменение состава списка или размера окна требует полного
+            // обновления диапазона. Начало/конец прокрутки — нет:
+            // таймер сам сравнит фактический диапазон с последним обработанным.
+            if (invalidateRealizedRange)
+            {
+                _lastArtworkFirstRealizedIndex = -1;
+                _lastArtworkLastRealizedIndex = -1;
+            }
 
             if (_visibleArtworkRefreshTimer == null ||
                 _visibleArtworkRefreshTimer.IsEnabled)
@@ -128,8 +133,6 @@ namespace playerr
 
             for (int i = firstIndex; i <= lastIndex; i++)
             {
-                ScrollStartupDiagnostics.RecordArtworkRowScanned();
-
                 if (TrackList.ItemContainerGenerator
                     .ContainerFromIndex(i) is not DependencyObject container)
                 {
@@ -141,8 +144,6 @@ namespace playerr
 
                 if (artworkImage == null)
                     continue;
-
-                ScrollStartupDiagnostics.RecordArtworkImageFound();
 
                 RenderOptions.SetBitmapScalingMode(
                     artworkImage,
@@ -182,12 +183,11 @@ namespace playerr
             // Таймер остаётся активным и во время перехода между списками:
             // входящие строки должны получить обложки до завершения анимации.
 
-            // Проверка диапазона недорогая и выполняется лишь 8 раз в секунду.
-            // Сами изображения по-прежнему читаются и декодируются в фоне.
-            // Это позволяет заранее загрузить строки во время прокрутки
-            // и открытия пластинки, а не ждать окончания движения.
-            RefreshVisibleArtworkBindings();
-            StartVisibleArtworkPreloadIfNeeded();
+            // Обновление и планирование загрузки нужны только тогда, когда
+            // виртуализированный диапазон действительно изменился.
+            // На пустом тике не пересобираем список и не обходим кеши.
+            if (RefreshVisibleArtworkBindings())
+                StartVisibleArtworkPreloadIfNeeded();
 
             bool keepRunning =
                 _renderingScrollActive ||
@@ -291,13 +291,13 @@ namespace playerr
         }
 
 
-        private void RefreshVisibleArtworkBindings()
+        private bool RefreshVisibleArtworkBindings()
         {
             long diagnosticStart = VinylMotionDiagnostics.StartOperation();
 
             try
             {
-                RefreshVisibleArtworkBindingsCore();
+                return RefreshVisibleArtworkBindingsCore();
             }
             finally
             {
@@ -306,7 +306,7 @@ namespace playerr
         }
 
 
-        private void RefreshVisibleArtworkBindingsCore()
+        private bool RefreshVisibleArtworkBindingsCore()
         {
             TryGetVisibleTrackArtworkRange(
                 out ArcTrackPanel? panel,
@@ -318,7 +318,7 @@ namespace playerr
             if (firstRealizedIndex == _lastArtworkFirstRealizedIndex &&
                 lastRealizedIndex == _lastArtworkLastRealizedIndex)
             {
-                return;
+                return false;
             }
 
             List<LibraryItem> visibleItems = panel == null
@@ -461,6 +461,8 @@ namespace playerr
                 item.ArtworkImage = result?.Image;
                 item.ArtworkContentHash = result?.ContentHash;
             }
+
+            return true;
         }
 
 
