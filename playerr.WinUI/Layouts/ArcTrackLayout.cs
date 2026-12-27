@@ -45,8 +45,20 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
     private sealed class RowAnimationState
     {
-        public required ExpressionAnimation Translation { get; init; }
-        public required ExpressionAnimation Opacity { get; init; }
+        public required CompositionPropertySet PositionProperties { get; init; }
+        public required CompositionPropertySet AbsoluteDistanceProperties { get; init; }
+        public required CompositionPropertySet CompressionProperties { get; init; }
+        public required CompositionPropertySet GeometryProperties { get; init; }
+
+        public required ExpressionAnimation DistanceAnimation { get; init; }
+        public required ExpressionAnimation AbsoluteDistanceAnimation { get; init; }
+        public required ExpressionAnimation CompressedDistanceAnimation { get; init; }
+        public required ExpressionAnimation HorizontalDistanceAnimation { get; init; }
+        public required ExpressionAnimation VisualDistanceAnimation { get; init; }
+        public required ExpressionAnimation RowOpacityAnimation { get; init; }
+        public required ExpressionAnimation TranslationAnimation { get; init; }
+        public required ExpressionAnimation OpacityAnimation { get; init; }
+
         public int ItemIndex { get; set; } = -1;
     }
 
@@ -198,111 +210,262 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         if (_compositor == null || _motionProperties == null)
             InitializeComposition();
 
+        Compositor compositor = _compositor!;
+        CompositionPropertySet motionProperties = _motionProperties!;
+
         if (!_rowAnimations.TryGetValue(element, out RowAnimationState? state))
         {
-            string distance = "(402.0 + index * 100.0 - motion.ScrollOffset + 48.0 - 750.0)";
-            string absoluteDistance = "Abs(" + distance + ")";
+            // Разделяем расчёт на короткие выражения. ExpressionAnimation
+            // имеет ограничение на длину строки формулы; каждый этап здесь
+            // читает результат предыдущего этапа через PropertySet.
+            const double joinDistance = 280.0;
+            const double continuationRadius = 1500.0;
 
             double joinX = Math.Sqrt(
                 TrackPathRadius * TrackPathRadius -
-                280.0 * 280.0);
+                joinDistance * joinDistance);
 
             double continuationCenterX =
-                joinX - 1500.0 * joinX / TrackPathRadius;
+                joinX - continuationRadius * joinX / TrackPathRadius;
 
             double continuationCenterY =
-                280.0 - 1500.0 * 280.0 / TrackPathRadius;
+                joinDistance - continuationRadius * joinDistance / TrackPathRadius;
 
             string continuationCenterXText =
                 continuationCenterX.ToString("R", CultureInfo.InvariantCulture);
 
             string continuationCenterYText =
-                continuationCenterY.ToString("R", CultureInfo.InvariantCulture);
+                Math.Abs(continuationCenterY).ToString("R", CultureInfo.InvariantCulture);
+
+            string continuationDistance =
+                "(row.AbsoluteDistance " +
+                (continuationCenterY < 0 ? "+ " : "- ") +
+                continuationCenterYText + ")";
 
             string remainingRadiusSquared =
-                "(2250000.0 - (" + absoluteDistance + " - " +
-                continuationCenterYText + ") * (" +
-                absoluteDistance + " - " + continuationCenterYText + "))";
+                "(2250000.0 - " + continuationDistance +
+                " * " + continuationDistance + ")";
 
-            string horizontalDistance =
-                "(" + absoluteDistance + " <= 280.0 ? " +
-                "Sqrt(Max(0.0, 131044.0 - " + absoluteDistance +
-                " * " + absoluteDistance + ")) : (" +
-                remainingRadiusSquared + " <= 0.0 ? " +
-                continuationCenterXText + " : " +
-                continuationCenterXText + " + Sqrt(" +
-                remainingRadiusSquared + ")))";
+            CompositionPropertySet positionProperties =
+                compositor.CreatePropertySet();
 
-            string rowDistance = "(" + absoluteDistance + " / 100.0)";
-            string transitionProgress =
-                "Min(" + rowDistance + " - 1.0, 3.0)";
+            positionProperties.InsertScalar("Distance", 0.0f);
 
-            string compressedRows =
-                "(1.0 + " + transitionProgress +
-                " - 0.05 * " + transitionProgress + " * " +
-                transitionProgress +
-                " + (" + rowDistance + " > 4.0 ? 0.7 * (" +
-                rowDistance + " - 4.0) : 0.0))";
+            CompositionPropertySet absoluteDistanceProperties =
+                compositor.CreatePropertySet();
 
-            string compressedDistance = "(" + compressedRows + " * 100.0)";
+            absoluteDistanceProperties.InsertScalar("AbsoluteDistance", 0.0f);
 
-            string visualDistance =
-                "(" + absoluteDistance + " <= 100.0 ? " + distance +
-                " : (" + distance + " < 0.0 ? -" +
-                compressedDistance + " : " + compressedDistance + "))";
+            CompositionPropertySet compressionProperties =
+                compositor.CreatePropertySet();
 
-            string translationExpression =
-                "Vector3(750.0 + " + horizontalDistance +
-                " - 38.0 - 42.0, 750.0 + " +
-                visualDistance + " - 48.0, 0.0)";
+            compressionProperties.InsertScalar("CompressedDistance", 0.0f);
+
+            CompositionPropertySet geometryProperties =
+                compositor.CreatePropertySet();
+
+            geometryProperties.InsertScalar("HorizontalDistance", 0.0f);
+            geometryProperties.InsertScalar("VisualDistance", 0.0f);
+            geometryProperties.InsertScalar("Opacity", 1.0f);
+
+            // StartY + index * TrackSpacing - ScrollOffset + ItemHeight / 2 - CenterY.
+            double baseDistance =
+                StartY + ItemHeight / 2.0 - CenterY;
+
+            string spacingText =
+                TrackSpacing.ToString("R", CultureInfo.InvariantCulture);
+
+            string baseDistanceText =
+                Math.Abs(baseDistance).ToString("R", CultureInfo.InvariantCulture);
+
+            string distanceExpression =
+                "index * " + spacingText +
+                " - motion.ScrollOffset " +
+                (baseDistance < 0 ? "- " : "+ ") +
+                baseDistanceText;
+
+            ExpressionAnimation distanceAnimation =
+                compositor.CreateExpressionAnimation(distanceExpression);
+
+            distanceAnimation.SetReferenceParameter("motion", motionProperties);
+            distanceAnimation.SetScalarParameter("index", (float)itemIndex);
+
+            ExpressionAnimation absoluteDistanceAnimation =
+                compositor.CreateExpressionAnimation("Abs(position.Distance)");
+
+            absoluteDistanceAnimation.SetReferenceParameter(
+                "position",
+                positionProperties);
+
+            // Эквивалент исходного плавного сжатия внешних строк:
+            // до 4 шагов — квадратичная часть, дальше — постоянный шаг 70%.
+            double compressionQuadraticFactor =
+                0.5 * ((1.0 - 0.70) / 3.0) * TrackSpacing;
+
+            double compressionTransitionEnd =
+                4.0 * TrackSpacing;
+
+            double compressionContinuationOffset =
+                0.75 * TrackSpacing;
+
+            string normalizedDistance =
+                "(row.AbsoluteDistance / " + spacingText + ")";
+
+            string compressionDelta =
+                "(" + normalizedDistance + " - 1.0)";
+
+            string compressedDistanceExpression =
+                "(row.AbsoluteDistance <= " +
+                compressionTransitionEnd.ToString("R", CultureInfo.InvariantCulture) +
+                " ? (row.AbsoluteDistance - " +
+                compressionQuadraticFactor.ToString("R", CultureInfo.InvariantCulture) +
+                " * " + compressionDelta + " * " + compressionDelta +
+                ") : (0.7 * row.AbsoluteDistance + " +
+                compressionContinuationOffset.ToString("R", CultureInfo.InvariantCulture) +
+                "))";
+
+            ExpressionAnimation compressedDistanceAnimation =
+                compositor.CreateExpressionAnimation(compressedDistanceExpression);
+
+            compressedDistanceAnimation.SetReferenceParameter(
+                "row",
+                absoluteDistanceProperties);
+
+            string pathRadiusSquared =
+                (TrackPathRadius * TrackPathRadius).ToString("R", CultureInfo.InvariantCulture);
+
+            string continuationRadiusSquared =
+                (continuationRadius * continuationRadius).ToString("R", CultureInfo.InvariantCulture);
+
+            string horizontalDistanceExpression =
+                "(row.AbsoluteDistance <= 280.0 ? " +
+                "Sqrt(Max(0.0, " + pathRadiusSquared +
+                " - row.AbsoluteDistance * row.AbsoluteDistance)) : (" +
+                continuationCenterXText +
+                " + Sqrt(Max(0.0, " + remainingRadiusSquared + "))))";
+
+            ExpressionAnimation horizontalDistanceAnimation =
+                compositor.CreateExpressionAnimation(horizontalDistanceExpression);
+
+            horizontalDistanceAnimation.SetReferenceParameter(
+                "row",
+                absoluteDistanceProperties);
+
+            string visualDistanceExpression =
+                "(row.AbsoluteDistance <= " + spacingText +
+                " ? position.Distance : " +
+                "(position.Distance < 0.0 ? -compression.CompressedDistance : " +
+                "compression.CompressedDistance))";
+
+            ExpressionAnimation visualDistanceAnimation =
+                compositor.CreateExpressionAnimation(visualDistanceExpression);
+
+            visualDistanceAnimation.SetReferenceParameter(
+                "position",
+                positionProperties);
+
+            visualDistanceAnimation.SetReferenceParameter(
+                "row",
+                absoluteDistanceProperties);
+
+            visualDistanceAnimation.SetReferenceParameter(
+                "compression",
+                compressionProperties);
 
             string fadeProgress =
-                "Clamp((" + absoluteDistance + " - 350.0) / 150.0, 0.0, 1.0)";
+                "Clamp((row.AbsoluteDistance - 350.0) / 150.0, 0.0, 1.0)";
 
             string fadeSmooth =
                 "(" + fadeProgress + " * " + fadeProgress +
                 " * (3.0 - 2.0 * " + fadeProgress + "))";
 
             string fadeOpacity =
-                "(" + absoluteDistance + " <= 350.0 ? 1.0 : (" +
-                absoluteDistance + " >= 500.0 ? 0.0 : 1.0 - " +
-                fadeSmooth + "))";
+                "(row.AbsoluteDistance <= 350.0 ? 1.0 : " +
+                "(row.AbsoluteDistance >= 500.0 ? 0.0 : " +
+                "1.0 - " + fadeSmooth + "))";
 
             string edgeProgress =
-                "Clamp((" + absoluteDistance + " - 220.0) / 80.0, 0.0, 1.0)";
+                "Clamp((row.AbsoluteDistance - 220.0) / 80.0, 0.0, 1.0)";
 
             string edgeSmooth =
                 "(" + edgeProgress + " * " + edgeProgress +
                 " * (3.0 - 2.0 * " + edgeProgress + "))";
 
-            string opacityExpression =
+            string rowOpacityExpression =
                 fadeOpacity + " * (1.0 - 0.16 * " + edgeSmooth + ")";
 
-            ExpressionAnimation translation =
-                _compositor!.CreateExpressionAnimation(translationExpression);
+            ExpressionAnimation rowOpacityAnimation =
+                compositor.CreateExpressionAnimation(rowOpacityExpression);
 
-            translation.SetReferenceParameter("motion", _motionProperties!);
-            translation.SetScalarParameter("index", (float)itemIndex);
-            translation.Target = "Translation";
+            rowOpacityAnimation.SetReferenceParameter(
+                "row",
+                absoluteDistanceProperties);
 
-            ExpressionAnimation opacity =
-                _compositor.CreateExpressionAnimation(opacityExpression);
+            // Финальные выражения только собирают готовые координаты.
+            ExpressionAnimation translationAnimation =
+                compositor.CreateExpressionAnimation(
+                    "Vector3(750.0 + geometry.HorizontalDistance - 38.0 - 42.0, " +
+                    "750.0 + geometry.VisualDistance - 48.0, 0.0)");
 
-            opacity.SetReferenceParameter("motion", _motionProperties!);
-            opacity.SetScalarParameter("index", (float)itemIndex);
-            opacity.Target = "Opacity";
+            translationAnimation.SetReferenceParameter(
+                "geometry",
+                geometryProperties);
+
+            translationAnimation.Target = "Translation";
+
+            ExpressionAnimation opacityAnimation =
+                compositor.CreateExpressionAnimation("geometry.Opacity");
+
+            opacityAnimation.SetReferenceParameter(
+                "geometry",
+                geometryProperties);
+
+            opacityAnimation.Target = "Opacity";
+
+            // Запускаем зависимости от исходного значения к итоговым координатам.
+            positionProperties.StartAnimation("Distance", distanceAnimation);
+
+            absoluteDistanceProperties.StartAnimation(
+                "AbsoluteDistance",
+                absoluteDistanceAnimation);
+
+            compressionProperties.StartAnimation(
+                "CompressedDistance",
+                compressedDistanceAnimation);
+
+            geometryProperties.StartAnimation(
+                "HorizontalDistance",
+                horizontalDistanceAnimation);
+
+            geometryProperties.StartAnimation(
+                "VisualDistance",
+                visualDistanceAnimation);
+
+            geometryProperties.StartAnimation(
+                "Opacity",
+                rowOpacityAnimation);
 
             state = new RowAnimationState
             {
-                Translation = translation,
-                Opacity = opacity,
+                PositionProperties = positionProperties,
+                AbsoluteDistanceProperties = absoluteDistanceProperties,
+                CompressionProperties = compressionProperties,
+                GeometryProperties = geometryProperties,
+                DistanceAnimation = distanceAnimation,
+                AbsoluteDistanceAnimation = absoluteDistanceAnimation,
+                CompressedDistanceAnimation = compressedDistanceAnimation,
+                HorizontalDistanceAnimation = horizontalDistanceAnimation,
+                VisualDistanceAnimation = visualDistanceAnimation,
+                RowOpacityAnimation = rowOpacityAnimation,
+                TranslationAnimation = translationAnimation,
+                OpacityAnimation = opacityAnimation,
                 ItemIndex = itemIndex
             };
 
             _rowAnimations.Add(element, state);
 
-            element.StartAnimation(translation);
-            element.StartAnimation(opacity);
+            element.StartAnimation(translationAnimation);
+            element.StartAnimation(opacityAnimation);
             return;
         }
 
@@ -310,8 +473,7 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             return;
 
         state.ItemIndex = itemIndex;
-        state.Translation.SetScalarParameter("index", (float)itemIndex);
-        state.Opacity.SetScalarParameter("index", (float)itemIndex);
+        state.DistanceAnimation.SetScalarParameter("index", (float)itemIndex);
     }
 
     private void GetRealizedRange(
