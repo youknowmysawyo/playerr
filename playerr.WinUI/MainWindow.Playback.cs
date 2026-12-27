@@ -215,6 +215,16 @@ public sealed partial class MainWindow
             await PlayQueueIndexAsync(_playbackQueueIndex + 1);
     }
 
+    private void DisposePlayback()
+    {
+        _playbackMonitorTimer?.Stop();
+
+        if (VolumeSlider != null)
+            SaveVolumeSetting(VolumeSlider.Value);
+
+        _ = _audioPlaybackService.DisposeAsync();
+    }
+
     private void PlaybackMonitorTimer_Tick(
         DispatcherQueueTimer sender,
         object args)

@@ -53,20 +53,27 @@
                 Background="#030405"
                 BorderBrush="#030405"
                 BorderThickness="0"
-                Click="MainCoverButton_Click">
+                Click="MainCoverButton_Click"
+                RenderTransformOrigin="0.5,0.5">
+
+                <Button.RenderTransform>
+                    <TransformGroup>
+                        <ScaleTransform
+                            x:Name="CoverScaleTransform"
+                            ScaleX="1"
+                            ScaleY="1"
+                            CenterX="230"
+                            CenterY="230" />
+                        <TranslateTransform x:Name="CoverTransform" />
+                    </TransformGroup>
+                </Button.RenderTransform>
 
                 <Border
                     Width="460"
                     Height="460"
                     CornerRadius="11"
                     Background="#030405">
-                    <Grid Width="460" Height="460">
-                        <Grid.Clip>
-                            <RectangleGeometry
-                                Rect="0,0,460,460"
-                                RadiusX="11"
-                                RadiusY="11" />
-                        </Grid.Clip>
+                    <Grid Width="460" Height="460" CornerRadius="11">
                     <Image
                         x:Name="AlbumCoverImage"
                         Stretch="UniformToFill"
@@ -142,12 +149,6 @@
                     X="-900" />
             </Grid.RenderTransform>
 
-            <Grid.Clip>
-                <EllipseGeometry
-                    Center="750,750"
-                    RadiusX="750"
-                    RadiusY="750" />
-            </Grid.Clip>
 
             <Grid
                 x:Name="VinylSurface"
@@ -287,14 +288,7 @@
                         Angle="0" />
                 </Button.RenderTransform>
 
-                <Grid Width="410" Height="410">
-                    <Grid.Clip>
-                        <EllipseGeometry
-                            Center="205,205"
-                            RadiusX="205"
-                            RadiusY="205" />
-                    </Grid.Clip>
-                    <Ellipse>
+                <Grid Width="410" Height="410">                    <Ellipse>
                         <Ellipse.Fill>
                             <RadialGradientBrush>
                                 <GradientStop Color="#A34B3D" Offset="0" />

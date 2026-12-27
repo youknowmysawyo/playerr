@@ -660,5 +660,6 @@ public sealed partial class MainWindow
 
         StopVinylMotion();
         StopScrolling();
+        DisposePlayback();
     }
 }

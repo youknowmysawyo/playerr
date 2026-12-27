@@ -83,10 +83,6 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         InitializeVinylInteraction();
         InitializePlaybackControls();
 
-        RootGrid.Loaded += RootGrid_Loaded;
-        RootGrid.PointerMoved += RootGrid_PointerMoved;
-        RootGrid.PointerExited += RootGrid_PointerExited;
-
         Closed += MainWindow_Closed;
     }
 
