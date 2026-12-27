@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -29,6 +30,15 @@ public sealed class ArcTrackLayout : VirtualizingLayout
     private const double FadeStart = 350.0;
     private const double FadeEnd = 500.0;
     private const double CacheRows = 1.0;
+
+    private sealed class RealizedRow
+    {
+        public required UIElement Element { get; init; }
+        public required TranslateTransform Transform { get; init; }
+        public int ItemIndex { get; init; }
+    }
+
+    private readonly List<RealizedRow> _realizedRows = new();
 
     private double _verticalOffset;
     private int _realizedItemCount;
@@ -101,9 +111,15 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             {
                 InvalidateMeasure();
             }
+            else if (_realizedRows.Count == 0)
+            {
+                // На первом проходе элементы измерены, но ещё не размещены.
+                InvalidateArrange();
+            }
             else
             {
-                InvalidateArrange();
+                // Обновляем только визуальные смещения, не запуская новый layout-проход.
+                UpdateRealizedRows();
             }
         }
     }
@@ -166,19 +182,47 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         int firstIndex = _realizedFirstIndex;
         int lastIndex = _realizedLastIndex;
 
+        _realizedRows.Clear();
+
         if (firstIndex < 0 || lastIndex < firstIndex)
             return new Size(1500.0, 1500.0);
-
-        double spacing = TrackSpacing;
-        double baseRowCenterY =
-            StartY + ItemHeight / 2.0 - CenterY - _verticalOffset;
 
         for (int index = firstIndex; index <= lastIndex; index++)
         {
             UIElement element = context.GetOrCreateElementAt(index);
 
+            // Размер строки задаётся layout один раз; её движение выполняет RenderTransform.
+            TranslateTransform transform =
+                element.RenderTransform as TranslateTransform
+                ?? new TranslateTransform();
+
+            element.RenderTransform = transform;
+            element.Arrange(new Rect(0.0, 0.0, ItemWidth, ItemHeight));
+
+            _realizedRows.Add(
+                new RealizedRow
+                {
+                    Element = element,
+                    Transform = transform,
+                    ItemIndex = index
+                });
+        }
+
+        UpdateRealizedRows();
+
+        return new Size(1500.0, 1500.0);
+    }
+
+    private void UpdateRealizedRows()
+    {
+        double spacing = TrackSpacing;
+        double baseRowCenterY =
+            StartY + ItemHeight / 2.0 - CenterY - _verticalOffset;
+
+        foreach (RealizedRow row in _realizedRows)
+        {
             double distanceY =
-                baseRowCenterY + index * spacing;
+                baseRowCenterY + row.ItemIndex * spacing;
 
             double absoluteDistance = Math.Abs(distanceY);
 
@@ -236,16 +280,10 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
             opacity *= edgeOpacity;
 
-            element.Opacity = (float)opacity;
-            element.Arrange(
-                new Rect(
-                    x,
-                    y,
-                    ItemWidth,
-                    ItemHeight));
+            row.Element.Opacity = (float)opacity;
+            row.Transform.X = x;
+            row.Transform.Y = y;
         }
-
-        return new Size(1500.0, 1500.0);
     }
 
     private void GetRealizedRange(

@@ -9,7 +9,6 @@
 
     <Grid
         x:Name="RootGrid"
-        UseLayoutRounding="False"
         RequestedTheme="Dark"
         PointerMoved="RootGrid_PointerMoved"
         PointerExited="RootGrid_PointerExited"
