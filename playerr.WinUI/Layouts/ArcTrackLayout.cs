@@ -45,6 +45,7 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
     private sealed class RowAnimationState
     {
+        public required CompositionPropertySet IndexProperties { get; init; }
         public required CompositionPropertySet PositionProperties { get; init; }
         public required CompositionPropertySet AbsoluteDistanceProperties { get; init; }
         public required CompositionPropertySet ShapeProperties { get; init; }
@@ -251,6 +252,11 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             string continuationRadiusSquared =
                 (continuationRadius * continuationRadius).ToString("R", CultureInfo.InvariantCulture);
 
+            CompositionPropertySet indexProperties =
+                compositor.CreatePropertySet();
+
+            indexProperties.InsertScalar("Index", (float)itemIndex);
+
             CompositionPropertySet positionProperties =
                 compositor.CreatePropertySet();
 
@@ -291,7 +297,7 @@ public sealed class ArcTrackLayout : VirtualizingLayout
                 Math.Abs(baseDistance).ToString("R", CultureInfo.InvariantCulture);
 
             string distanceExpression =
-                "index * " + spacingText +
+                "row.Index * " + spacingText +
                 " - motion.ScrollOffset " +
                 (baseDistance < 0 ? "- " : "+ ") +
                 baseDistanceText;
@@ -299,8 +305,8 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             ExpressionAnimation distanceAnimation =
                 compositor.CreateExpressionAnimation(distanceExpression);
 
+            distanceAnimation.SetReferenceParameter("row", indexProperties);
             distanceAnimation.SetReferenceParameter("motion", motionProperties);
-            distanceAnimation.SetScalarParameter("index", (float)itemIndex);
 
             ExpressionAnimation absoluteDistanceAnimation =
                 compositor.CreateExpressionAnimation("Abs(position.Distance)");
@@ -518,6 +524,7 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
             state = new RowAnimationState
             {
+                IndexProperties = indexProperties,
                 PositionProperties = positionProperties,
                 AbsoluteDistanceProperties = absoluteDistanceProperties,
                 ShapeProperties = shapeProperties,
@@ -548,7 +555,7 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             return;
 
         state.ItemIndex = itemIndex;
-        state.DistanceAnimation.SetScalarParameter("index", (float)itemIndex);
+        state.IndexProperties.InsertScalar("Index", (float)itemIndex);
     }
 
     private void GetRealizedRange(
