@@ -55,11 +55,18 @@
                 BorderThickness="0"
                 Click="MainCoverButton_Click">
 
-                <Grid
+                <Border
                     Width="460"
                     Height="460"
-                    ClipToBounds="True"
-                    CornerRadius="11">
+                    CornerRadius="11"
+                    Background="#030405">
+                    <Grid Width="460" Height="460">
+                        <Grid.Clip>
+                            <RectangleGeometry
+                                Rect="0,0,460,460"
+                                RadiusX="11"
+                                RadiusY="11" />
+                        </Grid.Clip>
                     <Image
                         x:Name="AlbumCoverImage"
                         Stretch="UniformToFill"
@@ -72,7 +79,6 @@
                         FontSize="44"
                         FontWeight="SemiBold"
                         CharacterSpacing="-30"
-                        Foreground="#E8EAED"
                         Opacity="0.96"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center">
@@ -87,7 +93,8 @@
                             </LinearGradientBrush>
                         </TextBlock.Foreground>
                     </TextBlock>
-                </Grid>
+                    </Grid>
+                </Border>
             </Button>
 
             <Grid
@@ -220,7 +227,7 @@
                                         CornerRadius="4"
                                         HorizontalAlignment="Left"
                                         VerticalAlignment="Center"
-                                        ClipToBounds="True">
+                                        >
                                         <Border.Background>
                                             <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
                                                 <GradientStop Color="#52647D" Offset="0" />
@@ -280,7 +287,13 @@
                         Angle="0" />
                 </Button.RenderTransform>
 
-                <Grid Width="410" Height="410" ClipToBounds="True">
+                <Grid Width="410" Height="410">
+                    <Grid.Clip>
+                        <EllipseGeometry
+                            Center="205,205"
+                            RadiusX="205"
+                            RadiusY="205" />
+                    </Grid.Clip>
                     <Ellipse>
                         <Ellipse.Fill>
                             <RadialGradientBrush>
