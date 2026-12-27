@@ -688,16 +688,4 @@ public sealed partial class MainWindow
         }
     }
 
-    private void MainWindow_Closed(
-        object sender,
-        WindowEventArgs args)
-    {
-        _leftRevealTimer?.Stop();
-        _closeVinylTimer?.Stop();
-        _closeRequestedAfterScroll = false;
-
-        StopVinylMotion();
-        StopScrolling();
-        DisposePlayback();
-    }
 }

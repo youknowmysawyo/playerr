@@ -186,8 +186,9 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
 
     private void MainWindow_Closed(object sender, WindowEventArgs args)
     {
-        DisposePlayback();
+        _closeRequestedAfterScroll = false;
         StopVinylInteraction();
+        DisposePlayback();
     }
 
     private void OnPropertyChanged(
