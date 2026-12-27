@@ -484,17 +484,14 @@ public sealed partial class MainWindow
             "RotationAngleInDegrees",
             discRotation);
 
+        // VinylCenterButton is inside VinylSurface, so it inherits the
+        // opening/closing angle and uses the same local spin as VinylDisc.
         ExpressionAnimation centerRotation =
-            _motionCompositor.CreateExpressionAnimation(
-                "surface.RotationAngleInDegrees + disc.RotationAngleInDegrees");
+            _motionCompositor.CreateExpressionAnimation("motion.SpinAngle");
 
         centerRotation.SetReferenceParameter(
-            "surface",
-            _vinylSurfaceVisual);
-
-        centerRotation.SetReferenceParameter(
-            "disc",
-            _vinylDiscVisual);
+            "motion",
+            _arcTrackLayout.MotionProperties);
 
         centerRotation.Target = "RotationAngleInDegrees";
         _vinylCenterVisual.StartAnimation(

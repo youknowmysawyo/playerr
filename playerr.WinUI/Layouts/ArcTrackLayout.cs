@@ -47,20 +47,11 @@ public sealed class ArcTrackLayout : VirtualizingLayout
     {
         public required CompositionPropertySet IndexProperties { get; init; }
         public required CompositionPropertySet PositionProperties { get; init; }
-        public required CompositionPropertySet AbsoluteDistanceProperties { get; init; }
-        public required CompositionPropertySet ShapeProperties { get; init; }
-        public required CompositionPropertySet OpacityPartsProperties { get; init; }
         public required CompositionPropertySet GeometryProperties { get; init; }
 
         public required ExpressionAnimation DistanceAnimation { get; init; }
-        public required ExpressionAnimation AbsoluteDistanceAnimation { get; init; }
-        public required ExpressionAnimation CompressedDistanceAnimation { get; init; }
-        public required ExpressionAnimation RemainingRadiusSquaredAnimation { get; init; }
         public required ExpressionAnimation HorizontalDistanceAnimation { get; init; }
         public required ExpressionAnimation VisualDistanceAnimation { get; init; }
-        public required ExpressionAnimation FadeOpacityAnimation { get; init; }
-        public required ExpressionAnimation EdgeOpacityAnimation { get; init; }
-        public required ExpressionAnimation RowOpacityAnimation { get; init; }
         public required ExpressionAnimation TranslationAnimation { get; init; }
         public required ExpressionAnimation OpacityAnimation { get; init; }
 
@@ -220,8 +211,8 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
         if (!_rowAnimations.TryGetValue(element, out RowAnimationState? state))
         {
-            // Разделяем расчёт на короткие выражения, чтобы каждая формула
-            // укладывалась в ограничение ExpressionAnimation по длине строки.
+            // Один входной расчёт расстояния и три расчёта геометрии/вида
+            // вместо длинной цепочки отдельных анимаций для каждой строки.
             const double joinDistance = 280.0;
             const double continuationRadius = 1500.0;
             const double edgeFadeStart = 220.0;
@@ -245,12 +236,9 @@ public sealed class ArcTrackLayout : VirtualizingLayout
                 Math.Abs(continuationCenterY).ToString("R", CultureInfo.InvariantCulture);
 
             string continuationDistance =
-                "(row.AbsoluteDistance " +
+                "(position.Distance " +
                 (continuationCenterY < 0 ? "+ " : "- ") +
                 continuationCenterYText + ")";
-
-            string continuationRadiusSquared =
-                (continuationRadius * continuationRadius).ToString("R", CultureInfo.InvariantCulture);
 
             CompositionPropertySet indexProperties =
                 compositor.CreatePropertySet();
@@ -262,31 +250,14 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
             positionProperties.InsertScalar("Distance", 0.0f);
 
-            CompositionPropertySet absoluteDistanceProperties =
-                compositor.CreatePropertySet();
-
-            absoluteDistanceProperties.InsertScalar("AbsoluteDistance", 0.0f);
-
-            CompositionPropertySet shapeProperties =
-                compositor.CreatePropertySet();
-
-            shapeProperties.InsertScalar("CompressedDistance", 0.0f);
-            shapeProperties.InsertScalar("RemainingRadiusSquared", 0.0f);
-
-            CompositionPropertySet opacityPartsProperties =
-                compositor.CreatePropertySet();
-
-            opacityPartsProperties.InsertScalar("FadeOpacity", 1.0f);
-            opacityPartsProperties.InsertScalar("EdgeOpacity", 1.0f);
-
             CompositionPropertySet geometryProperties =
                 compositor.CreatePropertySet();
 
             geometryProperties.InsertScalar("HorizontalDistance", 0.0f);
             geometryProperties.InsertScalar("VisualDistance", 0.0f);
-            geometryProperties.InsertScalar("Opacity", 1.0f);
 
-            // StartY + index * TrackSpacing - ScrollOffset + ItemHeight / 2 - CenterY.
+            // Расстояние от центра строки до центра пластинки:
+            // StartY + index * TrackSpacing - ScrollOffset + ItemHeight/2 - CenterY.
             double baseDistance =
                 StartY + ItemHeight / 2.0 - CenterY;
 
@@ -308,85 +279,51 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             distanceAnimation.SetReferenceParameter("row", indexProperties);
             distanceAnimation.SetReferenceParameter("motion", motionProperties);
 
-            ExpressionAnimation absoluteDistanceAnimation =
-                compositor.CreateExpressionAnimation("Abs(position.Distance)");
+            // X повторяет исходную дугу: окружность радиуса 362 и
+            // плавное продолжение радиусом 1500 за точкой соединения 280.
+            string continuationRadiusSquared =
+                (continuationRadius * continuationRadius).ToString("R", CultureInfo.InvariantCulture);
 
-            absoluteDistanceAnimation.SetReferenceParameter(
-                "position",
-                positionProperties);
+            string remainingRadiusSquared =
+                "(" + continuationRadiusSquared + " - " +
+                continuationDistance + " * " + continuationDistance + ")";
 
-            // Сжатие эквивалентно исходной формуле WPF:
-            // до 4 шагов — квадратичный переход, дальше расстояние растёт с коэффициентом 0.70.
-            double compressionQuadraticFactor =
-                0.5 * ((1.0 - 0.70) / 3.0) * TrackSpacing;
-
-            double compressionTransitionEnd =
-                4.0 * TrackSpacing;
-
-            double compressionContinuationOffset =
-                0.75 * TrackSpacing;
-
-            string normalizedDistance =
-                "(row.AbsoluteDistance / " + spacingText + ")";
-
-            string compressionDelta =
-                "(" + normalizedDistance + " - 1.0)";
-
-            string compressedDistanceExpression =
-                "(row.AbsoluteDistance <= " +
-                compressionTransitionEnd.ToString("R", CultureInfo.InvariantCulture) +
-                " ? (row.AbsoluteDistance - " +
-                compressionQuadraticFactor.ToString("R", CultureInfo.InvariantCulture) +
-                " * " + compressionDelta + " * " + compressionDelta +
-                ") : (0.7 * row.AbsoluteDistance + " +
-                compressionContinuationOffset.ToString("R", CultureInfo.InvariantCulture) +
-                "))";
-
-            ExpressionAnimation compressedDistanceAnimation =
-                compositor.CreateExpressionAnimation(compressedDistanceExpression);
-
-            compressedDistanceAnimation.SetReferenceParameter(
-                "row",
-                absoluteDistanceProperties);
-
-            string remainingRadiusSquaredExpression =
-                continuationRadiusSquared + " - " +
-                continuationDistance + " * " + continuationDistance;
-
-            ExpressionAnimation remainingRadiusSquaredAnimation =
-                compositor.CreateExpressionAnimation(remainingRadiusSquaredExpression);
-
-            remainingRadiusSquaredAnimation.SetReferenceParameter(
-                "row",
-                absoluteDistanceProperties);
-
-            string pathRadiusSquared =
-                (TrackPathRadius * TrackPathRadius).ToString("R", CultureInfo.InvariantCulture);
+            string absoluteDistance = "Abs(position.Distance)";
 
             string horizontalDistanceExpression =
-                "(row.AbsoluteDistance <= " +
+                "(" + absoluteDistance + " <= " +
                 joinDistance.ToString("R", CultureInfo.InvariantCulture) +
-                " ? Sqrt(Max(0.0, " + pathRadiusSquared +
-                " - row.AbsoluteDistance * row.AbsoluteDistance)) : (" +
+                " ? Sqrt(Max(0.0, " +
+                (TrackPathRadius * TrackPathRadius).ToString("R", CultureInfo.InvariantCulture) +
+                " - " + absoluteDistance + " * " + absoluteDistance + ")) : (" +
                 continuationCenterXText +
-                " + Sqrt(Max(0.0, shape.RemainingRadiusSquared))))";
+                " + Sqrt(Max(0.0, " + remainingRadiusSquared + "))))";
 
             ExpressionAnimation horizontalDistanceAnimation =
                 compositor.CreateExpressionAnimation(horizontalDistanceExpression);
 
             horizontalDistanceAnimation.SetReferenceParameter(
-                "row",
-                absoluteDistanceProperties);
+                "position",
+                positionProperties);
 
-            horizontalDistanceAnimation.SetReferenceParameter(
-                "shape",
-                shapeProperties);
+            // Вертикальное сжатие математически эквивалентно WPF:
+            // центральный шаг 100, переход до 400, затем коэффициент 0.70.
+            string compressionDelta =
+                "((" + absoluteDistance + " - 100.0) / 100.0)";
+
+            string compressedTransition =
+                "(" + absoluteDistance + " - 5.0 * " +
+                compressionDelta + " * " + compressionDelta + ")";
+
+            string compressedDistance =
+                "(" + absoluteDistance + " <= 400.0 ? " +
+                compressedTransition + " : (0.7 * " +
+                absoluteDistance + " + 75.0))";
 
             string visualDistanceExpression =
-                "(row.AbsoluteDistance <= " + spacingText +
-                " ? position.Distance : " +
-                "(position.Distance < 0.0 ? -shape.CompressedDistance : " +
-                "shape.CompressedDistance))";
+                "((position.Distance < 0.0 ? -1.0 : 1.0) * (" +
+                absoluteDistance + " <= 100.0 ? " + absoluteDistance +
+                " : " + compressedDistance + "))";
 
             ExpressionAnimation visualDistanceAnimation =
                 compositor.CreateExpressionAnimation(visualDistanceExpression);
@@ -395,40 +332,25 @@ public sealed class ArcTrackLayout : VirtualizingLayout
                 "position",
                 positionProperties);
 
-            visualDistanceAnimation.SetReferenceParameter(
-                "row",
-                absoluteDistanceProperties);
-
-            visualDistanceAnimation.SetReferenceParameter(
-                "shape",
-                shapeProperties);
-
-            // Исходный smoothstep записан полиномом, чтобы не дублировать
-            // длинное Clamp-выражение внутри одной строки формулы.
+            // Эквивалент исходного smoothstep для основного затухания
+            // и ослабления края; обе части считаются одним выражением.
             double fadeWidth = FadeEnd - FadeStart;
             double fadePolynomialCenter = FadeStart + 1.5 * fadeWidth;
             double fadePolynomialDenominator = fadeWidth * fadeWidth * fadeWidth / 2.0;
 
             string fadeOpacityExpression =
-                "(row.AbsoluteDistance <= " +
+                "(" + absoluteDistance + " <= " +
                 FadeStart.ToString("R", CultureInfo.InvariantCulture) +
-                " ? 1.0 : (row.AbsoluteDistance >= " +
+                " ? 1.0 : (" + absoluteDistance + " >= " +
                 FadeEnd.ToString("R", CultureInfo.InvariantCulture) +
-                " ? 0.0 : (1.0 - (row.AbsoluteDistance - " +
+                " ? 0.0 : (1.0 - (" + absoluteDistance + " - " +
                 FadeStart.ToString("R", CultureInfo.InvariantCulture) +
-                ") * (row.AbsoluteDistance - " +
+                ") * (" + absoluteDistance + " - " +
                 FadeStart.ToString("R", CultureInfo.InvariantCulture) +
                 ") * (" + fadePolynomialCenter.ToString("R", CultureInfo.InvariantCulture) +
-                " - row.AbsoluteDistance) / " +
+                " - " + absoluteDistance + ") / " +
                 fadePolynomialDenominator.ToString("R", CultureInfo.InvariantCulture) +
                 ")))";
-
-            ExpressionAnimation fadeOpacityAnimation =
-                compositor.CreateExpressionAnimation(fadeOpacityExpression);
-
-            fadeOpacityAnimation.SetReferenceParameter(
-                "row",
-                absoluteDistanceProperties);
 
             double edgeFadeWidth = edgeFadeEnd - edgeFadeStart;
             double edgePolynomialCenter = edgeFadeStart + 1.5 * edgeFadeWidth;
@@ -437,78 +359,44 @@ public sealed class ArcTrackLayout : VirtualizingLayout
                 (2.0 * edgeFadeStrength);
 
             string edgeOpacityExpression =
-                "(row.AbsoluteDistance <= " +
+                "(" + absoluteDistance + " <= " +
                 edgeFadeStart.ToString("R", CultureInfo.InvariantCulture) +
-                " ? 1.0 : (row.AbsoluteDistance >= " +
+                " ? 1.0 : (" + absoluteDistance + " >= " +
                 edgeFadeEnd.ToString("R", CultureInfo.InvariantCulture) +
                 " ? " + (1.0 - edgeFadeStrength).ToString("R", CultureInfo.InvariantCulture) +
-                " : (1.0 - (row.AbsoluteDistance - " +
+                " : (1.0 - (" + absoluteDistance + " - " +
                 edgeFadeStart.ToString("R", CultureInfo.InvariantCulture) +
-                ") * (row.AbsoluteDistance - " +
+                ") * (" + absoluteDistance + " - " +
                 edgeFadeStart.ToString("R", CultureInfo.InvariantCulture) +
                 ") * (" + edgePolynomialCenter.ToString("R", CultureInfo.InvariantCulture) +
-                " - row.AbsoluteDistance) / " +
+                " - " + absoluteDistance + ") / " +
                 edgePolynomialDenominator.ToString("R", CultureInfo.InvariantCulture) +
                 ")))";
 
-            ExpressionAnimation edgeOpacityAnimation =
-                compositor.CreateExpressionAnimation(edgeOpacityExpression);
+            string opacityExpression =
+                fadeOpacityExpression + " * " + edgeOpacityExpression;
 
-            edgeOpacityAnimation.SetReferenceParameter(
-                "row",
-                absoluteDistanceProperties);
-
-            ExpressionAnimation rowOpacityAnimation =
-                compositor.CreateExpressionAnimation(
-                    "parts.FadeOpacity * parts.EdgeOpacity");
-
-            rowOpacityAnimation.SetReferenceParameter(
-                "parts",
-                opacityPartsProperties);
-
-            // Финальные выражения только собирают готовые координаты.
             ExpressionAnimation translationAnimation =
                 compositor.CreateExpressionAnimation(
-                    "Vector3(750.0 + geometry.HorizontalDistance - 38.0 - 42.0, " +
-                    "750.0 + geometry.VisualDistance - 48.0, 0.0)");
+                    "Vector3(670.0 + geometry.HorizontalDistance, " +
+                    "702.0 + geometry.VisualDistance, 0.0)");
 
             translationAnimation.SetReferenceParameter(
                 "geometry",
                 geometryProperties);
 
-            translationAnimation.Target = "Translation";
-
             ExpressionAnimation opacityAnimation =
-                compositor.CreateExpressionAnimation("geometry.Opacity");
+                compositor.CreateExpressionAnimation(opacityExpression);
 
             opacityAnimation.SetReferenceParameter(
-                "geometry",
-                geometryProperties);
+                "position",
+                positionProperties);
 
+            translationAnimation.Target = "Translation";
             opacityAnimation.Target = "Opacity";
 
-            // Запускаем зависимости от исходного значения к итоговым координатам.
+            // Запускаем только необходимые зависимости.
             positionProperties.StartAnimation("Distance", distanceAnimation);
-
-            absoluteDistanceProperties.StartAnimation(
-                "AbsoluteDistance",
-                absoluteDistanceAnimation);
-
-            shapeProperties.StartAnimation(
-                "CompressedDistance",
-                compressedDistanceAnimation);
-
-            shapeProperties.StartAnimation(
-                "RemainingRadiusSquared",
-                remainingRadiusSquaredAnimation);
-
-            opacityPartsProperties.StartAnimation(
-                "FadeOpacity",
-                fadeOpacityAnimation);
-
-            opacityPartsProperties.StartAnimation(
-                "EdgeOpacity",
-                edgeOpacityAnimation);
 
             geometryProperties.StartAnimation(
                 "HorizontalDistance",
@@ -518,27 +406,14 @@ public sealed class ArcTrackLayout : VirtualizingLayout
                 "VisualDistance",
                 visualDistanceAnimation);
 
-            geometryProperties.StartAnimation(
-                "Opacity",
-                rowOpacityAnimation);
-
             state = new RowAnimationState
             {
                 IndexProperties = indexProperties,
                 PositionProperties = positionProperties,
-                AbsoluteDistanceProperties = absoluteDistanceProperties,
-                ShapeProperties = shapeProperties,
-                OpacityPartsProperties = opacityPartsProperties,
                 GeometryProperties = geometryProperties,
                 DistanceAnimation = distanceAnimation,
-                AbsoluteDistanceAnimation = absoluteDistanceAnimation,
-                CompressedDistanceAnimation = compressedDistanceAnimation,
-                RemainingRadiusSquaredAnimation = remainingRadiusSquaredAnimation,
                 HorizontalDistanceAnimation = horizontalDistanceAnimation,
                 VisualDistanceAnimation = visualDistanceAnimation,
-                FadeOpacityAnimation = fadeOpacityAnimation,
-                EdgeOpacityAnimation = edgeOpacityAnimation,
-                RowOpacityAnimation = rowOpacityAnimation,
                 TranslationAnimation = translationAnimation,
                 OpacityAnimation = opacityAnimation,
                 ItemIndex = itemIndex

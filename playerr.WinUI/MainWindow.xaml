@@ -310,8 +310,6 @@
                         </DataTemplate>
                     </muxc:ItemsRepeater.ItemTemplate>
                 </muxc:ItemsRepeater>
-            </Grid>
-
             <!-- Центральная этикетка содержит ту же обложку, что и главный экран. -->
             <Button
                 x:Name="VinylCenterButton"
@@ -374,6 +372,7 @@
                         Visibility="Collapsed" />
                 </Grid>
             </Button>
+            </Grid>
         </Grid>
 
         <!-- Поисковая панель сохранена в исходных размерах и скрытом состоянии. -->
