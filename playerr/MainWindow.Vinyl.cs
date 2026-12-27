@@ -1,5 +1,6 @@
 ﻿
 using playerr.Controls;
+using playerr.Animation;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -783,8 +784,7 @@ namespace playerr
 
         private static double GetRotationAngleForPosition(double x)
         {
-            return x * 180.0 /
-                   (Math.PI * VinylRollRadius);
+            return VinylMotionMath.GetRotationAngleForPosition(x, VinylRollRadius);
         }
 
         private void StopVinylMotion()
@@ -817,7 +817,7 @@ namespace playerr
                         (DateTime.UtcNow - _vinylReverseBrakeStartTime).TotalSeconds /
                         Math.Max(0.001, _vinylReverseBrakeDuration)));
 
-                double factor = 1.0 - 3.0 * u * u + 2.0 * u * u * u;
+                double factor = VinylMotionMath.GetReverseBrakeVelocityFactor(u);
 
                 vinylVelocity = _vinylReverseBrakeStartVelocity * factor;
                 coverVelocity = _coverReverseBrakeStartVelocity * factor;
@@ -836,7 +836,7 @@ namespace playerr
             if (_vinylReverseReturnPhase)
             {
                 double derivative =
-                    6.0 * progress * (1.0 - progress) /
+                    VinylMotionMath.GetSmoothStepDerivative(progress) /
                     Math.Max(0.001, _vinylMotionDuration);
 
                 vinylVelocity =
@@ -848,11 +848,8 @@ namespace playerr
                 return;
             }
 
-            double vinylEaseDerivative = _vinylMotionOpening
-                ? 12.0 * progress *
-                  (1.0 - progress) * (1.0 - progress)
-                : 12.0 * (1.0 - progress) *
-                  progress * progress;
+            double vinylEaseDerivative =
+                VinylMotionMath.GetVinylEaseDerivative(progress, _vinylMotionOpening);
 
             vinylVelocity =
                 (_vinylTargetX - _vinylStartX) *
@@ -869,15 +866,8 @@ namespace playerr
                     coverElapsed /
                     Math.Max(0.001, _coverMotionDuration)));
 
-            double coverEaseDerivative = _vinylMotionOpening
-                ? 630.0 *
-                  coverProgress * coverProgress *
-                  coverProgress * coverProgress *
-                  (1.0 - coverProgress) *
-                  (1.0 - coverProgress) *
-                  (1.0 - coverProgress) *
-                  (1.0 - coverProgress)
-                : 4.0 * Math.Pow(1.0 - coverProgress, 3.0);
+            double coverEaseDerivative =
+                VinylMotionMath.GetCoverEaseDerivative(coverProgress, _vinylMotionOpening);
 
             coverVelocity =
                 (_coverTargetX - _coverStartX) *
@@ -1098,10 +1088,7 @@ namespace playerr
                 // скорость начинается с исходной и мягко падает до нуля.
                 // В начале и конце торможения ускорение также равно нулю.
                 double displacementFactor =
-                    u - (u * u * u) + (0.5 * u * u * u * u);
-
-                double velocityFactor =
-                    1.0 - 3.0 * u * u + 2.0 * u * u * u;
+                    VinylMotionMath.GetReverseBrakeDisplacementFactor(u);
 
                 VinylTransform.X =
                     _vinylReverseBrakeStartX +
@@ -1154,7 +1141,7 @@ namespace playerr
                 // Smoothstep имеет нулевую скорость в начале и конце.
                 // Поэтому пластинка сначала полностью гасит уход влево,
                 // а затем мягко разгоняется вправо.
-                double easedReturn = p * p * (3.0 - 2.0 * p);
+                double easedReturn = VinylMotionMath.GetSmoothStep(p);
 
                 VinylTransform.X =
                     _vinylStartX +
@@ -1189,19 +1176,8 @@ namespace playerr
                         1,
                         elapsed / _vinylMotionDuration));
 
-            double easedProgress;
-            if (_vinylMotionOpening)
-            {
-                double t = rawProgress;
-                easedProgress =
-                    t * t * (6.0 - 8.0 * t + 3.0 * t * t);
-            }
-            else
-            {
-                double u = 1.0 - rawProgress;
-                easedProgress =
-                    1.0 - u * u * (6.0 - 8.0 * u + 3.0 * u * u);
-            }
+            double easedProgress =
+                VinylMotionMath.GetVinylEase(rawProgress, _vinylMotionOpening);
 
             VinylTransform.X =
                 _vinylStartX +
@@ -1222,17 +1198,7 @@ namespace playerr
                     Math.Max(0.001, _coverMotionDuration)));
 
             double coverEased =
-                _vinylMotionOpening
-                    ? coverProgress * coverProgress *
-                      coverProgress * coverProgress *
-                      coverProgress *
-                      (126.0 - 420.0 * coverProgress +
-                       540.0 * coverProgress * coverProgress -
-                       315.0 * coverProgress * coverProgress *
-                       coverProgress +
-                       70.0 * coverProgress * coverProgress *
-                       coverProgress * coverProgress)
-                    : 1.0 - Math.Pow(1.0 - coverProgress, 4.0);
+                VinylMotionMath.GetCoverEase(coverProgress, _vinylMotionOpening);
 
             CoverTransform.X =
                 _coverStartX +

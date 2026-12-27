@@ -1,5 +1,6 @@
 ﻿
 using System;
+using playerr.Animation;
 using System.Collections.Specialized;
 using System.Globalization;
 using System.Runtime.CompilerServices;
@@ -279,81 +280,28 @@ namespace playerr.Controls
             out int firstIndex,
             out int lastIndex)
         {
-            firstIndex = -1;
-            lastIndex = -1;
-
-            if (itemCount <= 0)
-                return;
-
-            double spacing = (EndY - StartY) / 6.0;
-
-            if (!double.IsFinite(spacing) || spacing <= 0)
-            {
-                firstIndex = 0;
-                lastIndex = itemCount - 1;
-                return;
-            }
-
-            double baseDistance =
-                StartY +
-                ItemHeight / 2.0 -
-                CenterY -
-                VerticalOffset;
-
-            if (!double.IsFinite(baseDistance))
-            {
-                firstIndex = 0;
-                lastIndex = itemCount - 1;
-                return;
-            }
-
-            double realizationDistance =
-                FadeEnd + spacing * CacheRows;
-
-            double firstCandidate =
-                Math.Ceiling(
-                    (-realizationDistance - baseDistance) / spacing);
-
-            double lastCandidate =
-                Math.Floor(
-                    (realizationDistance - baseDistance) / spacing);
-
-            if (lastCandidate < 0 ||
-                firstCandidate > itemCount - 1)
-            {
-                return;
-            }
-
-            firstIndex = firstCandidate <= 0
-                ? 0
-                : (int)firstCandidate;
-
-            lastIndex = lastCandidate >= itemCount - 1
-                ? itemCount - 1
-                : (int)lastCandidate;
-
-            if (firstIndex > lastIndex)
-            {
-                firstIndex = -1;
-                lastIndex = -1;
-            }
+            ArcLayoutMath.GetRealizedRange(
+                itemCount,
+                StartY,
+                EndY,
+                CenterY,
+                VerticalOffset,
+                ItemHeight,
+                FadeEnd,
+                CacheRows,
+                out firstIndex,
+                out lastIndex);
         }
 
 
         public double CenterItemIndex
         {
-            get
-            {
-                double spacing = (EndY - StartY) / 6.0;
-                if (!double.IsFinite(spacing) || spacing <= 0)
-                    return 0;
-
-                return (
-                    CenterY -
-                    StartY -
-                    ItemHeight / 2.0 +
-                    VerticalOffset) / spacing;
-            }
+            get => ArcLayoutMath.CalculateCenterItemIndex(
+                StartY,
+                EndY,
+                CenterY,
+                VerticalOffset,
+                ItemHeight);
         }
 
 
@@ -647,112 +595,7 @@ namespace playerr.Controls
         }
 
 
-        private const double OuterSpacingEndRatio = 0.70;
-        private const double OuterSpacingTransitionRows = 3.0;
-
-
-        private static double CompressOuterVerticalDistance(
-            double distance,
-            double spacing)
-        {
-            if (!double.IsFinite(distance) ||
-                !double.IsFinite(spacing) ||
-                spacing <= 0)
-            {
-                return distance;
-            }
-
-            double absoluteDistance = Math.Abs(distance);
-
-            // Центральные строки 3-4-5 сохраняют исходное положение.
-            if (absoluteDistance <= spacing)
-                return distance;
-
-            double rowDistance = absoluteDistance / spacing;
-
-            // По мере удаления от центра шаг плавно уменьшается:
-            // 100%, 95%, 85%, 75%, затем стабилизируется на 70%.
-            double transitionProgress = Math.Min(
-                rowDistance - 1.0,
-                OuterSpacingTransitionRows);
-
-            double ratioDrop =
-                (1.0 - OuterSpacingEndRatio) /
-                OuterSpacingTransitionRows;
-
-            double compressedRowDistance =
-                1.0 +
-                transitionProgress -
-                0.5 * ratioDrop *
-                transitionProgress *
-                transitionProgress;
-
-            double transitionEndRow =
-                1.0 + OuterSpacingTransitionRows;
-
-            if (rowDistance > transitionEndRow)
-            {
-                compressedRowDistance +=
-                    OuterSpacingEndRatio *
-                    (rowDistance - transitionEndRow);
-            }
-
-            double compressedDistance =
-                compressedRowDistance * spacing;
-
-            return distance < 0
-                ? -compressedDistance
-                : compressedDistance;
-        }
-
-
-        private static double CalculateHorizontalDistance(
-            double absoluteDistance,
-            double pathRadius)
-        {
-            const double joinDistance = 280.0;
-            const double continuationRadius = 1500.0;
-
-            if (absoluteDistance <= joinDistance)
-            {
-                return Math.Sqrt(
-                    Math.Max(
-                        0,
-                        pathRadius * pathRadius -
-                        absoluteDistance * absoluteDistance));
-            }
-
-            double joinX = Math.Sqrt(
-                Math.Max(
-                    0,
-                    pathRadius * pathRadius -
-                    joinDistance * joinDistance));
-
-            double continuationCenterX =
-                joinX -
-                continuationRadius * joinX / pathRadius;
-
-            double continuationCenterY =
-                joinDistance -
-                continuationRadius * joinDistance / pathRadius;
-
-            double distanceFromContinuationCenter =
-                absoluteDistance - continuationCenterY;
-
-            double remainingRadiusSquared =
-                continuationRadius * continuationRadius -
-                distanceFromContinuationCenter *
-                distanceFromContinuationCenter;
-
-            if (remainingRadiusSquared <= 0)
-                return continuationCenterX;
-
-            return continuationCenterX +
-                Math.Sqrt(remainingRadiusSquared);
-        }
-
-
-        protected override Size ArrangeOverride(Size finalSize)
+remove arc formulas        protected override Size ArrangeOverride(Size finalSize)
         {
             long diagnosticStart = VinylMotionDiagnostics.StartOperation();
 
@@ -828,7 +671,7 @@ namespace playerr.Controls
                     Math.Abs(distanceY);
 
                 double horizontalDistance =
-                    CalculateHorizontalDistance(
+                    ArcLayoutMath.CalculateHorizontalDistance(
                         absoluteDistance,
                         pathRadius);
 
@@ -841,7 +684,7 @@ namespace playerr.Controls
                 // Горизонтальная координата выше остаётся исходной.
                 // Сжимаем только вертикальное расстояние от центра пластинки.
                 double visualDistanceY =
-                    CompressOuterVerticalDistance(
+                    ArcLayoutMath.CompressOuterVerticalDistance(
                         distanceY,
                         spacing);
 
@@ -863,8 +706,7 @@ namespace playerr.Controls
                         Math.Min(1, progress));
 
                     double smoothProgress =
-                        progress * progress *
-                        (3.0 - 2.0 * progress);
+                        ScrollMotionMath.SmoothStep(progress);
 
                     opacity = 1.0 - smoothProgress;
                 }
@@ -879,8 +721,7 @@ namespace playerr.Controls
                     Math.Max(0, Math.Min(1, edgeProgress));
 
                 double edgeSmooth =
-                    edgeProgress * edgeProgress *
-                    (3.0 - 2.0 * edgeProgress);
+                    ScrollMotionMath.SmoothStep(edgeProgress);
 
                 double edgeOpacity =
                     1.0 - 0.16 * edgeSmooth;

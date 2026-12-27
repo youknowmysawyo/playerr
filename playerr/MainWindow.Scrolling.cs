@@ -1,4 +1,5 @@
 ﻿using playerr.Controls;
+using playerr.Animation;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -210,11 +211,15 @@ namespace playerr
             // Экспоненциальное приближение не зависит от частоты кадров:
             // смена направления и скорости не создаёт резких скачков.
             double blend =
-                1.0 - Math.Exp(
-                    -deltaTime / MiddleDragVelocityResponseSeconds);
+                ScrollMotionMath.GetExponentialResponseBlend(
+                    deltaTime,
+                    MiddleDragVelocityResponseSeconds);
 
-            _scrollVelocity +=
-                (_middleDragTargetVelocity - _scrollVelocity) * blend;
+            _scrollVelocity =
+                ScrollMotionMath.IntegrateVelocity(
+                    _scrollVelocity,
+                    (_middleDragTargetVelocity - _scrollVelocity) * blend,
+                    1.0);
 
             _scrollVelocity = Math.Max(
                 -_middleDragMaximumVelocity,
@@ -409,12 +414,10 @@ namespace playerr
                 // в начале скорость набирается мягко, в конце разгон
                 // плавно сходит на нет. Сумма частей равна исходному импульсу.
                 double previousEasedProgress =
-                    previousProgress * previousProgress *
-                    (3.0 - 2.0 * previousProgress);
+                    ScrollMotionMath.SmoothStep(previousProgress);
 
                 double nextEasedProgress =
-                    nextProgress * nextProgress *
-                    (3.0 - 2.0 * nextProgress);
+                    ScrollMotionMath.SmoothStep(nextProgress);
 
                 double releasedImpulse =
                     ramp.Impulse *
@@ -462,8 +465,10 @@ namespace playerr
             // При увеличении VerticalOffset строки движутся вверх по правой
             // дуге. Это соответствует вращению пластинки против часовой стрелки.
             VinylSpinRotation.Angle =
-                (VinylSpinRotation.Angle -
-                 offsetDelta * 180.0 / (Math.PI * pathRadius)) % 360.0;
+                ScrollMotionMath.CalculateVinylSpinAngle(
+                    VinylSpinRotation.Angle,
+                    offsetDelta,
+                    pathRadius);
         }
 
         private void Scroll_Rendering(
@@ -611,11 +616,14 @@ namespace playerr
                         distanceToTarget * ListSwitchBrakeStrength -
                         _scrollVelocity * (2.0 * naturalFrequency);
 
-                    _scrollVelocity +=
-                        acceleration * deltaTime;
+                    _scrollVelocity =
+                    ScrollMotionMath.IntegrateVelocity(
+                        _scrollVelocity,
+                        acceleration,
+                        deltaTime);
 
                     closeBrakePosition =
-                        position + _scrollVelocity * deltaTime;
+                        ScrollMotionMath.IntegratePosition(position, _scrollVelocity, deltaTime);
                 }
 
                 closeBrakePosition = Math.Max(
@@ -664,11 +672,14 @@ namespace playerr
                     distanceToTarget * ListSwitchBrakeStrength -
                     _scrollVelocity * ListSwitchBrakeDamping;
 
-                _scrollVelocity +=
-                    acceleration * deltaTime;
+                _scrollVelocity =
+                    ScrollMotionMath.IntegrateVelocity(
+                        _scrollVelocity,
+                        acceleration,
+                        deltaTime);
 
                 double brakePosition =
-                    position + _scrollVelocity * deltaTime;
+                    ScrollMotionMath.IntegratePosition(position, _scrollVelocity, deltaTime);
 
                 brakePosition = Math.Max(
                     minOffset - MaxOverscroll,
@@ -718,11 +729,14 @@ namespace playerr
                     -displacement * SpringStrength -
                     _scrollVelocity * SpringDamping;
 
-                _scrollVelocity +=
-                    acceleration * deltaTime;
+                _scrollVelocity =
+                    ScrollMotionMath.IntegrateVelocity(
+                        _scrollVelocity,
+                        acceleration,
+                        deltaTime);
 
                 newPosition =
-                    position + _scrollVelocity * deltaTime;
+                    ScrollMotionMath.IntegratePosition(position, _scrollVelocity, deltaTime);
 
                 if (newPosition < minOffset - MaxOverscroll)
                 {
@@ -779,7 +793,7 @@ namespace playerr
                 if (_isMiddleDragScrolling)
                 {
                     newPosition =
-                        position + _scrollVelocity * deltaTime;
+                        ScrollMotionMath.IntegratePosition(position, _scrollVelocity, deltaTime);
                 }
                 else if (_isSnapping)
                 {
@@ -790,11 +804,14 @@ namespace playerr
                         distance * SnapStrength -
                         _scrollVelocity * SnapDamping;
 
-                    _scrollVelocity +=
-                        acceleration * deltaTime;
+                    _scrollVelocity =
+                    ScrollMotionMath.IntegrateVelocity(
+                        _scrollVelocity,
+                        acceleration,
+                        deltaTime);
 
                     newPosition =
-                        position + _scrollVelocity * deltaTime;
+                        ScrollMotionMath.IntegratePosition(position, _scrollVelocity, deltaTime);
 
                     if (Math.Abs(distance) < 0.25 &&
                         Math.Abs(_scrollVelocity) < 1.5)
@@ -810,11 +827,14 @@ namespace playerr
                 }
                 else
                 {
-                    _scrollVelocity *=
-                        Math.Exp(-ScrollFriction * deltaTime);
+                    _scrollVelocity =
+                        ScrollMotionMath.ApplyExponentialFriction(
+                            _scrollVelocity,
+                            ScrollFriction,
+                            deltaTime);
 
                     newPosition =
-                        position + _scrollVelocity * deltaTime;
+                        ScrollMotionMath.IntegratePosition(position, _scrollVelocity, deltaTime);
                 }
 
                 if (newPosition < minOffset - MaxOverscroll)
