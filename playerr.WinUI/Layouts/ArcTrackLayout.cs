@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Hosting;
 using playerr.Animation;
 using Windows.Foundation;
 
@@ -34,7 +36,6 @@ public sealed class ArcTrackLayout : VirtualizingLayout
     private sealed class RealizedRow
     {
         public required UIElement Element { get; init; }
-        public required TranslateTransform Transform { get; init; }
         public int ItemIndex { get; init; }
     }
 
@@ -191,19 +192,17 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         {
             UIElement element = context.GetOrCreateElementAt(index);
 
-            // Размер строки задаётся layout один раз; её движение выполняет RenderTransform.
-            TranslateTransform transform =
-                element.RenderTransform as TranslateTransform
-                ?? new TranslateTransform();
+            // Перемещение строки будет выполняться пост-layout-механизмом WinUI.
+            ElementCompositionPreview.SetIsTranslationEnabled(
+                element,
+                true);
 
-            element.RenderTransform = transform;
             element.Arrange(new Rect(0.0, 0.0, ItemWidth, ItemHeight));
 
             _realizedRows.Add(
                 new RealizedRow
                 {
                     Element = element,
-                    Transform = transform,
                     ItemIndex = index
                 });
         }
@@ -281,8 +280,8 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             opacity *= edgeOpacity;
 
             row.Element.Opacity = (float)opacity;
-            row.Transform.X = x;
-            row.Transform.Y = y;
+            row.Element.Translation =
+                new Vector3((float)x, (float)y, 0.0f);
         }
     }
 
