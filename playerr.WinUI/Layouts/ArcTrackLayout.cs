@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Numerics;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -10,9 +12,9 @@ namespace playerr.WinUI.Layouts;
 
 /// <summary>
 /// Виртуализированная дуговая раскладка.
-/// Положение и прозрачность реализованных строк обновляются в ArrangeOverride
-/// по дробным координатам Rect. Measure повторяется только при изменении
-/// диапазона виртуализации.
+/// Строки размещаются в стабильных локальных координатах, а их положение
+/// обновляется через TranslationTransition на compositor thread. Measure
+/// повторяется только при изменении диапазона виртуализации.
 /// </summary>
 public sealed class ArcTrackLayout : VirtualizingLayout
 {
@@ -37,6 +39,16 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
     private Compositor? _compositor;
     private CompositionPropertySet? _motionProperties;
+
+    private const double PositionTransitionMilliseconds = 7.0;
+
+    private readonly List<RealizedRow> _realizedRows = new();
+
+    private sealed class RealizedRow
+    {
+        public required UIElement Element { get; init; }
+        public int ItemIndex { get; init; }
+    }
 
     public CompositionPropertySet MotionProperties =>
         _motionProperties ??
@@ -71,6 +83,11 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
             _verticalOffset = value;
 
+            // Текущие строки перемещаются без повторного layout.
+            // TranslationTransition интерполирует каждую новую позицию
+            // средствами compositor, а не через синхронные Arrange-проходы.
+            UpdateRealizedRows();
+
             if (_realizedItemCount <= 0)
             {
                 InvalidateMeasure();
@@ -91,19 +108,14 @@ public sealed class ArcTrackLayout : VirtualizingLayout
                 return;
             }
 
-            // Как и WPF ArcTrackPanel с AffectsArrange, при обычной
-            // прокрутке повторяем только Arrange-проход. Это сохраняет
-            // дробные координаты Rect и не запускает повторный Measure.
+            // Новый Measure нужен только когда требуется расширить
+            // текущий виртуализированный диапазон.
             if (_realizedFirstIndex < 0 ||
                 _realizedLastIndex < 0 ||
                 firstIndex < _realizedFirstIndex ||
                 lastIndex > _realizedLastIndex)
             {
                 InvalidateMeasure();
-            }
-            else
-            {
-                InvalidateArrange();
             }
         }
     }
@@ -166,19 +178,51 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         int firstIndex = _realizedFirstIndex;
         int lastIndex = _realizedLastIndex;
 
+        _realizedRows.Clear();
+
         if (firstIndex < 0 || lastIndex < firstIndex)
             return new Size(1500.0, 1500.0);
-
-        double spacing = TrackSpacing;
-        double baseRowCenterY =
-            StartY + ItemHeight / 2.0 - CenterY - _verticalOffset;
 
         for (int index = firstIndex; index <= lastIndex; index++)
         {
             UIElement element = context.GetOrCreateElementAt(index);
 
+            // Отключаем округление именно у элемента строки и его
+            // визуального поддерева: текст и изображение должны сохранять
+            // субпиксельное положение при движении по дуге.
+            element.UseLayoutRounding = false;
+
+            // Базовый layout не меняется во время прокрутки.
+            element.Arrange(new Rect(0, 0, ItemWidth, ItemHeight));
+
+            _realizedRows.Add(
+                new RealizedRow
+                {
+                    Element = element,
+                    ItemIndex = index
+                });
+        }
+
+        // Первичное положение выставляется без перехода, чтобы новые
+        // и переиспользованные строки не прилетали из точки (0, 0).
+        UpdateRealizedRows(resetTransitions: true);
+
+        return new Size(1500.0, 1500.0);
+    }
+
+    private void UpdateRealizedRows(bool resetTransitions = false)
+    {
+        if (_realizedRows.Count == 0)
+            return;
+
+        double spacing = TrackSpacing;
+        double baseRowCenterY =
+            StartY + ItemHeight / 2.0 - CenterY - _verticalOffset;
+
+        foreach (RealizedRow row in _realizedRows)
+        {
             double distanceY =
-                baseRowCenterY + index * spacing;
+                baseRowCenterY + row.ItemIndex * spacing;
 
             double absoluteDistance = Math.Abs(distanceY);
 
@@ -236,16 +280,27 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
             opacity *= edgeOpacity;
 
-            element.Opacity = (float)opacity;
-            element.Arrange(
-                new Rect(
-                    x,
-                    y,
-                    ItemWidth,
-                    ItemHeight));
-        }
+            if (resetTransitions)
+            {
+                // На повторном Arrange выставляем конечную позицию сразу.
+                row.Element.TranslationTransition = null;
+                row.Element.Translation =
+                    new Vector3((float)x, (float)y, 0.0f);
+                row.Element.TranslationTransition =
+                    new Vector3Transition
+                    {
+                        Duration = TimeSpan.FromMilliseconds(
+                            PositionTransitionMilliseconds)
+                    };
+            }
+            else
+            {
+                row.Element.Translation =
+                    new Vector3((float)x, (float)y, 0.0f);
+            }
 
-        return new Size(1500.0, 1500.0);
+            row.Element.Opacity = (float)opacity;
+        }
     }
 
     private void GetRealizedRange(
