@@ -242,8 +242,11 @@ public sealed class ArcTrackLayout : VirtualizingLayout
                 (continuationCenterY < 0 ? "+ " : "- ") +
                 continuationCenterYText + ")";
 
+            string continuationRadiusSquared =
+                (continuationRadius * continuationRadius).ToString("R", CultureInfo.InvariantCulture);
+
             string remainingRadiusSquared =
-                "(2250000.0 - " + continuationDistance +
+                "(" + continuationRadiusSquared + " - " + continuationDistance +
                 " * " + continuationDistance + ")";
 
             CompositionPropertySet positionProperties =
@@ -333,9 +336,6 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
             string pathRadiusSquared =
                 (TrackPathRadius * TrackPathRadius).ToString("R", CultureInfo.InvariantCulture);
-
-            string continuationRadiusSquared =
-                (continuationRadius * continuationRadius).ToString("R", CultureInfo.InvariantCulture);
 
             string horizontalDistanceExpression =
                 "(row.AbsoluteDistance <= 280.0 ? " +
