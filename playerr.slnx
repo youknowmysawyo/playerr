@@ -1,6 +1,20 @@
 <Solution>
+  <Configurations>
+    <BuildType Name="Debug" />
+    <BuildType Name="Release" />
+    <Platform Name="Any CPU" />
+  </Configurations>
+
   <Project Path="playerr.Core/playerr.Core.csproj" />
-  <Project Path="playerr.WinUI/playerr.WinUI.csproj" />
+
+  <Project
+    Path="playerr.WinUI/playerr.WinUI.csproj"
+    DefaultStartup="true">
+    <!-- The solution uses Any CPU for managed projects.
+         WinUI requires a concrete Windows architecture. -->
+    <Platform Solution="*|Any CPU" Project="x64" />
+  </Project>
+
   <Project Path="playerr/playerr.csproj" />
   <Project Path="tools/LibrarySyncDiagnostics/LibrarySyncDiagnostics.csproj" />
 </Solution>
