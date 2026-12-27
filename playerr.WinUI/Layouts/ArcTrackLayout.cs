@@ -18,15 +18,12 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 {
     private const double ItemWidth = 470.0;
     private const double ItemHeight = 96.0;
-    private const double ThumbnailRadius = 38.0;
     private const double TrackPathRadius = 362.0;
 
-    private const double CenterX = 750.0;
     private const double CenterY = 750.0;
     private const double StartY = 402.0;
     private const double EndY = 1002.0;
 
-    private const double FadeStart = 350.0;
     private const double FadeEnd = 500.0;
     private const double CacheRows = 1.0;
 
