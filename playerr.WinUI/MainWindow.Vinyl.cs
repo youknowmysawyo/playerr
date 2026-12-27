@@ -104,7 +104,6 @@ public sealed partial class MainWindow
         _arcTrackLayout.InitializeComposition();
 
         VinylPanel.Translation = new Vector3((float)_currentVinylX, 0, 0);
-        VinylSurface.Rotation = (float)_currentVinylAngle;
         AlbumCoverButton.Translation = Vector3.Zero;
 
         _arcTrackLayout.SetSpinAngle(0);
@@ -454,6 +453,8 @@ public sealed partial class MainWindow
         VinylSurface.CenterPoint = new Vector3(750, 750, 0);
         VinylDisc.CenterPoint = new Vector3(750, 750, 0);
         VinylCenterButton.CenterPoint = new Vector3(205, 205, 0);
+
+        VinylSurface.Rotation = (float)_currentVinylAngle;
 
         ExpressionAnimation discRotation =
             _motionCompositor.CreateExpressionAnimation("motion.SpinAngle");
