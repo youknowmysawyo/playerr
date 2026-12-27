@@ -29,6 +29,7 @@ public sealed partial class MainWindow
 
     private bool _leftRevealPending;
     private bool _closeVinylPending;
+    private bool _closeRequestedAfterScroll;
     private bool _isVinylOpen;
     private bool _isVinylClosing;
     private bool _isVinylAnimating;
@@ -94,6 +95,18 @@ public sealed partial class MainWindow
         _lastPointerPosition =
             e.GetCurrentPoint(RootGrid).Position;
 
+        // Среднее перетаскивание удерживает пластинку открытой,
+        // даже если курсор временно выходит за её правую границу.
+        if (_isMiddleDragScrolling)
+        {
+            _leftRevealTimer?.Stop();
+            _closeVinylTimer?.Stop();
+            _leftRevealPending = false;
+            _closeVinylPending = false;
+            _closeRequestedAfterScroll = false;
+            return;
+        }
+
         double x = _lastPointerPosition.X;
         double y = _lastPointerPosition.Y;
 
@@ -107,6 +120,7 @@ public sealed partial class MainWindow
         {
             _closeVinylTimer?.Stop();
             _closeVinylPending = false;
+            _closeRequestedAfterScroll = false;
 
             if (_isVinylClosing)
             {
@@ -134,6 +148,7 @@ public sealed partial class MainWindow
         {
             _closeVinylTimer?.Stop();
             _closeVinylPending = false;
+            _closeRequestedAfterScroll = false;
         }
         else if (_isVinylOpen && !_isVinylClosing && !_isVinylAnimating)
         {
@@ -149,6 +164,9 @@ public sealed partial class MainWindow
         object sender,
         PointerRoutedEventArgs e)
     {
+        if (_isMiddleDragScrolling)
+            return;
+
         _leftRevealTimer?.Stop();
         _leftRevealPending = false;
 
@@ -242,6 +260,16 @@ public sealed partial class MainWindow
     {
         if ((!_isVinylOpen && !_isVinylAnimating) || _isVinylClosing)
             return;
+
+        // Не обрываем инерцию: сначала завершается текущий scroll pass,
+        // затем запускается закрытие пластинки.
+        if (_renderingScrollActive)
+        {
+            _closeRequestedAfterScroll = true;
+            return;
+        }
+
+        _closeRequestedAfterScroll = false;
 
         bool reverseFromActiveMotion =
             _vinylMotionRunning && _vinylMotionOpening;
@@ -657,6 +685,7 @@ public sealed partial class MainWindow
     {
         _leftRevealTimer?.Stop();
         _closeVinylTimer?.Stop();
+        _closeRequestedAfterScroll = false;
 
         StopVinylMotion();
         StopScrolling();

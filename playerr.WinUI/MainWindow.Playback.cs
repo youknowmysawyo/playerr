@@ -385,15 +385,4 @@ public sealed partial class MainWindow
             // Ошибка сохранения громкости не должна мешать воспроизведению.
         }
     }
-
-    private void MainWindow_Closed(
-        object sender,
-        WindowEventArgs args)
-    {
-        _playbackMonitorTimer?.Stop();
-
-        SaveVolumeSetting(VolumeSlider.Value);
-
-        _ = _audioPlaybackService.DisposeAsync();
-    }
 }

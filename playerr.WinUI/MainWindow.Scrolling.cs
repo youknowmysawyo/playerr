@@ -77,7 +77,18 @@ public sealed partial class MainWindow
         _scrollPendingImpulse = 0;
         _isSnapping = false;
 
+        bool closeAfterScroll = _closeRequestedAfterScroll;
+        _closeRequestedAfterScroll = false;
+
         TryStopRenderingSubscription();
+
+        if (closeAfterScroll &&
+            _isVinylOpen &&
+            !_isVinylClosing &&
+            !_isVinylAnimating)
+        {
+            CloseVinyl();
+        }
     }
 
     private void VinylPanel_PointerWheelChanged(
