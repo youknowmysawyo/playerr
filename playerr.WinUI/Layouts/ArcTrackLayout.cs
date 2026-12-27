@@ -1,7 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Numerics;
-using System.Runtime.CompilerServices;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -13,9 +10,9 @@ namespace playerr.WinUI.Layouts;
 
 /// <summary>
 /// Виртуализированная дуговая раскладка.
-/// Строки размещаются в стабильных локальных координатах, а их положение
-/// обновляется через TranslationTransition на compositor thread. Measure
-/// повторяется только при изменении диапазона виртуализации.
+/// Положение и прозрачность реализованных строк обновляются в ArrangeOverride
+/// по дробным координатам Rect. Measure повторяется только при изменении
+/// диапазона виртуализации.
 /// </summary>
 public sealed class ArcTrackLayout : VirtualizingLayout
 {
@@ -40,26 +37,6 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
     private Compositor? _compositor;
     private CompositionPropertySet? _motionProperties;
-
-    private const double PositionTransitionMilliseconds = 7.0;
-
-    private readonly List<RealizedRow> _realizedRows = new();
-
-    private readonly ConditionalWeakTable<UIElement, RowLayoutState>
-        _rowLayoutStates = new();
-
-    private sealed class RowLayoutState
-    {
-        public int ItemIndex { get; set; } = -1;
-        public bool IsInitialized { get; set; }
-    }
-
-    private sealed class RealizedRow
-    {
-        public required UIElement Element { get; init; }
-        public int ItemIndex { get; init; }
-        public bool ResetTransition { get; init; }
-    }
 
     public CompositionPropertySet MotionProperties =>
         _motionProperties ??
@@ -94,11 +71,6 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
             _verticalOffset = value;
 
-            // Текущие строки перемещаются без повторного layout.
-            // TranslationTransition интерполирует каждую новую позицию
-            // средствами compositor, а не через синхронные Arrange-проходы.
-            UpdateRealizedRows();
-
             if (_realizedItemCount <= 0)
             {
                 InvalidateMeasure();
@@ -119,14 +91,19 @@ public sealed class ArcTrackLayout : VirtualizingLayout
                 return;
             }
 
-            // Новый Measure нужен только когда требуется расширить
-            // текущий виртуализированный диапазон.
+            // Как и WPF ArcTrackPanel с AffectsArrange, при обычной
+            // прокрутке повторяем только Arrange-проход. Это сохраняет
+            // дробные координаты Rect и не запускает повторный Measure.
             if (_realizedFirstIndex < 0 ||
                 _realizedLastIndex < 0 ||
                 firstIndex < _realizedFirstIndex ||
                 lastIndex > _realizedLastIndex)
             {
                 InvalidateMeasure();
+            }
+            else
+            {
+                InvalidateArrange();
             }
         }
     }
@@ -189,65 +166,19 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         int firstIndex = _realizedFirstIndex;
         int lastIndex = _realizedLastIndex;
 
-        _realizedRows.Clear();
-
         if (firstIndex < 0 || lastIndex < firstIndex)
             return new Size(1500.0, 1500.0);
-
-        for (int index = firstIndex; index <= lastIndex; index++)
-        {
-            UIElement element = context.GetOrCreateElementAt(index);
-
-            RowLayoutState state =
-                _rowLayoutStates.GetValue(
-                    element,
-                    static _ => new RowLayoutState());
-
-            bool resetTransition =
-                !state.IsInitialized ||
-                state.ItemIndex != index;
-
-            state.ItemIndex = index;
-            state.IsInitialized = true;
-
-            // Отключаем округление именно у элемента строки и его
-            // визуального поддерева: текст и изображение должны сохранять
-            // субпиксельное положение при движении по дуге.
-            element.UseLayoutRounding = false;
-
-            // Базовый layout не меняется во время прокрутки.
-            element.Arrange(new Rect(0, 0, ItemWidth, ItemHeight));
-
-            _realizedRows.Add(
-                new RealizedRow
-                {
-                    Element = element,
-                    ItemIndex = index,
-                    ResetTransition = resetTransition
-                });
-        }
-
-        // Первичное положение новых/переиспользованных элементов
-        // выставляется без перехода. Уже видимые строки сохраняют
-        // переход и не делают скачок при расширении диапазона.
-        UpdateRealizedRows();
-
-        return new Size(1500.0, 1500.0);
-    }
-
-    private void UpdateRealizedRows()
-    {
-        if (_realizedRows.Count == 0)
-            return;
 
         double spacing = TrackSpacing;
         double baseRowCenterY =
             StartY + ItemHeight / 2.0 - CenterY - _verticalOffset;
 
-        foreach (RealizedRow row in _realizedRows)
+        for (int index = firstIndex; index <= lastIndex; index++)
         {
+            UIElement element = context.GetOrCreateElementAt(index);
+
             double distanceY =
-                baseRowCenterY + row.ItemIndex * spacing;
+                baseRowCenterY + index * spacing;
 
             double absoluteDistance = Math.Abs(distanceY);
 
@@ -305,28 +236,16 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
             opacity *= edgeOpacity;
 
-            if (row.ResetTransition)
-            {
-                // Не анимируем появление нового элемента и повторное
-                // использование контейнера для другого индекса.
-                row.Element.TranslationTransition = null;
-                row.Element.Translation =
-                    new Vector3((float)x, (float)y, 0.0f);
-                row.Element.TranslationTransition =
-                    new Vector3Transition
-                    {
-                        Duration = TimeSpan.FromMilliseconds(
-                            PositionTransitionMilliseconds)
-                    };
-            }
-            else
-            {
-                row.Element.Translation =
-                    new Vector3((float)x, (float)y, 0.0f);
-            }
-
-            row.Element.Opacity = (float)opacity;
+            element.Opacity = (float)opacity;
+            element.Arrange(
+                new Rect(
+                    x,
+                    y,
+                    ItemWidth,
+                    ItemHeight));
         }
+
+        return new Size(1500.0, 1500.0);
     }
 
     private void GetRealizedRange(
