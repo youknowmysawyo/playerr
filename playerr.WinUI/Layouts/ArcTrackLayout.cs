@@ -28,6 +28,9 @@ public sealed class ArcTrackLayout : VirtualizingLayout
     private const double CacheRows = 1.0;
 
     private double _verticalOffset;
+    private int _realizedItemCount;
+    private int _realizedFirstIndex = -1;
+    private int _realizedLastIndex = -1;
 
     public double VerticalOffset
     {
@@ -41,7 +44,48 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             }
 
             _verticalOffset = value;
-            InvalidateMeasure();
+
+            if (_realizedItemCount <= 0)
+            {
+                InvalidateMeasure();
+                return;
+            }
+
+            GetRealizedRange(
+                _realizedItemCount,
+                _verticalOffset,
+                out int firstIndex,
+                out int lastIndex);
+
+            // Пока новый диапазон остаётся внутри уже реализованных строк,
+            // меняются только координаты. Повторное Measure нужно лишь тогда,
+            // когда прокрутка требует создать дополнительные элементы.
+            if (firstIndex < 0 || lastIndex < firstIndex)
+            {
+                if (_realizedFirstIndex >= 0 &&
+                    _realizedLastIndex >= _realizedFirstIndex)
+                {
+                    InvalidateArrange();
+                }
+                else
+                {
+                    InvalidateMeasure();
+                }
+
+                return;
+            }
+
+            if (_realizedFirstIndex < 0 ||
+                _realizedLastIndex < 0 ||
+                firstIndex < _realizedFirstIndex ||
+                lastIndex > _realizedLastIndex)
+            {
+                InvalidateMeasure();
+            }
+            else
+            {
+                InvalidateArrange();
+            }
         }
     }
 
@@ -58,10 +102,16 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         VirtualizingLayoutContext context,
         Size availableSize)
     {
+        _realizedItemCount = context.ItemCount;
+
         GetRealizedRange(
-            context.ItemCount,
+            _realizedItemCount,
+            VerticalOffset,
             out int firstIndex,
             out int lastIndex);
+
+        _realizedFirstIndex = firstIndex;
+        _realizedLastIndex = lastIndex;
 
         if (firstIndex >= 0 && lastIndex >= firstIndex)
         {
@@ -85,16 +135,28 @@ public sealed class ArcTrackLayout : VirtualizingLayout
     {
         int itemCount = context.ItemCount;
 
-        GetRealizedRange(
-            itemCount,
-            out int firstIndex,
-            out int lastIndex);
+        if (_realizedItemCount != itemCount)
+        {
+            _realizedItemCount = itemCount;
+
+            GetRealizedRange(
+                itemCount,
+                VerticalOffset,
+                out _realizedFirstIndex,
+                out _realizedLastIndex);
+        }
+
+        int firstIndex = _realizedFirstIndex;
+        int lastIndex = _realizedLastIndex;
 
         if (firstIndex < 0 || lastIndex < firstIndex)
             return new Size(1500.0, 1500.0);
 
         double spacing = TrackSpacing;
 
+        // Arrange всего уже созданного диапазона. Строки, ушедшие за
+        // FadeEnd, становятся прозрачными; новые строки создаёт Measure
+        // только при выходе текущего диапазона за его границы.
         for (int index = firstIndex; index <= lastIndex; index++)
         {
             UIElement element = context.GetOrCreateElementAt(index);
@@ -159,6 +221,7 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
     private void GetRealizedRange(
         int itemCount,
+        double verticalOffset,
         out int firstIndex,
         out int lastIndex)
     {
@@ -167,7 +230,7 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             StartY,
             EndY,
             CenterY,
-            VerticalOffset,
+            verticalOffset,
             ItemHeight,
             FadeEnd,
             CacheRows,
