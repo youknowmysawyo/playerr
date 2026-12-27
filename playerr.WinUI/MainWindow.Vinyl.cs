@@ -488,6 +488,7 @@ public sealed partial class MainWindow
         if (_renderingSubscribed)
             return;
 
+        BeginRenderingTimerResolution();
         _renderingSubscribed = true;
         CompositionTarget.Rendering += MainWindow_Rendering;
     }
@@ -502,6 +503,7 @@ public sealed partial class MainWindow
 
         _renderingSubscribed = false;
         CompositionTarget.Rendering -= MainWindow_Rendering;
+        EndRenderingTimerResolution();
     }
 
     private void StopVinylMotion()

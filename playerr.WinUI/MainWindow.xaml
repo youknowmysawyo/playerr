@@ -213,6 +213,7 @@
 
                 <muxc:ItemsRepeater
                     x:Name="TrackRepeater"
+                    UseLayoutRounding="False"
                     Width="1500"
                     Height="1500"
                     ItemsSource="{Binding Tracks}">
