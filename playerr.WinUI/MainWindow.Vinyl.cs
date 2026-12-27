@@ -42,6 +42,7 @@ public sealed partial class MainWindow
     private bool _vinylMotionOpening;
 
     private Compositor? _motionCompositor;
+    private bool _compositionMotionInitialized;
     private DispatcherQueueTimer? _vinylCompletionTimer;
     private Vector3KeyFrameAnimation? _vinylTranslationAnimation;
     private ScalarKeyFrameAnimation? _vinylRotationAnimation;
@@ -100,7 +101,7 @@ public sealed partial class MainWindow
                 VinylRollRadius);
         _currentCoverX = 0;
 
-        InitializeCompositionMotion();
+        _arcTrackLayout.InitializeComposition();
 
         VinylPanel.Translation = new Vector3((float)_currentVinylX, 0, 0);
         VinylSurface.Rotation = (float)_currentVinylAngle;
@@ -444,6 +445,9 @@ public sealed partial class MainWindow
 
     private void InitializeCompositionMotion()
     {
+        if (_compositionMotionInitialized)
+            return;
+
         _motionCompositor = CompositionTarget.GetCompositorForCurrentThread();
         _arcTrackLayout.InitializeComposition();
 
@@ -475,6 +479,8 @@ public sealed partial class MainWindow
 
         centerRotation.Target = "Rotation";
         VinylCenterButton.StartAnimation(centerRotation);
+
+        _compositionMotionInitialized = true;
     }
 
     private void VinylCompletionTimer_Tick(

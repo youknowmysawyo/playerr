@@ -64,7 +64,7 @@
                         ScaleY="1"
                         CenterX="230"
                         CenterY="230" />
-                </Button.RenderTransform>                </Button.RenderTransform>
+                </Button.RenderTransform>
 
                 <Button.Template>
                     <ControlTemplate TargetType="Button">

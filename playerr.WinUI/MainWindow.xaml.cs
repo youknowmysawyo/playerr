@@ -101,6 +101,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         RoutedEventArgs e)
     {
         ApplyCompositionClips();
+        InitializeCompositionMotion();
 
         if (_libraryLoadStarted)
             return;
