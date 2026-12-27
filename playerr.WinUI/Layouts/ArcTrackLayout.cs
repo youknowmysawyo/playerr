@@ -306,6 +306,7 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             compositor.CreateExpressionAnimation(
                 "Vector3(670.0+geometry.HorizontalDistance,702.0+geometry.VisualDistance,0.0)");
 
+        translation.Target = "Translation";
         translation.SetReferenceParameter(
             "geometry",
             geometryProperties);
@@ -316,6 +317,7 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             compositor.CreateExpressionAnimation(
                 "position.FadeOpacity*position.EdgeOpacity");
 
+        opacity.Target = "Opacity";
         opacity.SetReferenceParameter(
             "position",
             positionProperties);
