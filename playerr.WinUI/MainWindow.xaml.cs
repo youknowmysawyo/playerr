@@ -2,20 +2,29 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using playerr.Library;
+using playerr.WinUI.Layouts;
+using Windows.Foundation;
 
 namespace playerr.WinUI;
 
 public sealed partial class MainWindow : Window, INotifyPropertyChanged
 {
+    private readonly ArcTrackLayout _arcTrackLayout = new();
+
     private IReadOnlyList<LibraryItemData> _tracks =
         Array.Empty<LibraryItemData>();
 
     private string _libraryStatus = "Подготовка библиотеки...";
+    private string _currentTrackTitle = "Going Shopping";
+    private string _currentTrackArtist = "The Strokes";
     private bool _libraryLoadStarted;
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -44,12 +53,41 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         }
     }
 
+    public string CurrentTrackTitle
+    {
+        get => _currentTrackTitle;
+        private set
+        {
+            _currentTrackTitle = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string CurrentTrackArtist
+    {
+        get => _currentTrackArtist;
+        private set
+        {
+            _currentTrackArtist = value;
+            OnPropertyChanged();
+        }
+    }
+
     public MainWindow()
     {
         InitializeComponent();
 
         RootGrid.DataContext = this;
+        TrackRepeater.Layout = _arcTrackLayout;
+
+        InitializeVinylInteraction();
+        InitializePlaybackControls();
+
         RootGrid.Loaded += RootGrid_Loaded;
+        RootGrid.PointerMoved += RootGrid_PointerMoved;
+        RootGrid.PointerExited += RootGrid_PointerExited;
+
+        Closed += MainWindow_Closed;
     }
 
     private async void RootGrid_Loaded(
@@ -64,7 +102,6 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
 
         try
         {
-            // SQLite и построение моделей выполняются вне UI-потока.
             IReadOnlyList<LibraryItemData> tracks =
                 await Task.Run(
                     () => new LibraryTrackCatalogReader().LoadTracks());
@@ -74,6 +111,9 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
             LibraryStatus = tracks.Count == 0
                 ? "В рабочей базе пока нет композиций."
                 : "Музыкальная библиотека загружена.";
+
+            ResetPlaybackQueue();
+            _arcTrackLayout.VerticalOffset = 0;
         }
         catch (FileNotFoundException exception)
         {
@@ -86,6 +126,16 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
             LibraryStatus =
                 $"Не удалось загрузить библиотеку: {exception.Message}";
         }
+    }
+
+    private void LibraryButton_Click(object sender, RoutedEventArgs e)
+    {
+        ToggleVinyl();
+    }
+
+    private void CloseButton_Click(object sender, RoutedEventArgs e)
+    {
+        Close();
     }
 
     private void OnPropertyChanged(
