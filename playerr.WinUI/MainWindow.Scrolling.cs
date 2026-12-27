@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Input;
 using playerr.Animation;
 using Windows.Foundation;
@@ -23,6 +24,8 @@ public sealed partial class MainWindow
     private double _middleDragMaximumVelocity;
 
     private bool _renderingScrollActive;
+    private DispatcherQueueTimer? _scrollPhysicsTimer;
+    private double _vinylSpinAngle;
     private bool _isSnapping;
     private bool _boundarySpringTriggered;
 
@@ -50,6 +53,7 @@ public sealed partial class MainWindow
     private const double MiddleDragFullSpeedDistance = 300.0;
     private const double MiddleDragMaximumSpeedFactor = 1.15;
     private const double MiddleDragVelocityResponseSeconds = 0.12;
+    private const double ScrollTimerIntervalMilliseconds = 6.0;
 
     private double GetScrollMaximumOffset()
     {
@@ -63,7 +67,33 @@ public sealed partial class MainWindow
 
         _lastScrollTime = DateTime.Now;
         _renderingScrollActive = true;
-        EnsureRenderingSubscription();
+
+        if (_scrollPhysicsTimer == null)
+        {
+            _scrollPhysicsTimer =
+                DispatcherQueue.GetForCurrentThread().CreateTimer();
+
+            _scrollPhysicsTimer.Interval =
+                TimeSpan.FromMilliseconds(ScrollTimerIntervalMilliseconds);
+
+            _scrollPhysicsTimer.IsRepeating = true;
+            _scrollPhysicsTimer.Tick += ScrollPhysicsTimer_Tick;
+        }
+
+        _scrollPhysicsTimer.Start();
+    }
+
+    private void ScrollPhysicsTimer_Tick(
+        DispatcherQueueTimer sender,
+        object args)
+    {
+        if (!_renderingScrollActive)
+        {
+            sender.Stop();
+            return;
+        }
+
+        Scroll_Rendering();
     }
 
     private void StopScrolling()
@@ -80,7 +110,7 @@ public sealed partial class MainWindow
         bool closeAfterScroll = _closeRequestedAfterScroll;
         _closeRequestedAfterScroll = false;
 
-        TryStopRenderingSubscription();
+        _scrollPhysicsTimer?.Stop();
 
         if (closeAfterScroll &&
             _isVinylOpen &&
@@ -388,11 +418,13 @@ public sealed partial class MainWindow
         if (Math.Abs(offsetDelta) < 0.000001)
             return;
 
-        VinylSpinRotation.Angle =
+        _vinylSpinAngle =
             ScrollMotionMath.CalculateVinylSpinAngle(
-                VinylSpinRotation.Angle,
+                _vinylSpinAngle,
                 offsetDelta,
                 _arcTrackLayout.TrackPathRadiusValue);
+
+        _arcTrackLayout.SetSpinAngle(_vinylSpinAngle);
     }
 
     private void Scroll_Rendering()

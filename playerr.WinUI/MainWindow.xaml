@@ -58,16 +58,13 @@
                 RenderTransformOrigin="0.5,0.5">
 
                 <Button.RenderTransform>
-                    <TransformGroup>
-                        <ScaleTransform
-                            x:Name="CoverScaleTransform"
-                            ScaleX="1"
-                            ScaleY="1"
-                            CenterX="230"
-                            CenterY="230" />
-                        <TranslateTransform x:Name="CoverTransform" />
-                    </TransformGroup>
-                </Button.RenderTransform>
+                    <ScaleTransform
+                        x:Name="CoverScaleTransform"
+                        ScaleX="1"
+                        ScaleY="1"
+                        CenterX="230"
+                        CenterY="230" />
+                </Button.RenderTransform>                </Button.RenderTransform>
 
                 <Button.Template>
                     <ControlTemplate TargetType="Button">
@@ -162,9 +159,7 @@
             PointerReleased="VinylPanel_PointerReleased"
             PointerCaptureLost="VinylPanel_PointerCaptureLost">
 
-            <Grid.RenderTransform>
-                <TranslateTransform x:Name="VinylTransform" X="-900" />
-            </Grid.RenderTransform>
+
 
             
 
@@ -172,17 +167,13 @@
                 x:Name="VinylSurface"
                 RenderTransformOrigin="0.5,0.5">
 
-                <Grid.RenderTransform>
-                    <RotateTransform x:Name="VinylRotation" Angle="0" />
-                </Grid.RenderTransform>
+
 
                 <Grid
                     x:Name="VinylDisc"
                     RenderTransformOrigin="0.5,0.5">
 
-                    <Grid.RenderTransform>
-                        <RotateTransform x:Name="VinylSpinRotation" Angle="0" />
-                    </Grid.RenderTransform>
+
 
                     <Ellipse>
                         <Ellipse.Fill>
@@ -336,9 +327,7 @@
                 Click="VinylCenterButton_Click"
                 RenderTransformOrigin="0.5,0.5">
 
-                <Button.RenderTransform>
-                    <RotateTransform x:Name="VinylCenterRotation" Angle="0" />
-                </Button.RenderTransform>
+
 
                 <Button.Template>
                     <ControlTemplate TargetType="Button">

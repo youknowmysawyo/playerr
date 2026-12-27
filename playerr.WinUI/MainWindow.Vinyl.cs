@@ -1,7 +1,9 @@
 using System;
-using System.Diagnostics;
+using System.Numerics;
+using Microsoft.UI.Composition;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using playerr.Animation;
@@ -39,7 +41,15 @@ public sealed partial class MainWindow
     private bool _vinylReverseReturnPhase;
     private bool _vinylMotionOpening;
 
-    private bool _renderingSubscribed;
+    private Compositor? _motionCompositor;
+    private DispatcherQueueTimer? _vinylCompletionTimer;
+    private Vector3KeyFrameAnimation? _vinylTranslationAnimation;
+    private ScalarKeyFrameAnimation? _vinylRotationAnimation;
+    private Vector3KeyFrameAnimation? _coverTranslationAnimation;
+
+    private double _currentVinylX;
+    private double _currentVinylAngle;
+    private double _currentCoverX;
 
     private DateTime _vinylMotionStartTime;
     private DateTime _coverMotionStartTime;
@@ -79,13 +89,24 @@ public sealed partial class MainWindow
         _closeVinylTimer.IsRepeating = false;
         _closeVinylTimer.Tick += CloseVinylTimer_Tick;
 
-        VinylTransform.X = -VinylTravelDistance;
-        VinylRotation.Angle =
+        _vinylCompletionTimer = dispatcherQueue.CreateTimer();
+        _vinylCompletionTimer.IsRepeating = false;
+        _vinylCompletionTimer.Tick += VinylCompletionTimer_Tick;
+
+        _currentVinylX = -VinylTravelDistance;
+        _currentVinylAngle =
             VinylMotionMath.GetRotationAngleForPosition(
                 -VinylTravelDistance,
                 VinylRollRadius);
+        _currentCoverX = 0;
 
-        CoverTransform.X = 0;
+        InitializeCompositionMotion();
+
+        VinylPanel.Translation = new Vector3((float)_currentVinylX, 0, 0);
+        VinylSurface.Rotation = (float)_currentVinylAngle;
+        AlbumCoverButton.Translation = Vector3.Zero;
+
+        _arcTrackLayout.SetSpinAngle(0);
     }
 
     private void LeftRevealTimer_Tick(
@@ -295,23 +316,31 @@ public sealed partial class MainWindow
         bool opening,
         bool reverseFromActiveMotion)
     {
-        double currentX = VinylTransform.X;
-        double currentAngle = VinylRotation.Angle;
-        double currentCoverX = CoverTransform.X;
+        DateTime now = DateTime.UtcNow;
+        bool wasRunning = _vinylMotionRunning;
+
+        GetCurrentVinylMotionValues(
+            now,
+            out double currentX,
+            out double currentAngle,
+            out double currentCoverX);
 
         double inheritedVinylVelocity = 0;
         double inheritedCoverVelocity = 0;
 
-        bool wasRunning = _vinylMotionRunning;
-
         if (reverseFromActiveMotion && wasRunning)
         {
             GetCurrentVinylMotionVelocities(
+                now,
                 out inheritedVinylVelocity,
                 out inheritedCoverVelocity);
         }
 
-        StopVinylMotion();
+        _currentVinylX = currentX;
+        _currentVinylAngle = currentAngle;
+        _currentCoverX = currentCoverX;
+
+        StopVinylMotion(updateCurrent: false);
 
         double targetX = opening ? 0 : -VinylTravelDistance;
         double targetAngle =
@@ -320,8 +349,7 @@ public sealed partial class MainWindow
                 VinylRollRadius);
 
         _vinylMotionOpening = opening;
-        _vinylMotionDuration = VinylMotionDuration;
-        _vinylMotionStartTime = DateTime.UtcNow;
+        _vinylMotionStartTime = now;
 
         _vinylStartX = currentX;
         _vinylTargetX = targetX;
@@ -331,7 +359,7 @@ public sealed partial class MainWindow
         _coverTargetX = opening ? -65.0 : 0.0;
 
         _coverStartProgress =
-            reverseFromActiveMotion
+            reverseFromActiveMotion && wasRunning
                 ? 0.0
                 : opening
                     ? CoverMotionOpenDelayRatio
@@ -339,18 +367,18 @@ public sealed partial class MainWindow
 
         _coverMotionStartTime =
             _vinylMotionStartTime.AddSeconds(
-                _vinylMotionDuration * _coverStartProgress);
+                VinylMotionDuration * _coverStartProgress);
 
         _coverMotionDuration = opening
             ? CoverMotionOpenDuration
-            : _vinylMotionDuration * (1.0 - _coverStartProgress);
+            : VinylMotionDuration * (1.0 - _coverStartProgress);
 
         _vinylReverseBrakePhase = reverseFromActiveMotion && wasRunning;
         _vinylReverseReturnPhase = false;
 
         if (_vinylReverseBrakePhase)
         {
-            _vinylReverseBrakeStartTime = DateTime.UtcNow;
+            _vinylReverseBrakeStartTime = now;
             _vinylReverseBrakeStartX = currentX;
             _vinylReverseBrakeStartVelocity = inheritedVinylVelocity;
             _coverReverseBrakeStartX = currentCoverX;
@@ -399,13 +427,329 @@ public sealed partial class MainWindow
                         Math.Max(0.045, maximumCoverBrakeDuration));
                 }
             }
+
+            _vinylMotionDuration =
+                _vinylReverseBrakeDuration + VinylReverseReturnDuration;
+
+            _coverMotionDuration = _vinylMotionDuration;
+        }
+        else
+        {
+            _vinylMotionDuration = VinylMotionDuration;
         }
 
         _vinylMotionRunning = true;
-        EnsureRenderingSubscription();
+        StartCompositionMotionAnimations();
+    }
+
+    private void InitializeCompositionMotion()
+    {
+        _motionCompositor = CompositionTarget.GetCompositorForCurrentThread();
+        _arcTrackLayout.InitializeComposition();
+
+        VinylSurface.CenterPoint = new Vector3(750, 750, 0);
+        VinylDisc.CenterPoint = new Vector3(750, 750, 0);
+        VinylCenterButton.CenterPoint = new Vector3(205, 205, 0);
+
+        ExpressionAnimation discRotation =
+            _motionCompositor.CreateExpressionAnimation("motion.SpinAngle");
+
+        discRotation.SetReferenceParameter(
+            "motion",
+            _arcTrackLayout.MotionProperties);
+
+        discRotation.Target = "Rotation";
+        VinylDisc.StartAnimation(discRotation);
+
+        ExpressionAnimation centerRotation =
+            _motionCompositor.CreateExpressionAnimation(
+                "surface.RotationAngleInDegrees + disc.RotationAngleInDegrees");
+
+        centerRotation.SetReferenceParameter(
+            "surface",
+            ElementCompositionPreview.GetElementVisual(VinylSurface));
+
+        centerRotation.SetReferenceParameter(
+            "disc",
+            ElementCompositionPreview.GetElementVisual(VinylDisc));
+
+        centerRotation.Target = "Rotation";
+        VinylCenterButton.StartAnimation(centerRotation);
+    }
+
+    private void VinylCompletionTimer_Tick(
+        DispatcherQueueTimer sender,
+        object args)
+    {
+        sender.Stop();
+        CompleteVinylMotion();
+    }
+
+    private void StartCompositionMotionAnimations()
+    {
+        if (_motionCompositor == null)
+            InitializeCompositionMotion();
+
+        TimeSpan vinylDuration =
+            TimeSpan.FromSeconds(Math.Max(0.001, _vinylMotionDuration));
+
+        int vinylSamples = Math.Max(
+            2,
+            (int)Math.Ceiling(vinylDuration.TotalSeconds * 240.0));
+
+        Vector3KeyFrameAnimation vinylTranslation =
+            _motionCompositor!.CreateVector3KeyFrameAnimation();
+
+        vinylTranslation.Target = "Translation";
+        vinylTranslation.Duration = vinylDuration;
+
+        ScalarKeyFrameAnimation vinylRotation =
+            _motionCompositor.CreateScalarKeyFrameAnimation();
+
+        vinylRotation.Target = "Rotation";
+        vinylRotation.Duration = vinylDuration;
+
+        for (int i = 0; i <= vinylSamples; i++)
+        {
+            float progress = (float)i / vinylSamples;
+            double elapsed = vinylDuration.TotalSeconds * progress;
+
+            EvaluateVinylMotionAtElapsed(
+                elapsed,
+                out double x,
+                out double angle,
+                out _);
+
+            vinylTranslation.InsertKeyFrame(
+                progress,
+                new Vector3((float)x, 0, 0));
+
+            vinylRotation.InsertKeyFrame(
+                progress,
+                (float)angle);
+        }
+
+        _vinylTranslationAnimation = vinylTranslation;
+        _vinylRotationAnimation = vinylRotation;
+
+        VinylPanel.StartAnimation(vinylTranslation);
+        VinylSurface.StartAnimation(vinylRotation);
+
+        Vector3KeyFrameAnimation coverTranslation =
+            _motionCompositor.CreateVector3KeyFrameAnimation();
+
+        coverTranslation.Target = "Translation";
+
+        if (_vinylReverseBrakePhase)
+        {
+            coverTranslation.Duration = vinylDuration;
+
+            for (int i = 0; i <= vinylSamples; i++)
+            {
+                float progress = (float)i / vinylSamples;
+                double elapsed = vinylDuration.TotalSeconds * progress;
+
+                EvaluateVinylMotionAtElapsed(
+                    elapsed,
+                    out _,
+                    out _,
+                    out double coverX);
+
+                coverTranslation.InsertKeyFrame(
+                    progress,
+                    new Vector3((float)coverX, 0, 0));
+            }
+
+            _vinylCompletionTimer!.Interval = vinylDuration;
+        }
+        else
+        {
+            TimeSpan coverDuration =
+                TimeSpan.FromSeconds(Math.Max(0.001, _coverMotionDuration));
+
+            int coverSamples = Math.Max(
+                2,
+                (int)Math.Ceiling(coverDuration.TotalSeconds * 240.0));
+
+            coverTranslation.Duration = coverDuration;
+            coverTranslation.DelayTime =
+                TimeSpan.FromSeconds(
+                    VinylMotionDuration * _coverStartProgress);
+
+            for (int i = 0; i <= coverSamples; i++)
+            {
+                float progress = (float)i / coverSamples;
+
+                double eased =
+                    VinylMotionMath.GetCoverEase(
+                        progress,
+                        _vinylMotionOpening);
+
+                double coverX =
+                    _coverStartX +
+                    (_coverTargetX - _coverStartX) * eased;
+
+                coverTranslation.InsertKeyFrame(
+                    progress,
+                    new Vector3((float)coverX, 0, 0));
+            }
+
+            double coverEndTime =
+                VinylMotionDuration * _coverStartProgress +
+                _coverMotionDuration;
+
+            _vinylCompletionTimer!.Interval =
+                TimeSpan.FromSeconds(
+                    Math.Max(VinylMotionDuration, coverEndTime));
+        }
+
+        _coverTranslationAnimation = coverTranslation;
+        AlbumCoverButton.StartAnimation(coverTranslation);
+        _vinylCompletionTimer!.Start();
+    }
+
+    private void EvaluateVinylMotionAtElapsed(
+        double elapsedSeconds,
+        out double vinylX,
+        out double vinylAngle,
+        out double coverX)
+    {
+        if (_vinylReverseBrakePhase)
+        {
+            if (elapsedSeconds < _vinylReverseBrakeDuration)
+            {
+                double u = Math.Clamp(
+                    elapsedSeconds / Math.Max(0.001, _vinylReverseBrakeDuration),
+                    0.0,
+                    1.0);
+
+                double displacementFactor =
+                    VinylMotionMath.GetReverseBrakeDisplacementFactor(u);
+
+                vinylX =
+                    _vinylReverseBrakeStartX +
+                    _vinylReverseBrakeStartVelocity *
+                    _vinylReverseBrakeDuration * displacementFactor;
+
+                coverX =
+                    _coverReverseBrakeStartX +
+                    _coverReverseBrakeStartVelocity *
+                    _vinylReverseBrakeDuration * displacementFactor;
+
+                vinylAngle =
+                    VinylMotionMath.GetRotationAngleForPosition(
+                        vinylX,
+                        VinylRollRadius);
+
+                return;
+            }
+
+            double brakeEndFactor =
+                VinylMotionMath.GetReverseBrakeDisplacementFactor(1.0);
+
+            double brakeEndX =
+                _vinylReverseBrakeStartX +
+                _vinylReverseBrakeStartVelocity *
+                _vinylReverseBrakeDuration * brakeEndFactor;
+
+            double brakeEndCoverX =
+                _coverReverseBrakeStartX +
+                _coverReverseBrakeStartVelocity *
+                _vinylReverseBrakeDuration * brakeEndFactor;
+
+            double brakeEndAngle =
+                VinylMotionMath.GetRotationAngleForPosition(
+                    brakeEndX,
+                    VinylRollRadius);
+
+            double returnProgress = Math.Clamp(
+                (elapsedSeconds - _vinylReverseBrakeDuration) /
+                VinylReverseReturnDuration,
+                0.0,
+                1.0);
+
+            double easedReturn =
+                VinylMotionMath.GetSmoothStep(returnProgress);
+
+            vinylX =
+                brakeEndX +
+                (_vinylTargetX - brakeEndX) * easedReturn;
+
+            vinylAngle =
+                brakeEndAngle +
+                (_vinylTargetAngle - brakeEndAngle) * easedReturn;
+
+            coverX =
+                brakeEndCoverX +
+                (_coverTargetX - brakeEndCoverX) * easedReturn;
+
+            return;
+        }
+
+        double rawProgress = Math.Clamp(
+            elapsedSeconds / Math.Max(0.001, _vinylMotionDuration),
+            0.0,
+            1.0);
+
+        double easedProgress =
+            VinylMotionMath.GetVinylEase(
+                rawProgress,
+                _vinylMotionOpening);
+
+        vinylX =
+            _vinylStartX +
+            (_vinylTargetX - _vinylStartX) * easedProgress;
+
+        vinylAngle =
+            _vinylStartAngle +
+            (_vinylTargetAngle - _vinylStartAngle) * easedProgress;
+
+        double coverElapsed =
+            elapsedSeconds -
+            VinylMotionDuration * _coverStartProgress;
+
+        double coverProgress = Math.Clamp(
+            coverElapsed / Math.Max(0.001, _coverMotionDuration),
+            0.0,
+            1.0);
+
+        double coverEased =
+            VinylMotionMath.GetCoverEase(
+                coverProgress,
+                _vinylMotionOpening);
+
+        coverX =
+            _coverStartX +
+            (_coverTargetX - _coverStartX) * coverEased;
+    }
+
+    private void GetCurrentVinylMotionValues(
+        DateTime now,
+        out double vinylX,
+        out double vinylAngle,
+        out double coverX)
+    {
+        if (!_vinylMotionRunning)
+        {
+            vinylX = _currentVinylX;
+            vinylAngle = _currentVinylAngle;
+            coverX = _currentCoverX;
+            return;
+        }
+
+        double elapsed = Math.Max(
+            0,
+            (now - _vinylMotionStartTime).TotalSeconds);
+
+        EvaluateVinylMotionAtElapsed(
+            elapsed,
+            out vinylX,
+            out vinylAngle,
+            out coverX);
     }
 
     private void GetCurrentVinylMotionVelocities(
+        DateTime now,
         out double vinylVelocity,
         out double coverVelocity)
     {
@@ -417,42 +761,63 @@ public sealed partial class MainWindow
 
         if (_vinylReverseBrakePhase)
         {
-            double u = Math.Clamp(
-                (DateTime.UtcNow - _vinylReverseBrakeStartTime).TotalSeconds /
-                Math.Max(0.001, _vinylReverseBrakeDuration),
+            double elapsed =
+                (now - _vinylReverseBrakeStartTime).TotalSeconds;
+
+            if (elapsed < _vinylReverseBrakeDuration)
+            {
+                double u = Math.Clamp(
+                    elapsed / Math.Max(0.001, _vinylReverseBrakeDuration),
+                    0.0,
+                    1.0);
+
+                double factor =
+                    VinylMotionMath.GetReverseBrakeVelocityFactor(u);
+
+                vinylVelocity = _vinylReverseBrakeStartVelocity * factor;
+                coverVelocity = _coverReverseBrakeStartVelocity * factor;
+                return;
+            }
+
+            double brakeEndFactor =
+                VinylMotionMath.GetReverseBrakeDisplacementFactor(1.0);
+
+            double brakeEndX =
+                _vinylReverseBrakeStartX +
+                _vinylReverseBrakeStartVelocity *
+                _vinylReverseBrakeDuration * brakeEndFactor;
+
+            double brakeEndCoverX =
+                _coverReverseBrakeStartX +
+                _coverReverseBrakeStartVelocity *
+                _vinylReverseBrakeDuration * brakeEndFactor;
+
+            double returnProgress = Math.Clamp(
+                (elapsed - _vinylReverseBrakeDuration) /
+                VinylReverseReturnDuration,
                 0.0,
                 1.0);
 
-            double factor =
-                VinylMotionMath.GetReverseBrakeVelocityFactor(u);
-
-            vinylVelocity = _vinylReverseBrakeStartVelocity * factor;
-            coverVelocity = _coverReverseBrakeStartVelocity * factor;
-            return;
-        }
-
-        double elapsed =
-            (DateTime.UtcNow - _vinylMotionStartTime).TotalSeconds;
-
-        double progress = Math.Clamp(
-            elapsed / Math.Max(0.001, _vinylMotionDuration),
-            0.0,
-            1.0);
-
-        if (_vinylReverseReturnPhase)
-        {
             double derivative =
-                VinylMotionMath.GetSmoothStepDerivative(progress) /
-                Math.Max(0.001, _vinylMotionDuration);
+                VinylMotionMath.GetSmoothStepDerivative(returnProgress) /
+                VinylReverseReturnDuration;
 
             vinylVelocity =
-                (_vinylTargetX - _vinylStartX) * derivative;
+                (_vinylTargetX - brakeEndX) * derivative;
 
             coverVelocity =
-                (_coverTargetX - _coverStartX) * derivative;
+                (_coverTargetX - brakeEndCoverX) * derivative;
 
             return;
         }
+
+        double elapsedMotion =
+            (now - _vinylMotionStartTime).TotalSeconds;
+
+        double progress = Math.Clamp(
+            elapsedMotion / Math.Max(0.001, _vinylMotionDuration),
+            0.0,
+            1.0);
 
         double vinylEaseDerivative =
             VinylMotionMath.GetVinylEaseDerivative(
@@ -465,7 +830,7 @@ public sealed partial class MainWindow
             Math.Max(0.001, _vinylMotionDuration);
 
         double coverElapsed =
-            (DateTime.UtcNow - _coverMotionStartTime).TotalSeconds;
+            (now - _coverMotionStartTime).TotalSeconds;
 
         double coverProgress = Math.Clamp(
             coverElapsed / Math.Max(0.001, _coverMotionDuration),
@@ -483,201 +848,52 @@ public sealed partial class MainWindow
             Math.Max(0.001, _coverMotionDuration);
     }
 
-    private void EnsureRenderingSubscription()
+    private void StopVinylMotion(bool updateCurrent = true)
     {
-        if (_renderingSubscribed)
-            return;
+        if (updateCurrent && _vinylMotionRunning)
+        {
+            GetCurrentVinylMotionValues(
+                DateTime.UtcNow,
+                out _currentVinylX,
+                out _currentVinylAngle,
+                out _currentCoverX);
+        }
 
-        BeginRenderingTimerResolution();
-        _renderingSubscribed = true;
-        CompositionTarget.Rendering += MainWindow_Rendering;
-    }
+        _vinylCompletionTimer?.Stop();
 
-    private void TryStopRenderingSubscription()
-    {
-        if (_vinylMotionRunning || _renderingScrollActive)
-            return;
+        if (_vinylTranslationAnimation != null)
+            VinylPanel.StopAnimation(_vinylTranslationAnimation);
 
-        if (!_renderingSubscribed)
-            return;
+        if (_vinylRotationAnimation != null)
+            VinylSurface.StopAnimation(_vinylRotationAnimation);
 
-        _renderingSubscribed = false;
-        CompositionTarget.Rendering -= MainWindow_Rendering;
-        EndRenderingTimerResolution();
-    }
+        if (_coverTranslationAnimation != null)
+            AlbumCoverButton.StopAnimation(_coverTranslationAnimation);
 
-    private void StopVinylMotion()
-    {
+        _vinylTranslationAnimation = null;
+        _vinylRotationAnimation = null;
+        _coverTranslationAnimation = null;
+
+        VinylPanel.Translation =
+            new Vector3((float)_currentVinylX, 0, 0);
+
+        VinylSurface.Rotation = (float)_currentVinylAngle;
+
+        AlbumCoverButton.Translation =
+            new Vector3((float)_currentCoverX, 0, 0);
+
         _vinylMotionRunning = false;
         _vinylReverseBrakePhase = false;
         _vinylReverseReturnPhase = false;
-        TryStopRenderingSubscription();
-    }
-
-    private void MainWindow_Rendering(
-        object? sender,
-        object args)
-    {
-        if (_vinylMotionRunning)
-            UpdateVinylMotionFrame();
-
-        if (_renderingScrollActive)
-            Scroll_Rendering();
-
-        VinylCenterRotation.Angle =
-            VinylRotation.Angle + VinylSpinRotation.Angle;
-
-        TryStopRenderingSubscription();
-    }
-
-    private void UpdateVinylMotionFrame()
-    {
-        if (!_vinylMotionRunning)
-            return;
-
-        if (_vinylReverseBrakePhase)
-        {
-            double brakeElapsed =
-                (DateTime.UtcNow - _vinylReverseBrakeStartTime).TotalSeconds;
-
-            double u = Math.Clamp(
-                brakeElapsed / _vinylReverseBrakeDuration,
-                0.0,
-                1.0);
-
-            double displacementFactor =
-                VinylMotionMath.GetReverseBrakeDisplacementFactor(u);
-
-            VinylTransform.X =
-                _vinylReverseBrakeStartX +
-                _vinylReverseBrakeStartVelocity *
-                _vinylReverseBrakeDuration * displacementFactor;
-
-            CoverTransform.X =
-                _coverReverseBrakeStartX +
-                _coverReverseBrakeStartVelocity *
-                _vinylReverseBrakeDuration * displacementFactor;
-
-            VinylRotation.Angle =
-                VinylMotionMath.GetRotationAngleForPosition(
-                    VinylTransform.X,
-                    VinylRollRadius);
-
-            if (u >= 1.0)
-            {
-                _vinylReverseBrakePhase = false;
-                _vinylReverseReturnPhase = true;
-                _vinylMotionStartTime = DateTime.UtcNow;
-                _vinylMotionDuration = VinylReverseReturnDuration;
-
-                _vinylStartX = VinylTransform.X;
-                _vinylStartAngle = VinylRotation.Angle;
-                _coverStartX = CoverTransform.X;
-
-                _vinylTargetX = _vinylMotionOpening
-                    ? 0
-                    : -VinylTravelDistance;
-
-                _vinylTargetAngle =
-                    VinylMotionMath.GetRotationAngleForPosition(
-                        _vinylTargetX,
-                        VinylRollRadius);
-
-                _coverTargetX = _vinylMotionOpening ? -65.0 : 0.0;
-            }
-
-            return;
-        }
-
-        if (_vinylReverseReturnPhase)
-        {
-            double returnElapsed =
-                (DateTime.UtcNow - _vinylMotionStartTime).TotalSeconds;
-
-            double p = Math.Clamp(
-                returnElapsed / _vinylMotionDuration,
-                0.0,
-                1.0);
-
-            double easedReturn = VinylMotionMath.GetSmoothStep(p);
-
-            VinylTransform.X =
-                _vinylStartX +
-                (_vinylTargetX - _vinylStartX) * easedReturn;
-
-            VinylRotation.Angle =
-                _vinylStartAngle +
-                (_vinylTargetAngle - _vinylStartAngle) * easedReturn;
-
-            CoverTransform.X =
-                _coverStartX +
-                (_coverTargetX - _coverStartX) * easedReturn;
-
-            if (p >= 1.0)
-            {
-                VinylTransform.X = _vinylTargetX;
-                VinylRotation.Angle = _vinylTargetAngle;
-                CoverTransform.X = _coverTargetX;
-                CompleteVinylMotion();
-            }
-
-            return;
-        }
-
-        double elapsed =
-            (DateTime.UtcNow - _vinylMotionStartTime).TotalSeconds;
-
-        double rawProgress = Math.Clamp(
-            elapsed / _vinylMotionDuration,
-            0.0,
-            1.0);
-
-        double easedProgress =
-            VinylMotionMath.GetVinylEase(
-                rawProgress,
-                _vinylMotionOpening);
-
-        VinylTransform.X =
-            _vinylStartX +
-            (_vinylTargetX - _vinylStartX) * easedProgress;
-
-        VinylRotation.Angle =
-            _vinylStartAngle +
-            (_vinylTargetAngle - _vinylStartAngle) * easedProgress;
-
-        double coverElapsed =
-            (DateTime.UtcNow - _coverMotionStartTime).TotalSeconds;
-
-        double coverProgress = Math.Clamp(
-            coverElapsed / Math.Max(0.001, _coverMotionDuration),
-            0.0,
-            1.0);
-
-        double coverEased =
-            VinylMotionMath.GetCoverEase(
-                coverProgress,
-                _vinylMotionOpening);
-
-        CoverTransform.X =
-            _coverStartX +
-            (_coverTargetX - _coverStartX) * coverEased;
-
-        if (rawProgress >= 1.0)
-        {
-            VinylTransform.X = _vinylTargetX;
-            VinylRotation.Angle = _vinylTargetAngle;
-        }
-
-        if (rawProgress >= 1.0 && coverProgress >= 1.0)
-        {
-            CoverTransform.X = _coverTargetX;
-            CompleteVinylMotion();
-        }
     }
 
     private void CompleteVinylMotion()
     {
-        StopVinylMotion();
+        _currentVinylX = _vinylTargetX;
+        _currentVinylAngle = _vinylTargetAngle;
+        _currentCoverX = _coverTargetX;
+
+        StopVinylMotion(updateCurrent: false);
 
         _isVinylAnimating = false;
         _isVinylOpen = _vinylMotionOpening;
@@ -690,4 +906,5 @@ public sealed partial class MainWindow
         }
     }
 
+}
 }
