@@ -3,7 +3,6 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using NAudio.Wave;
-using playerr;
 
 namespace playerr.Audio
 {
@@ -14,7 +13,7 @@ namespace playerr.Audio
     /// исходные аудиофайлы. Путь к файлу передаётся вызывающей стороной
     /// после разрешения TrackId через TrackRepository.
     /// </summary>
-    public sealed class AudioPlaybackService : IDisposable, IAsyncDisposable
+    public sealed class AudioPlaybackService : IAsyncDisposable
     {
         private readonly SemaphoreSlim _operationGate = new(1, 1);
 
@@ -139,16 +138,9 @@ namespace playerr.Audio
                     normalizedPath);
             }
 
-            ArtistNavigationDiagnostics.RecordAudioOperation(
-                "PlayAsync вызван",
-                $"file={Path.GetFileName(normalizedPath)}; state={State}; hasTrack={HasCurrentTrack}",
-                includeStackTrace: true);
 
             await _operationGate.WaitAsync(cancellationToken);
 
-            ArtistNavigationDiagnostics.RecordAudioOperation(
-                "PlayAsync получил operation gate",
-                $"state={State}; hasTrack={HasCurrentTrack}");
 
             try
             {
@@ -183,9 +175,6 @@ namespace playerr.Audio
                     newOutputDevice.Init(openedAudioFile);
                     newOutputDevice.Play();
 
-                    ArtistNavigationDiagnostics.RecordAudioOperation(
-                        "PlayAsync вызвал outputDevice.Play",
-                        $"state={newOutputDevice.PlaybackState}; file={Path.GetFileName(normalizedPath)}");
 
                     _audioFile = newAudioFile;
                     _outputDevice = newOutputDevice;
@@ -221,10 +210,6 @@ namespace playerr.Audio
         /// </summary>
         public async Task PauseAsync(Action? onFadeStarted = null)
         {
-            ArtistNavigationDiagnostics.RecordAudioOperation(
-                "PauseAsync вызван",
-                $"state={State}; hasTrack={HasCurrentTrack}",
-                includeStackTrace: true);
 
             await _operationGate.WaitAsync();
 
@@ -251,9 +236,6 @@ namespace playerr.Audio
 
                 _outputDevice.Pause();
 
-                ArtistNavigationDiagnostics.RecordAudioOperation(
-                    "PauseAsync: устройство поставлено на паузу",
-                    $"state={_outputDevice.PlaybackState}");
             }
             finally
             {
@@ -264,10 +246,6 @@ namespace playerr.Audio
 
         public async Task ResumeAsync(Action? onFadeStarted = null)
         {
-            ArtistNavigationDiagnostics.RecordAudioOperation(
-                "ResumeAsync вызван",
-                $"state={State}; hasTrack={HasCurrentTrack}",
-                includeStackTrace: true);
 
             await _operationGate.WaitAsync();
 
@@ -292,9 +270,6 @@ namespace playerr.Audio
                 ApplyEffectiveVolume(_audioFile);
                 _outputDevice.Play();
 
-                ArtistNavigationDiagnostics.RecordAudioOperation(
-                    "ResumeAsync: вызван outputDevice.Play",
-                    $"state={_outputDevice.PlaybackState}");
 
                 onFadeStarted?.Invoke();
 
@@ -319,10 +294,6 @@ namespace playerr.Audio
         /// </summary>
         public void RestartCurrentTrack()
         {
-            ArtistNavigationDiagnostics.RecordAudioOperation(
-                "RestartCurrentTrack вызван",
-                $"state={State}; hasTrack={HasCurrentTrack}",
-                includeStackTrace: true);
 
             ThrowIfDisposed();
 
@@ -347,10 +318,6 @@ namespace playerr.Audio
         /// </summary>
         public async Task StopAsync()
         {
-            ArtistNavigationDiagnostics.RecordAudioOperation(
-                "StopAsync вызван",
-                $"state={State}; hasTrack={HasCurrentTrack}; file={Path.GetFileName(_currentFilePath ?? string.Empty)}",
-                includeStackTrace: true);
 
             await _operationGate.WaitAsync();
 
@@ -360,9 +327,6 @@ namespace playerr.Audio
 
                 await ReleaseCurrentPlaybackAsync();
 
-                ArtistNavigationDiagnostics.RecordAudioOperation(
-                    "StopAsync завершил освобождение аудио",
-                    $"state={State}; hasTrack={HasCurrentTrack}");
             }
             finally
             {
@@ -377,10 +341,6 @@ namespace playerr.Audio
         /// </summary>
         public async ValueTask DisposeAsync()
         {
-            ArtistNavigationDiagnostics.RecordAudioOperation(
-                "DisposeAsync вызван",
-                $"state={State}; hasTrack={HasCurrentTrack}",
-                includeStackTrace: true);
 
             await _operationGate.WaitAsync().ConfigureAwait(false);
 
@@ -401,38 +361,8 @@ namespace playerr.Audio
         }
 
 
-        /// <summary>
-        /// Синхронное освобождение ресурсов для завершения приложения.
-        /// </summary>
-        public void Dispose()
-        {
-            ArtistNavigationDiagnostics.RecordAudioOperation(
-                "Dispose вызван",
-                $"state={State}; hasTrack={HasCurrentTrack}",
-                includeStackTrace: true);
-
-            _operationGate.Wait();
-
-            try
-            {
-                if (_disposed)
-                    return;
-
-                _disposed = true;
-                ReleaseCurrentPlayback();
-            }
-            finally
-            {
-                _operationGate.Release();
-            }
-        }
-
-
         private async Task ReleaseCurrentPlaybackAsync()
         {
-            ArtistNavigationDiagnostics.RecordAudioOperation(
-                "ReleaseCurrentPlaybackAsync: вход",
-                $"state={State}; hasTrack={HasCurrentTrack}; file={Path.GetFileName(_currentFilePath ?? string.Empty)}");
 
             WasapiPlayer? outputDevice = _outputDevice;
             AudioFileReader? audioFile = _audioFile;
@@ -468,38 +398,7 @@ namespace playerr.Audio
                 {
                     audioFile?.Dispose();
 
-                    ArtistNavigationDiagnostics.RecordAudioOperation(
-                        "ReleaseCurrentPlaybackAsync: выход",
-                        $"state={State}; hasTrack={HasCurrentTrack}");
                 }
-            }
-        }
-
-
-        private void ReleaseCurrentPlayback()
-        {
-            ArtistNavigationDiagnostics.RecordAudioOperation(
-                "ReleaseCurrentPlayback: вход",
-                $"state={State}; hasTrack={HasCurrentTrack}; file={Path.GetFileName(_currentFilePath ?? string.Empty)}");
-
-            WasapiPlayer? outputDevice = _outputDevice;
-            AudioFileReader? audioFile = _audioFile;
-
-            _outputDevice = null;
-            _audioFile = null;
-            _currentFilePath = null;
-
-            try
-            {
-                if (outputDevice != null)
-                {
-                    outputDevice.Stop();
-                    outputDevice.Dispose();
-                }
-            }
-            finally
-            {
-                audioFile?.Dispose();
             }
         }
 
