@@ -34,6 +34,8 @@ public sealed partial class MainWindow
             return;
         }
 
+        ApplyRoundedArtworkClip(image);
+
         try
         {
             BitmapImage? bitmap =

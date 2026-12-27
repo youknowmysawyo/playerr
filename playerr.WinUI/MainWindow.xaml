@@ -81,12 +81,7 @@
                     CornerRadius="11"
                     Background="#030405">
                     <Grid>
-                        <Grid.Clip>
-                            <RectangleGeometry
-                                Rect="0,0,460,460"
-                                RadiusX="11"
-                                RadiusY="11" />
-                        </Grid.Clip>
+                        
 
                         <Image
                             x:Name="AlbumCoverImage"
@@ -171,9 +166,7 @@
                 <TranslateTransform x:Name="VinylTransform" X="-900" />
             </Grid.RenderTransform>
 
-            <Grid.Clip>
-                <EllipseGeometry Center="750,750" RadiusX="750" RadiusY="750" />
-            </Grid.Clip>
+            
 
             <Grid
                 x:Name="VinylSurface"
@@ -262,12 +255,7 @@
                                         HorizontalAlignment="Left"
                                         VerticalAlignment="Center">
                                         <Grid>
-                                            <Grid.Clip>
-                                                <RectangleGeometry
-                                                    Rect="0,0,76,76"
-                                                    RadiusX="4"
-                                                    RadiusY="4" />
-                                            </Grid.Clip>
+                                            
 
                                             <Border>
                                                 <Border.Background>
@@ -392,9 +380,7 @@
                     Width="410"
                     Height="410"
                     IsHitTestVisible="False">
-                    <Grid.Clip>
-                        <EllipseGeometry Center="205,205" RadiusX="205" RadiusY="205" />
-                    </Grid.Clip>
+                    
                     <Image
                         x:Name="VinylCenterImage"
                         Stretch="UniformToFill"
