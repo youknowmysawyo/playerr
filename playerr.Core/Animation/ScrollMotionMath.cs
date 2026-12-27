@@ -20,9 +20,17 @@ namespace playerr.Animation
             return position + velocity * deltaTime;
         }
 
-        public static double GetExponentialResponseBlend(double deltaTime,double responseSeconds)
+        public static double ApplyExponentialResponse(
+            double currentValue,
+            double targetValue,
+            double deltaTime,
+            double responseSeconds)
         {
-            return 1.0 - Math.Exp(-deltaTime / responseSeconds);
+            double blend = 1.0 - Math.Exp(
+                -deltaTime / responseSeconds);
+
+            return currentValue +
+                   (targetValue - currentValue) * blend;
         }
 
         public static double ApplyExponentialFriction(double velocity,double friction,double deltaTime)

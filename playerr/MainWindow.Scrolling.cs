@@ -210,16 +210,12 @@ namespace playerr
 
             // Экспоненциальное приближение не зависит от частоты кадров:
             // смена направления и скорости не создаёт резких скачков.
-            double blend =
-                ScrollMotionMath.GetExponentialResponseBlend(
+            _scrollVelocity =
+                ScrollMotionMath.ApplyExponentialResponse(
+                    _scrollVelocity,
+                    _middleDragTargetVelocity,
                     deltaTime,
                     MiddleDragVelocityResponseSeconds);
-
-            _scrollVelocity =
-                ScrollMotionMath.IntegrateVelocity(
-                    _scrollVelocity,
-                    (_middleDragTargetVelocity - _scrollVelocity) * blend,
-                    1.0);
 
             _scrollVelocity = Math.Max(
                 -_middleDragMaximumVelocity,
