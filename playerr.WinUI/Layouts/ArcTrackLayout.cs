@@ -235,8 +235,10 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             string continuationCenterYText =
                 Math.Abs(continuationCenterY).ToString("R", CultureInfo.InvariantCulture);
 
+            string absoluteDistance = "Abs(position.Distance)";
+
             string continuationDistance =
-                "(position.Distance " +
+                "(" + absoluteDistance + " " +
                 (continuationCenterY < 0 ? "+ " : "- ") +
                 continuationCenterYText + ")";
 
@@ -287,8 +289,6 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             string remainingRadiusSquared =
                 "(" + continuationRadiusSquared + " - " +
                 continuationDistance + " * " + continuationDistance + ")";
-
-            string absoluteDistance = "Abs(position.Distance)";
 
             string horizontalDistanceExpression =
                 "(" + absoluteDistance + " <= " +
