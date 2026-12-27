@@ -2,6 +2,8 @@
     x:Class="playerr.WinUI.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
+    xmlns:library="using:playerr.Library"
     Title="playerr">
 
     <Grid x:Name="RootGrid" RequestedTheme="Dark">
@@ -13,49 +15,125 @@
             </LinearGradientBrush>
         </Grid.Background>
 
-        <Border
-            Width="520"
-            Padding="36"
-            HorizontalAlignment="Center"
-            VerticalAlignment="Center"
-            Background="#171719"
-            BorderBrush="#343438"
-            BorderThickness="1"
-            CornerRadius="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
 
-            <StackPanel Spacing="14">
+        <Grid Grid.Row="0" Margin="32,26,32,18">
+            <StackPanel Spacing="3">
                 <TextBlock
-                    Text="{Binding Title}"
-                    FontSize="36"
+                    Text="playerr"
+                    FontSize="32"
                     FontWeight="SemiBold"
-                    Foreground="#F2F2F2"
-                    HorizontalAlignment="Center" />
-
+                    Foreground="#F2F2F2" />
                 <TextBlock
-                    Text="{Binding Subtitle}"
-                    FontSize="15"
-                    Foreground="#A8A8AD"
-                    HorizontalAlignment="Center" />
-
-                <Border
-                    Height="1"
-                    Margin="0,10,0,4"
-                    Background="#343438" />
-
-                <TextBlock
-                    Text="Новый интерфейс на WinUI 3"
-                    FontSize="17"
-                    Foreground="#E0E0E0"
-                    HorizontalAlignment="Center" />
-
-                <TextBlock
-                    Text="Подключена общая модель Core. WPF не является зависимостью этого приложения."
-                    FontSize="13"
-                    Foreground="#96969C"
-                    TextWrapping="Wrap"
-                    TextAlignment="Center"
-                    HorizontalAlignment="Center" />
+                    Text="Музыкальная библиотека"
+                    FontSize="14"
+                    Foreground="#96969C" />
             </StackPanel>
+
+            <TextBlock
+                Grid.Column="1"
+                Text="{Binding TrackCountText}"
+                FontSize="14"
+                Foreground="#B6B6BC"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Center" />
+        </Grid>
+
+        <Border
+            Grid.Row="1"
+            Margin="32,0,32,14"
+            Padding="12,9"
+            Background="#1A1A1E"
+            BorderBrush="#303035"
+            BorderThickness="1"
+            CornerRadius="8">
+            <TextBlock
+                Text="{Binding LibraryStatus}"
+                FontSize="13"
+                Foreground="#B8B8BE"
+                TextTrimming="CharacterEllipsis" />
         </Border>
+
+        <ScrollViewer
+            Grid.Row="2"
+            Margin="24,0,24,20"
+            VerticalScrollBarVisibility="Auto"
+            HorizontalScrollBarVisibility="Disabled">
+
+            <muxc:ItemsRepeater
+                x:Name="TrackRepeater"
+                ItemsSource="{Binding Tracks}">
+
+                <muxc:ItemsRepeater.Layout>
+                    <muxc:StackLayout
+                        Orientation="Vertical"
+                        Spacing="5" />
+                </muxc:ItemsRepeater.Layout>
+
+                <muxc:ItemsRepeater.ItemTemplate>
+                    <DataTemplate x:DataType="library:LibraryItemData">
+                        <Border
+                            Margin="4,1"
+                            Padding="12,8"
+                            Background="#1D1D21"
+                            BorderBrush="#29292E"
+                            BorderThickness="1"
+                            CornerRadius="9">
+                            <Grid Height="58">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="48" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <Border
+                                    Width="46"
+                                    Height="46"
+                                    CornerRadius="6"
+                                    Background="#292930"
+                                    VerticalAlignment="Center">
+                                    <TextBlock
+                                        Text="♪"
+                                        FontSize="25"
+                                        Foreground="#B8B8C0"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center" />
+                                </Border>
+
+                                <StackPanel
+                                    Grid.Column="1"
+                                    Margin="14,0,12,0"
+                                    VerticalAlignment="Center"
+                                    Spacing="3">
+                                    <TextBlock
+                                        Text="{x:Bind Title, Mode=OneWay}"
+                                        FontSize="15"
+                                        FontWeight="Medium"
+                                        Foreground="#F0F0F2"
+                                        TextTrimming="CharacterEllipsis" />
+                                    <TextBlock
+                                        Text="{x:Bind Subtitle, Mode=OneWay}"
+                                        FontSize="12"
+                                        Foreground="#96969C"
+                                        TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+
+                                <Ellipse
+                                    Grid.Column="2"
+                                    Width="6"
+                                    Height="6"
+                                    Fill="{x:Bind IsActive, Mode=OneWay}"
+                                    VerticalAlignment="Center"
+                                    Opacity="0" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </muxc:ItemsRepeater.ItemTemplate>
+            </muxc:ItemsRepeater>
+        </ScrollViewer>
     </Grid>
 </Window>
