@@ -316,7 +316,6 @@ public sealed partial class MainWindow
 
         double value = Math.Clamp(e.NewValue, 0.0, 1.0);
         _audioPlaybackService.SetVolume((float)value);
-        SaveVolumeSetting(value);
     }
 
     private static string GetVolumeSettingsPath()
