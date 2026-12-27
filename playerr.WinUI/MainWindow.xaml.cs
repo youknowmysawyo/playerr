@@ -9,6 +9,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Windowing;
 using playerr.Library;
 using playerr.WinUI.Layouts;
 using Windows.Foundation;
@@ -76,6 +77,17 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
     public MainWindow()
     {
         InitializeComponent();
+
+        // Повторяем оконный режим WPF-версии:
+        // без системной рамки/заголовка, развёрнуто и с возможностью изменения размера.
+        OverlappedPresenter presenter = OverlappedPresenter.Create();
+        presenter.IsResizable = true;
+        presenter.SetBorderAndTitleBar(
+            hasBorder: false,
+            hasTitleBar: false);
+
+        AppWindow.SetPresenter(presenter);
+        presenter.Maximize();
 
         RootGrid.DataContext = this;
         TrackRepeater.Layout = _arcTrackLayout;
