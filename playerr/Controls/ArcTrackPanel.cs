@@ -595,7 +595,7 @@ namespace playerr.Controls
         }
 
 
-remove arc formulas        protected override Size ArrangeOverride(Size finalSize)
+        protected override Size ArrangeOverride(Size finalSize)
         {
             long diagnosticStart = VinylMotionDiagnostics.StartOperation();
 
