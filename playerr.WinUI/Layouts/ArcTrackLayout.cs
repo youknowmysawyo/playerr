@@ -31,8 +31,6 @@ public sealed class ArcTrackLayout : VirtualizingLayout
     private const double FadeEnd = 500.0;
     private const double CacheRows = 1.0;
 
-    private const float TrackSpacing = 100.0f;
-
     private sealed class RowAnimationState
     {
         public required CompositionPropertySet PositionProperties { get; init; }
@@ -318,7 +316,9 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             "EdgeOpacity",
             edgeOpacity);
 
-        Visual visual = ElementCompositionPreview.GetElementVisual(element);
+        ElementCompositionPreview.SetIsTranslationEnabled(
+            element,
+            true);
 
         ExpressionAnimation translation =
             compositor.CreateExpressionAnimation(
@@ -328,8 +328,8 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             "geometry",
             geometryProperties);
 
-        // Указываем целевые Composition-свойства явно.
-        visual.StartAnimation("Translation", translation);
+        translation.Target = "Translation";
+        element.StartAnimation(translation);
 
         ExpressionAnimation opacity =
             compositor.CreateExpressionAnimation(
@@ -339,7 +339,8 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             "position",
             positionProperties);
 
-        visual.StartAnimation("Opacity", opacity);
+        opacity.Target = "Opacity";
+        element.StartAnimation(opacity);
 
         _rowAnimations.Add(
             element,
