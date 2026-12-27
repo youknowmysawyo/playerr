@@ -42,6 +42,9 @@ public sealed partial class MainWindow
     private bool _vinylMotionOpening;
 
     private Compositor? _motionCompositor;
+    private Visual? _vinylSurfaceVisual;
+    private Visual? _vinylDiscVisual;
+    private Visual? _vinylCenterVisual;
     private bool _compositionMotionInitialized;
     private DispatcherQueueTimer? _vinylCompletionTimer;
     private Vector3KeyFrameAnimation? _vinylTranslationAnimation;
@@ -450,11 +453,24 @@ public sealed partial class MainWindow
         _motionCompositor = CompositionTarget.GetCompositorForCurrentThread();
         _arcTrackLayout.InitializeComposition();
 
-        VinylSurface.CenterPoint = new Vector3(750, 750, 0);
-        VinylDisc.CenterPoint = new Vector3(750, 750, 0);
-        VinylCenterButton.CenterPoint = new Vector3(205, 205, 0);
+        // Get each XAML element's Composition Visual before configuring
+        // transform properties. Do not mix UIElement.CenterPoint with
+        // ElementCompositionPreview.GetElementVisual for the same element.
+        _vinylSurfaceVisual =
+            ElementCompositionPreview.GetElementVisual(VinylSurface);
 
-        VinylSurface.Rotation = (float)_currentVinylAngle;
+        _vinylDiscVisual =
+            ElementCompositionPreview.GetElementVisual(VinylDisc);
+
+        _vinylCenterVisual =
+            ElementCompositionPreview.GetElementVisual(VinylCenterButton);
+
+        _vinylSurfaceVisual.CenterPoint = new Vector3(750, 750, 0);
+        _vinylDiscVisual.CenterPoint = new Vector3(750, 750, 0);
+        _vinylCenterVisual.CenterPoint = new Vector3(205, 205, 0);
+
+        _vinylSurfaceVisual.RotationAngleInDegrees =
+            (float)_currentVinylAngle;
 
         ExpressionAnimation discRotation =
             _motionCompositor.CreateExpressionAnimation("motion.SpinAngle");
@@ -463,8 +479,10 @@ public sealed partial class MainWindow
             "motion",
             _arcTrackLayout.MotionProperties);
 
-        discRotation.Target = "Rotation";
-        VinylDisc.StartAnimation(discRotation);
+        discRotation.Target = "RotationAngleInDegrees";
+        _vinylDiscVisual.StartAnimation(
+            "RotationAngleInDegrees",
+            discRotation);
 
         ExpressionAnimation centerRotation =
             _motionCompositor.CreateExpressionAnimation(
@@ -472,14 +490,16 @@ public sealed partial class MainWindow
 
         centerRotation.SetReferenceParameter(
             "surface",
-            ElementCompositionPreview.GetElementVisual(VinylSurface));
+            _vinylSurfaceVisual);
 
         centerRotation.SetReferenceParameter(
             "disc",
-            ElementCompositionPreview.GetElementVisual(VinylDisc));
+            _vinylDiscVisual);
 
-        centerRotation.Target = "Rotation";
-        VinylCenterButton.StartAnimation(centerRotation);
+        centerRotation.Target = "RotationAngleInDegrees";
+        _vinylCenterVisual.StartAnimation(
+            "RotationAngleInDegrees",
+            centerRotation);
 
         _compositionMotionInitialized = true;
     }
@@ -513,7 +533,7 @@ public sealed partial class MainWindow
         ScalarKeyFrameAnimation vinylRotation =
             _motionCompositor.CreateScalarKeyFrameAnimation();
 
-        vinylRotation.Target = "Rotation";
+        vinylRotation.Target = "RotationAngleInDegrees";
         vinylRotation.Duration = vinylDuration;
 
         for (int i = 0; i <= vinylSamples; i++)
@@ -540,7 +560,9 @@ public sealed partial class MainWindow
         _vinylRotationAnimation = vinylRotation;
 
         VinylPanel.StartAnimation(vinylTranslation);
-        VinylSurface.StartAnimation(vinylRotation);
+        _vinylSurfaceVisual!.StartAnimation(
+            "RotationAngleInDegrees",
+            vinylRotation);
 
         Vector3KeyFrameAnimation coverTranslation =
             _motionCompositor.CreateVector3KeyFrameAnimation();
@@ -872,7 +894,7 @@ public sealed partial class MainWindow
             VinylPanel.StopAnimation(_vinylTranslationAnimation);
 
         if (_vinylRotationAnimation != null)
-            VinylSurface.StopAnimation(_vinylRotationAnimation);
+            _vinylSurfaceVisual?.StopAnimation("RotationAngleInDegrees");
 
         if (_coverTranslationAnimation != null)
             AlbumCoverButton.StopAnimation(_coverTranslationAnimation);
@@ -884,7 +906,11 @@ public sealed partial class MainWindow
         VinylPanel.Translation =
             new Vector3((float)_currentVinylX, 0, 0);
 
-        VinylSurface.Rotation = (float)_currentVinylAngle;
+        if (_vinylSurfaceVisual != null)
+        {
+            _vinylSurfaceVisual.RotationAngleInDegrees =
+                (float)_currentVinylAngle;
+        }
 
         AlbumCoverButton.Translation =
             new Vector3((float)_currentCoverX, 0, 0);
