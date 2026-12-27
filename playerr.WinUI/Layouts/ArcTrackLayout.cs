@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -12,9 +11,9 @@ namespace playerr.WinUI.Layouts;
 
 /// <summary>
 /// Виртуализированная дуговая раскладка.
-/// Положение и прозрачность реализованных строк вычисляются композитором
-/// из общего ScrollOffset; UI layout обновляется только при изменении
-/// диапазона виртуализации.
+/// Положение и прозрачность реализованных строк обновляются через
+/// render-time Translation/Opacity; Measure/Arrange повторяется только
+/// при изменении диапазона виртуализации.
 /// </summary>
 public sealed class ArcTrackLayout : VirtualizingLayout
 {
@@ -106,8 +105,8 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             }
 
             // Measure нужен только когда скролл выходит за текущий
-            // виртуализированный диапазон. Внутри диапазона Composition
-            // перемещает строки без повторных Measure/Arrange.
+            // виртуализированный диапазон. Внутри диапазона render-time
+            // Translation перемещает строки без повторных Measure/Arrange.
             if (_realizedFirstIndex < 0 ||
                 _realizedLastIndex < 0 ||
                 firstIndex < _realizedFirstIndex ||
@@ -180,8 +179,6 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
         if (firstIndex < 0 || lastIndex < firstIndex)
             return new Size(1500.0, 1500.0);
-
-        var itemSize = new Size(ItemWidth, ItemHeight);
 
         for (int index = firstIndex; index <= lastIndex; index++)
         {
