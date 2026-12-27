@@ -1,3 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
 <Window
     x:Class="playerr.WinUI.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -11,13 +12,14 @@
         RequestedTheme="Dark"
         PointerMoved="RootGrid_PointerMoved"
         PointerExited="RootGrid_PointerExited"
+        PointerPressed="RootGrid_PointerPressed"
         Loaded="RootGrid_Loaded">
 
         <Grid.Background>
             <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                <GradientStop Color="#242426" Offset="0.0" />
+                <GradientStop Color="#242426" Offset="0" />
                 <GradientStop Color="#171719" Offset="0.5" />
-                <GradientStop Color="#101012" Offset="1.0" />
+                <GradientStop Color="#101012" Offset="1" />
             </LinearGradientBrush>
         </Grid.Background>
 
@@ -30,12 +32,13 @@
             Fill="#171D2A"
             Opacity="0.12" />
 
-        <!-- Главный экран: обложка, название композиции и исполнитель. -->
+        <!-- Исходный главный экран WPF: обложка 460×460 и подписи. -->
         <Grid
             x:Name="CoverAndArtistPanel"
             HorizontalAlignment="Left"
             VerticalAlignment="Center"
-            Margin="180,0,0,0">
+            Margin="180,0,0,0"
+            Canvas.ZIndex="1">
 
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="490" />
@@ -48,11 +51,10 @@
                 Width="460"
                 Height="460"
                 Padding="0"
-                HorizontalAlignment="Left"
-                VerticalAlignment="Center"
-                Background="#030405"
-                BorderBrush="#030405"
+                Background="Transparent"
                 BorderThickness="0"
+                HorizontalContentAlignment="Stretch"
+                VerticalContentAlignment="Stretch"
                 Click="MainCoverButton_Click"
                 RenderTransformOrigin="0.5,0.5">
 
@@ -68,38 +70,53 @@
                     </TransformGroup>
                 </Button.RenderTransform>
 
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <ContentPresenter />
+                    </ControlTemplate>
+                </Button.Template>
+
                 <Border
                     Width="460"
                     Height="460"
                     CornerRadius="11"
                     Background="#030405">
-                    <Grid Width="460" Height="460" CornerRadius="11">
-                    <Image
-                        x:Name="AlbumCoverImage"
-                        Stretch="UniformToFill"
-                        Visibility="Collapsed"
-                        IsHitTestVisible="False" />
+                    <Grid>
+                        <Grid.Clip>
+                            <RectangleGeometry
+                                Rect="0,0,460,460"
+                                RadiusX="11"
+                                RadiusY="11" />
+                        </Grid.Clip>
 
-                    <TextBlock
-                        Text="playerr"
-                        FontFamily="Bahnschrift"
-                        FontSize="44"
-                        FontWeight="SemiBold"
-                        CharacterSpacing="-30"
-                        Opacity="0.96"
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center">
-                        <TextBlock.Foreground>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                <GradientStop Color="#68717C" Offset="0" />
-                                <GradientStop Color="#F4F6F8" Offset="0.19" />
-                                <GradientStop Color="#AAB2BC" Offset="0.43" />
-                                <GradientStop Color="#F8FAFC" Offset="0.56" />
-                                <GradientStop Color="#626B76" Offset="0.82" />
-                                <GradientStop Color="#DDE1E6" Offset="1" />
-                            </LinearGradientBrush>
-                        </TextBlock.Foreground>
-                    </TextBlock>
+                        <Image
+                            x:Name="AlbumCoverImage"
+                            Stretch="UniformToFill"
+                            Visibility="Collapsed"
+                            IsHitTestVisible="False" />
+
+                        <TextBlock
+                            x:Name="AlbumCoverPlaceholder"
+                            Text="playerr"
+                            FontFamily="Bahnschrift"
+                            FontSize="44"
+                            FontWeight="SemiBold"
+                            FontStretch="Condensed"
+                            Opacity="0.96"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            IsHitTestVisible="False">
+                            <TextBlock.Foreground>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                    <GradientStop Color="#68717C" Offset="0" />
+                                    <GradientStop Color="#F4F6F8" Offset="0.19" />
+                                    <GradientStop Color="#AAB2BC" Offset="0.43" />
+                                    <GradientStop Color="#F8FAFC" Offset="0.56" />
+                                    <GradientStop Color="#626B76" Offset="0.82" />
+                                    <GradientStop Color="#DDE1E6" Offset="1" />
+                                </LinearGradientBrush>
+                            </TextBlock.Foreground>
+                        </TextBlock>
                     </Grid>
                 </Border>
             </Button>
@@ -109,27 +126,35 @@
                 Height="460"
                 VerticalAlignment="Center"
                 Margin="30,0,0,0">
-                <StackPanel VerticalAlignment="Bottom" Spacing="8">
+                <StackPanel VerticalAlignment="Bottom">
                     <TextBlock
+                        x:Name="CurrentTrackTitleText"
                         Text="{Binding CurrentTrackTitle}"
                         FontSize="38"
                         FontWeight="Light"
                         Foreground="#F1F1F1"
-                        TextTrimming="CharacterEllipsis"
-                        MaxWidth="640" />
+                        Margin="0,0,0,8"
+                        MaxWidth="640"
+                        TextTrimming="CharacterEllipsis" />
 
-                    <TextBlock
-                        Text="{Binding CurrentTrackArtist}"
-                        FontSize="25"
-                        FontWeight="Light"
-                        Foreground="#858589"
-                        TextTrimming="CharacterEllipsis"
-                        MaxWidth="640" />
+                    <Border
+                        Background="Transparent"
+                        CornerRadius="8"
+                        Padding="4">
+                        <TextBlock
+                            x:Name="CurrentTrackArtistText"
+                            Text="{Binding CurrentTrackArtist}"
+                            FontSize="25"
+                            FontWeight="Light"
+                            Foreground="#858589"
+                            MaxWidth="640"
+                            TextTrimming="CharacterEllipsis" />
+                    </Border>
                 </StackPanel>
             </Grid>
         </Grid>
 
-        <!-- Пластинка скрыта слева и выезжает по исходной траектории. -->
+        <!-- Геометрия пластинки, клип и размеры повторяют WPF-версию. -->
         <Grid
             x:Name="VinylPanel"
             Width="1500"
@@ -137,6 +162,7 @@
             Margin="-850,0,0,0"
             HorizontalAlignment="Left"
             VerticalAlignment="Center"
+            Canvas.ZIndex="10"
             PointerWheelChanged="VinylPanel_PointerWheelChanged"
             PointerPressed="VinylPanel_PointerPressed"
             PointerMoved="VinylPanel_PointerMoved"
@@ -144,29 +170,28 @@
             PointerCaptureLost="VinylPanel_PointerCaptureLost">
 
             <Grid.RenderTransform>
-                <TranslateTransform
-                    x:Name="VinylTransform"
-                    X="-900" />
+                <TranslateTransform x:Name="VinylTransform" X="-900" />
             </Grid.RenderTransform>
 
+            <Grid.Clip>
+                <EllipseGeometry Center="750,750" RadiusX="750" RadiusY="750" />
+            </Grid.Clip>
 
             <Grid
                 x:Name="VinylSurface"
                 RenderTransformOrigin="0.5,0.5">
 
                 <Grid.RenderTransform>
-                    <RotateTransform
-                        x:Name="VinylRotation"
-                        Angle="0" />
+                    <RotateTransform x:Name="VinylRotation" Angle="0" />
                 </Grid.RenderTransform>
 
                 <Grid
                     x:Name="VinylDisc"
+                    Canvas.ZIndex="0"
                     RenderTransformOrigin="0.5,0.5">
+
                     <Grid.RenderTransform>
-                        <RotateTransform
-                            x:Name="VinylSpinRotation"
-                            Angle="0" />
+                        <RotateTransform x:Name="VinylSpinRotation" Angle="0" />
                     </Grid.RenderTransform>
 
                     <Ellipse>
@@ -207,13 +232,24 @@
                             <Button
                                 Width="470"
                                 Height="96"
-                                Padding="4"
-                                HorizontalContentAlignment="Stretch"
-                                VerticalContentAlignment="Center"
+                                Padding="0"
                                 Background="Transparent"
                                 BorderThickness="0"
-                                IsEnabled="{x:Bind IsActive}"
+                                HorizontalContentAlignment="Stretch"
+                                VerticalContentAlignment="Center"
+                                IsEnabled="{x:Bind IsActive, Mode=OneWay}"
                                 Click="TrackItemButton_Click">
+
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border
+                                            Background="{TemplateBinding Background}"
+                                            CornerRadius="8"
+                                            Padding="4">
+                                            <ContentPresenter />
+                                        </Border>
+                                    </ControlTemplate>
+                                </Button.Template>
 
                                 <Grid Width="462" Height="88">
                                     <Grid.ColumnDefinitions>
@@ -227,41 +263,72 @@
                                         Height="76"
                                         CornerRadius="4"
                                         HorizontalAlignment="Left"
-                                        VerticalAlignment="Center"
-                                        >
-                                        <Border.Background>
-                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                                <GradientStop Color="#52647D" Offset="0" />
-                                                <GradientStop Color="#28303D" Offset="0.5" />
-                                                <GradientStop Color="#A34B3D" Offset="1" />
-                                            </LinearGradientBrush>
-                                        </Border.Background>
-                                        <TextBlock
-                                            Text="♪"
-                                            FontSize="36"
-                                            Foreground="#DADADA"
-                                            HorizontalAlignment="Center"
-                                            VerticalAlignment="Center" />
+                                        VerticalAlignment="Center">
+                                        <Grid>
+                                            <Grid.Clip>
+                                                <RectangleGeometry
+                                                    Rect="0,0,76,76"
+                                                    RadiusX="4"
+                                                    RadiusY="4" />
+                                            </Grid.Clip>
+
+                                            <Border>
+                                                <Border.Background>
+                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                        <GradientStop Color="#52647D" Offset="0" />
+                                                        <GradientStop Color="#28303D" Offset="0.5" />
+                                                        <GradientStop Color="#A34B3D" Offset="1" />
+                                                    </LinearGradientBrush>
+                                                </Border.Background>
+                                            </Border>
+
+                                            <TextBlock
+                                                Text="♪"
+                                                FontSize="36"
+                                                Foreground="#DADADA"
+                                                HorizontalAlignment="Center"
+                                                VerticalAlignment="Center"
+                                                IsHitTestVisible="False" />
+
+                                            <Image
+                                                Stretch="UniformToFill"
+                                                IsHitTestVisible="False"
+                                                Loaded="TrackArtworkImage_Loaded" />
+                                        </Grid>
                                     </Border>
 
                                     <StackPanel
                                         Grid.Column="1"
                                         Width="350"
                                         Margin="10,0,0,0"
+                                        HorizontalAlignment="Left"
                                         VerticalAlignment="Center"
-                                        Spacing="4">
-                                        <TextBlock
-                                            Text="{x:Bind Title, Mode=OneWay}"
-                                            FontSize="27"
-                                            FontWeight="Light"
-                                            Foreground="#EEEEEE"
-                                            TextWrapping="NoWrap"
-                                            TextTrimming="None" />
+                                        Spacing="0">
+
+                                        <Canvas
+                                            Width="350"
+                                            Height="34"
+                                            HorizontalAlignment="Left"
+                                            Clip="False">
+                                            <TextBlock
+                                                Canvas.Left="0"
+                                                Canvas.Top="0"
+                                                Text="{x:Bind Title, Mode=OneWay}"
+                                                FontSize="27"
+                                                FontWeight="Light"
+                                                Foreground="#EEEEEE"
+                                                TextWrapping="NoWrap"
+                                                TextTrimming="None" />
+                                        </Canvas>
+
                                         <TextBlock
                                             Text="{x:Bind Subtitle, Mode=OneWay}"
                                             FontSize="17"
                                             Foreground="#858589"
-                                            TextTrimming="CharacterEllipsis" />
+                                            Margin="0,4,0,0"
+                                            HorizontalAlignment="Left"
+                                            TextTrimming="CharacterEllipsis"
+                                            MaxWidth="350" />
                                     </StackPanel>
                                 </Grid>
                             </Button>
@@ -270,7 +337,7 @@
                 </muxc:ItemsRepeater>
             </Grid>
 
-            <!-- Центральная этикетка вращается вместе с пластинкой. -->
+            <!-- Центральная этикетка содержит ту же обложку, что и главный экран. -->
             <Button
                 x:Name="VinylCenterButton"
                 Width="410"
@@ -280,217 +347,367 @@
                 VerticalAlignment="Center"
                 Background="Transparent"
                 BorderThickness="0"
-                Click="VinylCenterButton_Click">
+                Click="VinylCenterButton_Click"
+                RenderTransformOrigin="0.5,0.5">
 
                 <Button.RenderTransform>
-                    <RotateTransform
-                        x:Name="VinylCenterRotation"
-                        Angle="0" />
+                    <RotateTransform x:Name="VinylCenterRotation" Angle="0" />
                 </Button.RenderTransform>
 
-                <Grid Width="410" Height="410">                    <Ellipse>
-                        <Ellipse.Fill>
-                            <RadialGradientBrush>
-                                <GradientStop Color="#A34B3D" Offset="0" />
-                                <GradientStop Color="#52647D" Offset="0.72" />
-                                <GradientStop Color="#25252B" Offset="1" />
-                            </RadialGradientBrush>
-                        </Ellipse.Fill>
-                    </Ellipse>
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Ellipse>
+                                <Ellipse.Fill>
+                                    <RadialGradientBrush>
+                                        <GradientStop Color="#A34B3D" Offset="0" />
+                                        <GradientStop Color="#52647D" Offset="0.72" />
+                                        <GradientStop Color="#25252B" Offset="1" />
+                                    </RadialGradientBrush>
+                                </Ellipse.Fill>
+                            </Ellipse>
 
-                    <Ellipse
-                        Margin="12"
-                        Stroke="#D5D5D5"
-                        StrokeThickness="1"
-                        Opacity="0.24"
-                        IsHitTestVisible="False" />
+                            <ContentPresenter
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center" />
 
-                    <TextBlock
-                        Text="playerr"
-                        FontFamily="Bahnschrift"
-                        FontSize="31"
-                        FontWeight="SemiBold"
-                        Foreground="#E4E7EB"
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center" />
+                            <Ellipse
+                                Margin="12"
+                                Stroke="#D5D5D5"
+                                StrokeThickness="1"
+                                Opacity="0.24"
+                                IsHitTestVisible="False" />
 
-                    <Ellipse
-                        Width="20"
-                        Height="20"
-                        Fill="#111114"
-                        Stroke="#77777D"
-                        StrokeThickness="1"
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center"
-                        IsHitTestVisible="False" />
+                            <Ellipse
+                                Width="20"
+                                Height="20"
+                                Fill="#111114"
+                                Stroke="#77777D"
+                                StrokeThickness="1"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                IsHitTestVisible="False" />
+                        </Grid>
+                    </ControlTemplate>
+                </Button.Template>
+
+                <Grid
+                    Width="410"
+                    Height="410"
+                    IsHitTestVisible="False">
+                    <Grid.Clip>
+                        <EllipseGeometry Center="205,205" RadiusX="205" RadiusY="205" />
+                    </Grid.Clip>
+                    <Image
+                        x:Name="VinylCenterImage"
+                        Stretch="UniformToFill"
+                        Visibility="Collapsed" />
                 </Grid>
             </Button>
         </Grid>
 
-        <!-- Кнопки управления воспроизведением. -->
-        <Border
-            HorizontalAlignment="Center"
-            VerticalAlignment="Bottom"
-            Margin="0,0,0,26"
-            Padding="22,12"
-            Background="#242428"
-            BorderBrush="#414149"
-            BorderThickness="1"
-            CornerRadius="24">
-
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="470" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="140" />
-                </Grid.ColumnDefinitions>
-
-                <Button
-                    Grid.Row="0"
-                    Grid.Column="0"
-                    Width="42"
-                    Height="36"
-                    Margin="0,0,8,0"
-                    Content="|◀"
-                    FontSize="18"
-                    Background="Transparent"
-                    Foreground="#E8E8EC"
-                    BorderThickness="0"
-                    Click="PreviousButton_Click" />
-
-                <Button
-                    x:Name="PlayPauseButton"
-                    Grid.Row="0"
-                    Grid.Column="1"
-                    Width="44"
-                    Height="36"
-                    Margin="0,0,8,0"
-                    Content="▶"
-                    FontSize="20"
-                    Background="#414149"
-                    Foreground="#FFFFFF"
-                    BorderThickness="0"
-                    Click="PlayPauseButton_Click" />
-
-                <Button
-                    Grid.Row="0"
-                    Grid.Column="2"
-                    Width="42"
-                    Height="36"
-                    Margin="0,0,16,0"
-                    Content="▶|"
-                    FontSize="18"
-                    Background="Transparent"
-                    Foreground="#E8E8EC"
-                    BorderThickness="0"
-                    Click="NextButton_Click" />
-
-                <TextBlock
-                    x:Name="ElapsedTimeText"
-                    Grid.Row="0"
-                    Grid.Column="3"
-                    Text="0:00"
-                    FontSize="11"
-                    Foreground="#A8A8AD"
-                    VerticalAlignment="Center"
-                    Margin="0,0,0,2" />
-
-                <Slider
-                    x:Name="PlaybackPositionSlider"
-                    Grid.Row="1"
-                    Grid.Column="3"
-                    Minimum="0"
-                    Maximum="1"
-                    Value="0"
-                    Margin="0,-4,0,0"
-                    PointerPressed="PlaybackPositionSlider_PointerPressed"
-                    PointerReleased="PlaybackPositionSlider_PointerReleased" />
-
-                <TextBlock
-                    x:Name="DurationTimeText"
-                    Grid.Row="0"
-                    Grid.Column="4"
-                    Text="0:00"
-                    FontSize="11"
-                    Foreground="#A8A8AD"
-                    VerticalAlignment="Center"
-                    Margin="10,0,16,2" />
-
-                <Slider
-                    x:Name="VolumeSlider"
-                    Grid.Row="1"
-                    Grid.Column="5"
-                    Minimum="0"
-                    Maximum="1"
-                    Value="1"
-                    Margin="0,-4,0,0"
-                    ValueChanged="VolumeSlider_ValueChanged" />
-            </Grid>
-        </Border>
-
+        <!-- Поисковая панель сохранена в исходных размерах и скрытом состоянии. -->
         <Grid
+            x:Name="SearchPanel"
+            Width="460"
+            Height="58"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Top"
+            Margin="0,24,0,0"
+            Canvas.ZIndex="200"
+            Opacity="0"
+            Visibility="Collapsed"
+            IsHitTestVisible="False"
+            RenderTransformOrigin="0.5,0">
+
+            <Grid.RenderTransform>
+                <TransformGroup>
+                    <ScaleTransform x:Name="SearchPanelScaleTransform" ScaleX="0.72" ScaleY="0.70" />
+                    <TranslateTransform x:Name="SearchPanelTranslateTransform" Y="-78" />
+                </TransformGroup>
+            </Grid.RenderTransform>
+
+            <Border
+                CornerRadius="29"
+                Background="#29292F"
+                BorderBrush="#45454D"
+                BorderThickness="1"
+                Padding="20,0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="34" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <Grid
+                        Grid.Column="0"
+                        Width="25"
+                        Height="25"
+                        VerticalAlignment="Center"
+                        HorizontalAlignment="Left">
+                        <Grid.RenderTransform>
+                            <ScaleTransform ScaleX="-1" CenterX="12.5" CenterY="12.5" />
+                        </Grid.RenderTransform>
+                        <Ellipse
+                            Width="15"
+                            Height="15"
+                            Stroke="#BFC0C8"
+                            StrokeThickness="1.7"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Top"
+                            Margin="1,1,0,0" />
+                        <Line
+                            X1="13"
+                            Y1="13"
+                            X2="22"
+                            Y2="22"
+                            Stroke="#BFC0C8"
+                            StrokeThickness="1.7" />
+                    </Grid>
+
+                    <Grid Grid.Column="1">
+                        <TextBox
+                            x:Name="SearchTextBox"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Padding="0"
+                            Foreground="#F0F0F2"
+                            FontSize="19"
+                            FontWeight="Light"
+                            VerticalContentAlignment="Center"
+                            HorizontalContentAlignment="Stretch" />
+                        <TextBlock
+                            x:Name="SearchPlaceholder"
+                            Text="Search tracks, albums or artists"
+                            Foreground="#85858D"
+                            FontSize="17"
+                            FontWeight="Light"
+                            VerticalAlignment="Center"
+                            IsHitTestVisible="False" />
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- Верхние круглые кнопки скрыты так же, как в WPF до наведения. -->
+        <Grid
+            x:Name="WindowMenuHost"
+            Width="124"
+            Height="190"
             HorizontalAlignment="Right"
             VerticalAlignment="Top"
-            Margin="0,22,28,0">
+            Margin="0,24,32,0"
+            Canvas.ZIndex="100"
+            Background="Transparent">
+
+            <Grid.RowDefinitions>
+                <RowDefinition Height="58" />
+                <RowDefinition Height="8" />
+                <RowDefinition Height="58" />
+                <RowDefinition Height="8" />
+                <RowDefinition Height="58" />
+            </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="58" />
-                <ColumnDefinition Width="10" />
+                <ColumnDefinition Width="8" />
                 <ColumnDefinition Width="58" />
             </Grid.ColumnDefinitions>
 
-            <Button
+            <Border
+                x:Name="InfoIconButton"
+                Grid.Row="0"
                 Grid.Column="0"
                 Width="58"
                 Height="58"
-                Content="i"
-                FontSize="24"
+                CornerRadius="29"
                 Background="#29292F"
-                Foreground="#E8E8EC"
                 BorderBrush="#45454D"
                 BorderThickness="1"
-                Click="LibraryButton_Click"
-                ToolTipService.ToolTip="Открыть библиотеку" />
+                Opacity="0"
+                IsHitTestVisible="False">
+                <TextBlock
+                    Text="i"
+                    FontSize="25"
+                    FontWeight="Light"
+                    Foreground="#E8E8EC"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center" />
+            </Border>
 
-            <Button
+            <Border
+                x:Name="WindowMenuIconButton"
+                Grid.Row="0"
                 Grid.Column="2"
                 Width="58"
                 Height="58"
-                Content="×"
-                FontSize="28"
+                CornerRadius="29"
                 Background="#29292F"
-                Foreground="#E8E8EC"
                 BorderBrush="#45454D"
                 BorderThickness="1"
-                Click="CloseButton_Click"
-                ToolTipService.ToolTip="Закрыть playerr" />
+                Opacity="0"
+                IsHitTestVisible="False">
+                <Grid Width="24" Height="22" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Border Grid.Row="0" Width="23" Height="2" CornerRadius="1" Background="#E8E8EC" />
+                    <Border Grid.Row="1" Width="23" Height="2" CornerRadius="1" Background="#E8E8EC" />
+                    <Border Grid.Row="2" Width="23" Height="2" CornerRadius="1" Background="#E8E8EC" />
+                </Grid>
+            </Border>
+
+            <Border
+                x:Name="WindowMenuDropDown"
+                Grid.Row="2"
+                Grid.Column="2"
+                Width="58"
+                Height="58"
+                CornerRadius="29"
+                Background="#29292F"
+                BorderBrush="#45454D"
+                BorderThickness="1"
+                Visibility="Collapsed"
+                Opacity="0"
+                IsHitTestVisible="False">
+                <TextBlock
+                    Text="×"
+                    FontSize="28"
+                    Foreground="#E8E8EC"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center" />
+            </Border>
+
+            <Border
+                x:Name="SyncIconButton"
+                Grid.Row="4"
+                Grid.Column="2"
+                Width="58"
+                Height="58"
+                CornerRadius="29"
+                Background="#29292F"
+                BorderBrush="#45454D"
+                BorderThickness="1"
+                Visibility="Collapsed"
+                Opacity="0"
+                IsHitTestVisible="False">
+                <TextBlock
+                    Text="▱"
+                    FontSize="26"
+                    Foreground="#E8E8EC"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center" />
+            </Border>
         </Grid>
 
-        <TextBlock
-            Text="{Binding LibraryStatus}"
-            HorizontalAlignment="Left"
-            VerticalAlignment="Bottom"
-            Margin="30,0,0,14"
-            FontSize="11"
-            Foreground="#77777F"
-            MaxWidth="420"
-            TextTrimming="CharacterEllipsis"
-            IsHitTestVisible="False" />
+        <!-- Панель синхронизации: пока скрыта, её WPF-логику перенесём отдельно. -->
+        <Border
+            x:Name="SyncPopupPanel"
+            Width="340"
+            Padding="16"
+            HorizontalAlignment="Right"
+            VerticalAlignment="Top"
+            Margin="0,84,172,0"
+            CornerRadius="18"
+            Background="#29292F"
+            BorderBrush="#45454D"
+            BorderThickness="1"
+            Visibility="Collapsed"
+            Opacity="0"
+            IsHitTestVisible="False">
+            <StackPanel Spacing="8">
+                <TextBlock Text="Синхронизация" Foreground="#F0F0F2" FontSize="17" />
+                <TextBlock x:Name="SyncRootPathText" Foreground="#C5C5CC" FontSize="11" TextWrapping="Wrap" />
+                <TextBlock x:Name="SyncStatusText" Text="Ожидание проверки" Foreground="#F0F0F2" FontSize="14" />
+                <ProgressBar x:Name="SyncProgressBar" Height="5" Minimum="0" Maximum="100" Value="0" Visibility="Collapsed" />
+                <TextBlock x:Name="SyncProgressText" Foreground="#B7B7C0" FontSize="10" Visibility="Collapsed" />
+                <TextBlock x:Name="SyncCurrentFileText" Foreground="#92929B" FontSize="10" TextWrapping="Wrap" Visibility="Collapsed" />
+                <TextBlock x:Name="SyncErrorText" Foreground="#F0A6A6" FontSize="10" TextWrapping="Wrap" Visibility="Collapsed" />
+            </StackPanel>
+        </Border>
 
-        <TextBlock
-            Text="{Binding TrackCountText}"
+        <Border
+            x:Name="SyncToastPanel"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Bottom"
+            Margin="0,0,0,34"
+            Padding="18,12"
+            CornerRadius="16"
+            Background="#29292F"
+            BorderBrush="#45454D"
+            BorderThickness="1"
+            Opacity="0"
+            Visibility="Collapsed"
+            IsHitTestVisible="False"
+            Canvas.ZIndex="500">
+            <TextBlock x:Name="SyncToastText" Foreground="#F0F0F2" FontSize="12" />
+        </Border>
+
+        <!-- Стеклянный регулятор громкости из исходного WPF-интерфейса. -->
+        <Border
+            x:Name="VolumeGlassPanel"
+            Width="220"
+            Height="42"
             HorizontalAlignment="Right"
             VerticalAlignment="Bottom"
-            Margin="0,0,30,14"
-            FontSize="11"
-            Foreground="#77777F"
-            IsHitTestVisible="False" />
+            Margin="0,0,24,26"
+            Canvas.ZIndex="350"
+            CornerRadius="18"
+            Background="#29292F"
+            BorderBrush="#45454D"
+            BorderThickness="1"
+            Padding="14,0"
+            Opacity="0"
+            IsHitTestVisible="False"
+            RenderTransformOrigin="1,1">
+
+            <Border.RenderTransform>
+                <ScaleTransform x:Name="VolumePanelScaleTransform" ScaleX="0.97" ScaleY="0.97" />
+            </Border.RenderTransform>
+
+            <Slider
+                x:Name="VolumeSlider"
+                Minimum="0"
+                Maximum="1"
+                Value="1"
+                SmallChange="0.01"
+                LargeChange="0.08"
+                Foreground="#E5E5EA"
+                Background="#666671"
+                VerticalAlignment="Center"
+                ValueChanged="VolumeSlider_ValueChanged" />
+        </Border>
+
+        <!-- Неприметная полоса позиции, появляется только у нижнего края окна. -->
+        <Grid
+            x:Name="PlaybackTimelineHitArea"
+            Height="12"
+            HorizontalAlignment="Stretch"
+            VerticalAlignment="Bottom"
+            Canvas.ZIndex="300"
+            Background="Transparent"
+            Opacity="0"
+            IsHitTestVisible="False"
+            PointerPressed="PlaybackTimelineHitArea_PointerPressed"
+            PointerMoved="PlaybackTimelineHitArea_PointerMoved"
+            PointerReleased="PlaybackTimelineHitArea_PointerReleased">
+
+            <Grid
+                x:Name="PlaybackTimelineTrack"
+                Height="2"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Bottom"
+                Clip="True"
+                IsHitTestVisible="False">
+                <Border Background="#5B5B65" Opacity="0.50" />
+                <Border
+                    x:Name="PlaybackTimelineProgress"
+                    Width="0"
+                    HorizontalAlignment="Left"
+                    Background="#A34B3D" />
+            </Grid>
+        </Grid>
+
     </Grid>
 </Window>

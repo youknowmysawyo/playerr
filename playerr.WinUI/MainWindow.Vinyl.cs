@@ -92,8 +92,7 @@ public sealed partial class MainWindow
         object sender,
         PointerRoutedEventArgs e)
     {
-        _lastPointerPosition =
-            e.GetCurrentPoint(RootGrid).Position;
+        RootPointerMoved(e.GetCurrentPoint(RootGrid).Position);
 
         // Среднее перетаскивание удерживает пластинку открытой,
         // даже если курсор временно выходит за её правую границу.
@@ -164,17 +163,7 @@ public sealed partial class MainWindow
         object sender,
         PointerRoutedEventArgs e)
     {
-        if (_isMiddleDragScrolling)
-            return;
-
-        _leftRevealTimer?.Stop();
-        _leftRevealPending = false;
-
-        if (_isVinylOpen && !_isVinylClosing && !_isVinylAnimating)
-        {
-            _closeVinylPending = true;
-            _closeVinylTimer?.Start();
-        }
+        RootPointerExited();
     }
 
     private void LeftRevealTimer_Tick(
@@ -207,6 +196,104 @@ public sealed partial class MainWindow
             !_isVinylAnimating)
         {
             CloseVinyl();
+        }
+    }
+
+    private void UpdateVinylPointerState(Point position)
+    {
+        RootPointerMoved(position);
+    }
+
+    private void HandleRootPointerExited()
+    {
+        RootPointerExited();
+    }
+
+    private void StopVinylInteraction()
+    {
+        _leftRevealTimer?.Stop();
+        _closeVinylTimer?.Stop();
+        StopVinylMotion();
+        StopScrolling();
+    }
+
+    private void RootPointerMoved(Point position)
+    {
+        _lastPointerPosition = position;
+
+        if (_isMiddleDragScrolling)
+        {
+            _leftRevealTimer?.Stop();
+            _closeVinylTimer?.Stop();
+            _leftRevealPending = false;
+            _closeVinylPending = false;
+            _closeRequestedAfterScroll = false;
+            return;
+        }
+
+        double x = position.X;
+        double y = position.Y;
+
+        bool insideLeftReveal =
+            x >= 0 &&
+            x <= 180.0 - LeftRevealCoverGap &&
+            y >= 0 &&
+            y < Math.Max(0, RootGrid.ActualHeight - 90.0);
+
+        if (insideLeftReveal)
+        {
+            _closeVinylTimer?.Stop();
+            _closeVinylPending = false;
+            _closeRequestedAfterScroll = false;
+
+            if (_isVinylClosing)
+            {
+                _leftRevealTimer?.Stop();
+                _leftRevealPending = false;
+                OpenVinyl();
+            }
+            else if (!_isVinylOpen &&
+                     !_isVinylAnimating &&
+                     !_leftRevealPending)
+            {
+                _leftRevealPending = true;
+                _leftRevealTimer?.Start();
+            }
+
+            return;
+        }
+
+        _leftRevealTimer?.Stop();
+        _leftRevealPending = false;
+
+        if (x <= 650.0)
+        {
+            _closeVinylTimer?.Stop();
+            _closeVinylPending = false;
+            _closeRequestedAfterScroll = false;
+        }
+        else if (_isVinylOpen && !_isVinylClosing && !_isVinylAnimating)
+        {
+            if (!_closeVinylPending)
+            {
+                _closeVinylPending = true;
+                _closeVinylTimer?.Start();
+            }
+        }
+    }
+
+    private void RootPointerExited()
+    {
+        if (_isMiddleDragScrolling)
+            return;
+
+        _leftRevealTimer?.Stop();
+        _leftRevealPending = false;
+
+        if (_isVinylOpen && !_isVinylClosing && !_isVinylAnimating)
+        {
+            _closeVinylPending = true;
+            _closeVinylTimer?.Start();
         }
     }
 
