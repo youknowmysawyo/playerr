@@ -9,10 +9,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
-    <PackageReference Include="NAudio" Version="3.4.0" />
-    <PackageReference Include="TagLibSharp" Version="2.3.0" />
+    <ProjectReference Include="..\playerr.Core\playerr.Core.csproj" />
   </ItemGroup>
 
 </Project>

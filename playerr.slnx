@@ -1,4 +1,5 @@
 <Solution>
+  <Project Path="playerr.Core/playerr.Core.csproj" />
   <Project Path="playerr/playerr.csproj" />
   <Project Path="tools/LibrarySyncDiagnostics/LibrarySyncDiagnostics.csproj" />
 </Solution>
