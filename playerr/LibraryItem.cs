@@ -1,18 +1,22 @@
-﻿
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
+using playerr.Library;
 
 namespace playerr
 {
-    public sealed record ArtistCredit(string Name, string? ArtistId);
-
-    public class LibraryItem : Animatable
+    /// <summary>
+    /// WPF-адаптер элемента библиотеки.
+    /// Музыкальные данные хранятся в LibraryItemData (Core),
+    /// а здесь остаются только WPF-визуальные свойства и совместимость
+    /// с существующим ItemsControl и Freezable-анимациями.
+    /// </summary>
+    public class LibraryItem : Animatable, INotifyPropertyChanged
     {
         public static readonly DependencyProperty ItemOpacityProperty =
             DependencyProperty.Register(
@@ -28,37 +32,82 @@ namespace playerr
                 typeof(LibraryItem),
                 new PropertyMetadata(null));
 
-        public string Title { get; set; } = string.Empty;
+        private readonly LibraryItemData _data;
 
-        public string Subtitle { get; set; } = string.Empty;
+        public event PropertyChangedEventHandler? PropertyChanged;
 
-        // Идентификаторы сохраняются из SQLite.
-        public Guid? TrackId { get; set; }
+        /// <summary>
+        /// Платформенно-независимая модель этого элемента.
+        /// WinUI сможет использовать LibraryItemData напрямую,
+        /// не создавая WPF-адаптер.
+        /// </summary>
+        public LibraryItemData Data => _data;
 
-        public Guid? AlbumTrackId { get; set; }
+        public string Title
+        {
+            get => _data.Title;
+            set => _data.Title = value;
+        }
 
-        // Старые одиночные свойства оставлены для совместимости
-        // с существующей логикой интерфейса и поиска.
-        public string? AlbumId { get; set; }
+        public string Subtitle
+        {
+            get => _data.Subtitle;
+            set => _data.Subtitle = value;
+        }
 
-        public string? ArtistId { get; set; }
+        public Guid? TrackId
+        {
+            get => _data.TrackId;
+            set => _data.TrackId = value;
+        }
 
-        // Полные наборы связей. Один трек может принадлежать
-        // нескольким альбомам и иметь нескольких исполнителей.
-        public IReadOnlyList<string> AlbumIds { get; set; }
-            = Array.Empty<string>();
+        public Guid? AlbumTrackId
+        {
+            get => _data.AlbumTrackId;
+            set => _data.AlbumTrackId = value;
+        }
 
-        public IReadOnlyList<string> ArtistIds { get; set; }
-            = Array.Empty<string>();
+        public string? AlbumId
+        {
+            get => _data.AlbumId;
+            set => _data.AlbumId = value;
+        }
 
-        // Порядок и подпись сохраняют связь конкретного имени с ArtistId.
-        // Для неразрешённых подписей ArtistId остаётся null.
-        public IReadOnlyList<ArtistCredit> ArtistCredits { get; set; }
-            = Array.Empty<ArtistCredit>();
+        public string? ArtistId
+        {
+            get => _data.ArtistId;
+            set => _data.ArtistId = value;
+        }
 
-        public bool IsAlbumEntry { get; set; } = false;
+        public IReadOnlyList<string> AlbumIds
+        {
+            get => _data.AlbumIds;
+            set => _data.AlbumIds = value;
+        }
 
-        public bool IsActive { get; set; } = true;
+        public IReadOnlyList<string> ArtistIds
+        {
+            get => _data.ArtistIds;
+            set => _data.ArtistIds = value;
+        }
+
+        public IReadOnlyList<ArtistCredit> ArtistCredits
+        {
+            get => _data.ArtistCredits;
+            set => _data.ArtistCredits = value;
+        }
+
+        public bool IsAlbumEntry
+        {
+            get => _data.IsAlbumEntry;
+            set => _data.IsAlbumEntry = value;
+        }
+
+        public bool IsActive
+        {
+            get => _data.IsActive;
+            set => _data.IsActive = value;
+        }
 
         public BitmapSource? ArtworkImage
         {
@@ -66,13 +115,19 @@ namespace playerr
             set => SetValue(ArtworkImageProperty, value);
         }
 
-        public string? ArtworkContentHash { get; set; }
+        public string? ArtworkContentHash
+        {
+            get => _data.ArtworkContentHash;
+            set => _data.ArtworkContentHash = value;
+        }
 
-        // Композиции альбома, из файлов которых можно получить
-        // встроенную обложку для строки альбомного списка.
-        public IReadOnlyList<Guid> ArtworkSourceTrackIds { get; set; }
-            = Array.Empty<Guid>();
+        public IReadOnlyList<Guid> ArtworkSourceTrackIds
+        {
+            get => _data.ArtworkSourceTrackIds;
+            set => _data.ArtworkSourceTrackIds = value;
+        }
 
+        // Эти свойства принадлежат только WPF-представлению.
         public TranslateTransform EntryTransform { get; } =
             new TranslateTransform();
 
@@ -86,6 +141,7 @@ namespace playerr
             IsActive ? Cursors.Hand : Cursors.Arrow;
 
         public LibraryItem()
+            : this(new LibraryItemData())
         {
         }
 
@@ -101,28 +157,39 @@ namespace playerr
             IReadOnlyList<string>? artistIds = null,
             IReadOnlyList<string>? albumIds = null,
             Guid? albumTrackId = null)
+            : this(new LibraryItemData(
+                title,
+                subtitle,
+                isActive,
+                albumId,
+                artistId,
+                isAlbumEntry,
+                trackId,
+                artistIds,
+                albumIds,
+                albumTrackId))
         {
-            Title = title;
-            Subtitle = subtitle;
-            IsActive = isActive;
             ItemOpacity = itemOpacity;
+        }
 
-            AlbumId = albumId;
-            ArtistId = artistId;
-            IsAlbumEntry = isAlbumEntry;
+        public LibraryItem(LibraryItemData data)
+        {
+            _data = data ?? throw new ArgumentNullException(nameof(data));
+            _data.PropertyChanged += Data_PropertyChanged;
+        }
 
-            TrackId = trackId;
-            AlbumTrackId = albumTrackId;
+        private void Data_PropertyChanged(
+            object? sender,
+            PropertyChangedEventArgs e)
+        {
+            PropertyChanged?.Invoke(this, e);
 
-            ArtistIds = artistIds ??
-                (string.IsNullOrWhiteSpace(artistId)
-                    ? Array.Empty<string>()
-                    : new[] { artistId });
-
-            AlbumIds = albumIds ??
-                (string.IsNullOrWhiteSpace(albumId)
-                    ? Array.Empty<string>()
-                    : new[] { albumId });
+            if (e.PropertyName == nameof(LibraryItemData.IsActive))
+            {
+                PropertyChanged?.Invoke(
+                    this,
+                    new PropertyChangedEventArgs(nameof(ItemCursor)));
+            }
         }
 
         protected override Freezable CreateInstanceCore()
