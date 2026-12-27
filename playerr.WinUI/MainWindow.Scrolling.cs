@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using playerr.Animation;
@@ -32,8 +33,8 @@ public sealed partial class MainWindow
     private double _snapTarget;
     private double _scrollPendingImpulse;
 
-    private DateTime _lastScrollTime;
-    private DateTime _lastWheelTime = DateTime.MinValue;
+    private long _lastScrollTimestamp;
+    private long _lastWheelTimestamp;
 
     private const double ScrollFriction = 4.5;
     private const double ScrollMaxSpeed = 14.0;
@@ -63,7 +64,7 @@ public sealed partial class MainWindow
         if (_renderingScrollActive)
             return;
 
-        _lastScrollTime = DateTime.Now;
+        _lastScrollTimestamp = Stopwatch.GetTimestamp();
         _renderingScrollActive = true;
 
         CompositionTarget.Rendering += Scroll_Rendering;
@@ -113,16 +114,18 @@ public sealed partial class MainWindow
         if (steps == 0)
             return;
 
-        DateTime now = DateTime.Now;
+        long nowTimestamp = Stopwatch.GetTimestamp();
 
-        double interval = _lastWheelTime == DateTime.MinValue
+        double interval = _lastWheelTimestamp == 0
             ? 250.0
-            : (now - _lastWheelTime).TotalMilliseconds;
+            : Stopwatch.GetElapsedTime(
+                _lastWheelTimestamp,
+                nowTimestamp).TotalMilliseconds;
 
         if (interval >= BoundaryWheelPause * 1000.0)
             _boundarySpringTriggered = false;
 
-        _lastWheelTime = now;
+        _lastWheelTimestamp = nowTimestamp;
 
         double minOffset = 0;
         double maxOffset = GetScrollMaximumOffset();
@@ -281,7 +284,7 @@ public sealed partial class MainWindow
 
         _scrollImpulseRamps.Clear();
         _scrollPendingImpulse = 0;
-        _lastWheelTime = DateTime.Now;
+        _lastWheelTimestamp = Stopwatch.GetTimestamp();
 
         StartScrolling();
         e.Handled = true;
@@ -374,7 +377,7 @@ public sealed partial class MainWindow
         _isMiddleDragScrolling = false;
         _middleDragTargetVelocity = 0;
         _middleDragMaximumVelocity = 0;
-        _lastWheelTime = DateTime.Now;
+        _lastWheelTimestamp = Stopwatch.GetTimestamp();
         _isSnapping = false;
     }
 
@@ -413,12 +416,16 @@ public sealed partial class MainWindow
             return;
         }
 
-        DateTime now = DateTime.Now;
+        long nowTimestamp = Stopwatch.GetTimestamp();
 
         double deltaTime =
-            (now - _lastScrollTime).TotalSeconds;
+            _lastScrollTimestamp == 0
+                ? 1.0 / 60.0
+                : Stopwatch.GetElapsedTime(
+                    _lastScrollTimestamp,
+                    nowTimestamp).TotalSeconds;
 
-        _lastScrollTime = now;
+        _lastScrollTimestamp = nowTimestamp;
 
         deltaTime = Math.Max(
             0.001,
@@ -494,7 +501,10 @@ public sealed partial class MainWindow
             if (!_isMiddleDragScrolling &&
                 !_isSnapping &&
                 Math.Abs(_scrollVelocity) < SnapStartSpeed &&
-                (now - _lastWheelTime).TotalSeconds >= SnapIdleDelay)
+                (_lastWheelTimestamp == 0 ||
+                 Stopwatch.GetElapsedTime(
+                     _lastWheelTimestamp,
+                     nowTimestamp).TotalSeconds >= SnapIdleDelay))
             {
                 _snapTarget =
                     Math.Round(position / spacing) * spacing;
