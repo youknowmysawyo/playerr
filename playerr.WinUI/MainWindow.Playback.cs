@@ -10,7 +10,6 @@ using Microsoft.UI.Xaml.Input;
 using NAudio.Wave;
 using playerr.Audio;
 using playerr.Library;
-using Windows.Foundation;
 
 namespace playerr.WinUI;
 
@@ -28,10 +27,6 @@ public sealed partial class MainWindow
     private bool _isUpdatingPlaybackSlider;
 
     private const double PreviousTrackRestartThresholdSeconds = 2.0;
-    private const double PlaybackZoneHeight = 90.0;
-    private const double PlaybackTimelineRevealDistance = 22.0;
-    private const double VolumeRevealZoneWidth = 260.0;
-    private const double VolumeRevealZoneHeight = 84.0;
 
     private void InitializePlaybackControls()
     {
@@ -148,8 +143,8 @@ public sealed partial class MainWindow
                     ? string.Join(", ", track.ArtistNames)
                     : item.Subtitle;
 
-            _ = ApplyMainArtworkAsync(item);
             LibraryStatus = "Воспроизводится";
+            UpdatePlaybackButtonGlyph();
         }
         catch (Exception exception)
         {
@@ -188,6 +183,8 @@ public sealed partial class MainWindow
             await _audioPlaybackService.ResumeAsync();
             LibraryStatus = "Воспроизводится";
         }
+
+        UpdatePlaybackButtonGlyph();
     }
 
     private async void PreviousButton_Click(
@@ -232,146 +229,81 @@ public sealed partial class MainWindow
         DispatcherQueueTimer sender,
         object args)
     {
-        UpdatePlaybackTimeline();
-
         if (!_audioPlaybackService.HasCurrentTrack)
+        {
+            UpdatePlaybackButtonGlyph();
             return;
+        }
 
         TimeSpan position = _audioPlaybackService.Position;
         TimeSpan duration = _audioPlaybackService.Duration;
 
-        if (duration > TimeSpan.Zero &&
-            !_isSeekingPlayback &&
-            PlaybackTimelineTrack.ActualWidth > 0)
+        if (duration > TimeSpan.Zero)
         {
-            double progress = Math.Clamp(
-                position.TotalSeconds / duration.TotalSeconds,
-                0.0,
-                1.0);
+            _isUpdatingPlaybackSlider = true;
 
-            PlaybackTimelineProgress.Width =
-                PlaybackTimelineTrack.ActualWidth * progress;
+            PlaybackPositionSlider.Maximum =
+                Math.Max(0.1, duration.TotalSeconds);
+
+            if (!_isSeekingPlayback)
+            {
+                PlaybackPositionSlider.Value =
+                    Math.Clamp(
+                        position.TotalSeconds,
+                        0,
+                        PlaybackPositionSlider.Maximum);
+            }
+
+            _isUpdatingPlaybackSlider = false;
         }
+
+        ElapsedTimeText.Text = FormatPlaybackTime(position);
+        DurationTimeText.Text = FormatPlaybackTime(duration);
+
+        UpdatePlaybackButtonGlyph();
     }
 
-    private void UpdatePlaybackTimeline()
+    private static string FormatPlaybackTime(TimeSpan value)
     {
-        if (!_audioPlaybackService.HasCurrentTrack ||
-            _isSeekingPlayback ||
-            PlaybackTimelineTrack.ActualWidth <= 0)
-        {
-            return;
-        }
+        if (value < TimeSpan.Zero || !double.IsFinite(value.TotalSeconds))
+            return "0:00";
 
-        TimeSpan duration = _audioPlaybackService.Duration;
-
-        if (duration <= TimeSpan.Zero)
-        {
-            PlaybackTimelineProgress.Width = 0;
-            return;
-        }
-
-        double progress = Math.Clamp(
-            _audioPlaybackService.Position.TotalSeconds /
-            duration.TotalSeconds,
-            0.0,
-            1.0);
-
-        PlaybackTimelineProgress.Width =
-            PlaybackTimelineTrack.ActualWidth * progress;
+        return value.TotalHours >= 1
+            ? value.ToString(@"h:mm:ss", CultureInfo.InvariantCulture)
+            : value.ToString(@"m:ss", CultureInfo.InvariantCulture);
     }
 
-    private void RootGrid_PointerPressed(
+    private void UpdatePlaybackButtonGlyph()
+    {
+        PlayPauseButton.Content =
+            _audioPlaybackService.HasCurrentTrack &&
+            _audioPlaybackService.State == PlaybackState.Playing
+                ? "Ⅱ"
+                : "▶";
+    }
+
+    private void PlaybackPositionSlider_PointerPressed(
         object sender,
         PointerRoutedEventArgs e)
     {
-        if (e.Handled ||
-            RootGrid.ActualWidth <= 0 ||
-            RootGrid.ActualHeight <= 0)
-        {
-            return;
-        }
-
-        Point position = e.GetCurrentPoint(RootGrid).Position;
-
-        if (position.Y < RootGrid.ActualHeight - PlaybackZoneHeight)
-            return;
-
-        // Ползунок громкости и линия времени получают события сами.
-        if (position.X >= RootGrid.ActualWidth - VolumeRevealZoneWidth &&
-            position.Y >= RootGrid.ActualHeight - VolumeRevealZoneHeight &&
-            VolumeGlassPanel.IsHitTestVisible)
-        {
-            return;
-        }
-
-        double zone = RootGrid.ActualWidth / 3.0;
-        e.Handled = true;
-
-        if (position.X < zone)
-            PreviousButton_Click(this, new RoutedEventArgs());
-        else if (position.X < zone * 2.0)
-            PlayPauseButton_Click(this, new RoutedEventArgs());
-        else
-            NextButton_Click(this, new RoutedEventArgs());
+        _isSeekingPlayback =
+            _audioPlaybackService.HasCurrentTrack;
     }
 
-    private void PlaybackTimelineHitArea_PointerPressed(
-        object sender,
-        PointerRoutedEventArgs e)
-    {
-        if (!_audioPlaybackService.HasCurrentTrack)
-            return;
-
-        _isSeekingPlayback = true;
-        PlaybackTimelineHitArea.CapturePointer(e.Pointer);
-        SeekPlaybackFromPointer(e);
-        e.Handled = true;
-    }
-
-    private void PlaybackTimelineHitArea_PointerMoved(
-        object sender,
-        PointerRoutedEventArgs e)
-    {
-        if (_isSeekingPlayback)
-            SeekPlaybackFromPointer(e);
-    }
-
-    private void PlaybackTimelineHitArea_PointerReleased(
+    private void PlaybackPositionSlider_PointerReleased(
         object sender,
         PointerRoutedEventArgs e)
     {
         if (!_isSeekingPlayback)
             return;
 
-        SeekPlaybackFromPointer(e);
         _isSeekingPlayback = false;
-        PlaybackTimelineHitArea.ReleasePointerCapture(e.Pointer);
-    }
 
-    private void SeekPlaybackFromPointer(PointerRoutedEventArgs e)
-    {
-        if (!_audioPlaybackService.HasCurrentTrack ||
-            PlaybackTimelineTrack.ActualWidth <= 0)
-        {
-            return;
-        }
-
-        Point position =
-            e.GetCurrentPoint(PlaybackTimelineTrack).Position;
-
-        double ratio = Math.Clamp(
-            position.X / PlaybackTimelineTrack.ActualWidth,
-            0.0,
-            1.0);
-
-        TimeSpan duration = _audioPlaybackService.Duration;
-
-        if (duration > TimeSpan.Zero)
+        if (_audioPlaybackService.HasCurrentTrack)
         {
             _audioPlaybackService.Seek(
-                TimeSpan.FromTicks((long)(duration.Ticks * ratio)));
-            UpdatePlaybackTimeline();
+                TimeSpan.FromSeconds(
+                    PlaybackPositionSlider.Value));
         }
     }
 
@@ -382,36 +314,8 @@ public sealed partial class MainWindow
         if (_isUpdatingPlaybackSlider)
             return;
 
-        _audioPlaybackService.SetVolume(
-            (float)Math.Clamp(e.NewValue, 0.0, 1.0));
-    }
-
-    private void UpdateVolumeAndTimelineReveal(Point position)
-    {
-        double width = RootGrid.ActualWidth;
-        double height = RootGrid.ActualHeight;
-
-        if (width <= 0 || height <= 0)
-            return;
-
-        bool showVolume =
-            position.X >= width - VolumeRevealZoneWidth &&
-            position.Y >= height - VolumeRevealZoneHeight &&
-            !_isVinylOpen &&
-            !_isVinylClosing &&
-            !_isVinylAnimating;
-
-        VolumeGlassPanel.Opacity = showVolume ? 1.0 : 0.0;
-        VolumeGlassPanel.IsHitTestVisible = showVolume;
-
-        bool showTimeline =
-            position.Y >= height - PlaybackTimelineRevealDistance &&
-            !_isVinylOpen &&
-            !_isVinylClosing &&
-            !_isVinylAnimating;
-
-        PlaybackTimelineHitArea.Opacity = showTimeline ? 1.0 : 0.0;
-        PlaybackTimelineHitArea.IsHitTestVisible = showTimeline;
+        double value = Math.Clamp(e.NewValue, 0.0, 1.0);
+        _audioPlaybackService.SetVolume((float)value);
     }
 
     private static string GetVolumeSettingsPath()

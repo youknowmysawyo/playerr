@@ -78,6 +78,8 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
     {
         InitializeComponent();
 
+        // Повторяем оконный режим WPF-версии:
+        // без системной рамки/заголовка, развёрнуто и с возможностью изменения размера.
         OverlappedPresenter presenter = OverlappedPresenter.Create();
         presenter.IsResizable = true;
         presenter.SetBorderAndTitleBar(
@@ -120,20 +122,6 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
 
             ResetPlaybackQueue();
             _arcTrackLayout.VerticalOffset = 0;
-
-            LibraryItemData? initialArtworkItem =
-                Tracks.FirstOrDefault(item =>
-                    string.Equals(
-                        item.Title,
-                        "Going Shopping",
-                        StringComparison.OrdinalIgnoreCase) &&
-                    item.Subtitle.Contains(
-                        "The Strokes",
-                        StringComparison.OrdinalIgnoreCase))
-                ?? Tracks.FirstOrDefault();
-
-            if (initialArtworkItem != null)
-                _ = ApplyMainArtworkAsync(initialArtworkItem);
         }
         catch (FileNotFoundException exception)
         {
@@ -148,30 +136,6 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         }
     }
 
-    private void RootGrid_PointerMoved(
-        object sender,
-        PointerRoutedEventArgs e)
-    {
-        Point position = e.GetCurrentPoint(RootGrid).Position;
-        _lastPointerPosition = position;
-
-        UpdateVolumeAndTimelineReveal(position);
-        UpdateVinylPointerState(position);
-    }
-
-    private void RootGrid_PointerExited(
-        object sender,
-        PointerRoutedEventArgs e)
-    {
-        VolumeGlassPanel.Opacity = 0.0;
-        VolumeGlassPanel.IsHitTestVisible = false;
-
-        PlaybackTimelineHitArea.Opacity = 0.0;
-        PlaybackTimelineHitArea.IsHitTestVisible = false;
-
-        HandleRootPointerExited();
-    }
-
     private void LibraryButton_Click(object sender, RoutedEventArgs e)
     {
         ToggleVinyl();
@@ -180,12 +144,6 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
     private void CloseButton_Click(object sender, RoutedEventArgs e)
     {
         Close();
-    }
-
-    private void MainWindow_Closed(object sender, WindowEventArgs args)
-    {
-        DisposePlayback();
-        StopVinylInteraction();
     }
 
     private void OnPropertyChanged(

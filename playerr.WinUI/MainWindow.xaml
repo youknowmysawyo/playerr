@@ -309,7 +309,7 @@
                                             Width="350"
                                             Height="34"
                                             HorizontalAlignment="Left"
-                                            Clip="False">
+                                            >
                                             <TextBlock
                                                 Canvas.Left="0"
                                                 Canvas.Top="0"
@@ -698,7 +698,6 @@
                 Height="2"
                 HorizontalAlignment="Stretch"
                 VerticalAlignment="Bottom"
-                Clip="True"
                 IsHitTestVisible="False">
                 <Border Background="#5B5B65" Opacity="0.50" />
                 <Border
