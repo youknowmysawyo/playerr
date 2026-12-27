@@ -111,7 +111,7 @@ namespace playerr.Library
                 backupPath);
         }
 
-        internal static LibrarySynchronizationResult Failure(
+        public static LibrarySynchronizationResult Failure(
             string message)
         {
             return new LibrarySynchronizationResult(

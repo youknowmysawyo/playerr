@@ -12,7 +12,7 @@ namespace playerr.Library
     /// Не пытается самостоятельно определять,
     /// являются ли два похожих имени одним исполнителем.
     /// </summary>
-    internal static class ArtistNameNormalizer
+    public static class ArtistNameNormalizer
     {
         public static string Normalize(string? name)
         {
