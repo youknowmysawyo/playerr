@@ -37,8 +37,7 @@
             x:Name="CoverAndArtistPanel"
             HorizontalAlignment="Left"
             VerticalAlignment="Center"
-            Margin="180,0,0,0"
-            Canvas.ZIndex="1">
+            Margin="180,0,0,0">
 
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="490" />
@@ -72,7 +71,7 @@
 
                 <Button.Template>
                     <ControlTemplate TargetType="Button">
-                        <ContentPresenter />
+                        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
                     </ControlTemplate>
                 </Button.Template>
 
@@ -162,7 +161,6 @@
             Margin="-850,0,0,0"
             HorizontalAlignment="Left"
             VerticalAlignment="Center"
-            Canvas.ZIndex="10"
             PointerWheelChanged="VinylPanel_PointerWheelChanged"
             PointerPressed="VinylPanel_PointerPressed"
             PointerMoved="VinylPanel_PointerMoved"
@@ -187,7 +185,6 @@
 
                 <Grid
                     x:Name="VinylDisc"
-                    Canvas.ZIndex="0"
                     RenderTransformOrigin="0.5,0.5">
 
                     <Grid.RenderTransform>
@@ -414,7 +411,6 @@
             HorizontalAlignment="Center"
             VerticalAlignment="Top"
             Margin="0,24,0,0"
-            Canvas.ZIndex="200"
             Opacity="0"
             Visibility="Collapsed"
             IsHitTestVisible="False"
@@ -497,7 +493,6 @@
             HorizontalAlignment="Right"
             VerticalAlignment="Top"
             Margin="0,24,32,0"
-            Canvas.ZIndex="100"
             Background="Transparent">
 
             <Grid.RowDefinitions>
@@ -639,8 +634,7 @@
             BorderThickness="1"
             Opacity="0"
             Visibility="Collapsed"
-            IsHitTestVisible="False"
-            Canvas.ZIndex="500">
+            IsHitTestVisible="False">
             <TextBlock x:Name="SyncToastText" Foreground="#F0F0F2" FontSize="12" />
         </Border>
 
@@ -652,7 +646,6 @@
             HorizontalAlignment="Right"
             VerticalAlignment="Bottom"
             Margin="0,0,24,26"
-            Canvas.ZIndex="350"
             CornerRadius="18"
             Background="#29292F"
             BorderBrush="#45454D"
@@ -685,7 +678,6 @@
             Height="12"
             HorizontalAlignment="Stretch"
             VerticalAlignment="Bottom"
-            Canvas.ZIndex="300"
             Background="Transparent"
             Opacity="0"
             IsHitTestVisible="False"
