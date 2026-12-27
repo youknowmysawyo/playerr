@@ -22,6 +22,11 @@
         </Grid.RowDefinitions>
 
         <Grid Grid.Row="0" Margin="32,26,32,18">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
             <StackPanel Spacing="3">
                 <TextBlock
                     Text="playerr"
@@ -122,13 +127,6 @@
                                         TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
 
-                                <Ellipse
-                                    Grid.Column="2"
-                                    Width="6"
-                                    Height="6"
-                                    Fill="{x:Bind IsActive, Mode=OneWay}"
-                                    VerticalAlignment="Center"
-                                    Opacity="0" />
                             </Grid>
                         </Border>
                     </DataTemplate>
