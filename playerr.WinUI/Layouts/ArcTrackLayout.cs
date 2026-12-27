@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -44,10 +45,20 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
     private readonly List<RealizedRow> _realizedRows = new();
 
+    private readonly ConditionalWeakTable<UIElement, RowLayoutState>
+        _rowLayoutStates = new();
+
+    private sealed class RowLayoutState
+    {
+        public int ItemIndex { get; set; } = -1;
+        public bool IsInitialized { get; set; }
+    }
+
     private sealed class RealizedRow
     {
         public required UIElement Element { get; init; }
         public int ItemIndex { get; init; }
+        public bool ResetTransition { get; init; }
     }
 
     public CompositionPropertySet MotionProperties =>
@@ -187,6 +198,18 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         {
             UIElement element = context.GetOrCreateElementAt(index);
 
+            RowLayoutState state =
+                _rowLayoutStates.GetValue(
+                    element,
+                    static _ => new RowLayoutState());
+
+            bool resetTransition =
+                !state.IsInitialized ||
+                state.ItemIndex != index;
+
+            state.ItemIndex = index;
+            state.IsInitialized = true;
+
             // Отключаем округление именно у элемента строки и его
             // визуального поддерева: текст и изображение должны сохранять
             // субпиксельное положение при движении по дуге.
@@ -199,18 +222,20 @@ public sealed class ArcTrackLayout : VirtualizingLayout
                 new RealizedRow
                 {
                     Element = element,
-                    ItemIndex = index
+                    ItemIndex = index,
+                    ResetTransition = resetTransition
                 });
         }
 
-        // Первичное положение выставляется без перехода, чтобы новые
-        // и переиспользованные строки не прилетали из точки (0, 0).
-        UpdateRealizedRows(resetTransitions: true);
+        // Первичное положение новых/переиспользованных элементов
+        // выставляется без перехода. Уже видимые строки сохраняют
+        // переход и не делают скачок при расширении диапазона.
+        UpdateRealizedRows();
 
         return new Size(1500.0, 1500.0);
     }
 
-    private void UpdateRealizedRows(bool resetTransitions = false)
+    private void UpdateRealizedRows()
     {
         if (_realizedRows.Count == 0)
             return;
@@ -280,9 +305,10 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
             opacity *= edgeOpacity;
 
-            if (resetTransitions)
+            if (row.ResetTransition)
             {
-                // На повторном Arrange выставляем конечную позицию сразу.
+                // Не анимируем появление нового элемента и повторное
+                // использование контейнера для другого индекса.
                 row.Element.TranslationTransition = null;
                 row.Element.Translation =
                     new Vector3((float)x, (float)y, 0.0f);
