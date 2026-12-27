@@ -3,7 +3,6 @@ using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using System.Numerics;
 using playerr.Animation;
 using Windows.Foundation;
 
@@ -11,9 +10,9 @@ namespace playerr.WinUI.Layouts;
 
 /// <summary>
 /// Виртуализированная дуговая раскладка.
-/// Положение и прозрачность реализованных строк обновляются через
-/// render-time Translation/Opacity; Measure/Arrange повторяется только
-/// при изменении диапазона виртуализации.
+/// Положение и прозрачность реализованных строк обновляются в ArrangeOverride
+/// по дробным координатам Rect. Measure повторяется только при изменении
+/// диапазона виртуализации.
 /// </summary>
 public sealed class ArcTrackLayout : VirtualizingLayout
 {
@@ -38,14 +37,6 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
     private Compositor? _compositor;
     private CompositionPropertySet? _motionProperties;
-
-    private readonly List<RealizedRow> _realizedRows = new();
-
-    private sealed class RealizedRow
-    {
-        public required UIElement Element { get; init; }
-        public int ItemIndex { get; init; }
-    }
 
     public CompositionPropertySet MotionProperties =>
         _motionProperties ??
@@ -80,10 +71,6 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
             _verticalOffset = value;
 
-            // Обновляем только строки, уже созданные ItemsRepeater.
-            // Translation меняет положение после layout и не запускает новый Measure/Arrange.
-            UpdateRealizedRows();
-
             if (_realizedItemCount <= 0)
             {
                 InvalidateMeasure();
@@ -104,15 +91,19 @@ public sealed class ArcTrackLayout : VirtualizingLayout
                 return;
             }
 
-            // Measure нужен только когда скролл выходит за текущий
-            // виртуализированный диапазон. Внутри диапазона render-time
-            // Translation перемещает строки без повторных Measure/Arrange.
+            // Как и WPF ArcTrackPanel с AffectsArrange, при обычной
+            // прокрутке повторяем только Arrange-проход. Это сохраняет
+            // дробные координаты Rect и не запускает повторный Measure.
             if (_realizedFirstIndex < 0 ||
                 _realizedLastIndex < 0 ||
                 firstIndex < _realizedFirstIndex ||
                 lastIndex > _realizedLastIndex)
             {
                 InvalidateMeasure();
+            }
+            else
+            {
+                InvalidateArrange();
             }
         }
     }
@@ -175,42 +166,19 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         int firstIndex = _realizedFirstIndex;
         int lastIndex = _realizedLastIndex;
 
-        _realizedRows.Clear();
-
         if (firstIndex < 0 || lastIndex < firstIndex)
             return new Size(1500.0, 1500.0);
-
-        for (int index = firstIndex; index <= lastIndex; index++)
-        {
-            UIElement element = context.GetOrCreateElementAt(index);
-            element.Arrange(new Rect(0, 0, ItemWidth, ItemHeight));
-
-            _realizedRows.Add(
-                new RealizedRow
-                {
-                    Element = element,
-                    ItemIndex = index
-                });
-        }
-
-        UpdateRealizedRows();
-
-        return new Size(1500.0, 1500.0);
-    }
-
-    private void UpdateRealizedRows()
-    {
-        if (_realizedRows.Count == 0)
-            return;
 
         double spacing = TrackSpacing;
         double baseRowCenterY =
             StartY + ItemHeight / 2.0 - CenterY - _verticalOffset;
 
-        foreach (RealizedRow row in _realizedRows)
+        for (int index = firstIndex; index <= lastIndex; index++)
         {
+            UIElement element = context.GetOrCreateElementAt(index);
+
             double distanceY =
-                baseRowCenterY + row.ItemIndex * spacing;
+                baseRowCenterY + index * spacing;
 
             double absoluteDistance = Math.Abs(distanceY);
 
@@ -268,11 +236,16 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
             opacity *= edgeOpacity;
 
-            row.Element.Translation =
-                new Vector3((float)x, (float)y, 0.0f);
-
-            row.Element.Opacity = (float)opacity;
+            element.Opacity = (float)opacity;
+            element.Arrange(
+                new Rect(
+                    x,
+                    y,
+                    ItemWidth,
+                    ItemHeight));
         }
+
+        return new Size(1500.0, 1500.0);
     }
 
     private void GetRealizedRange(
