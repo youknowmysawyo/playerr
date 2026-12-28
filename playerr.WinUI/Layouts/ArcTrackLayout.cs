@@ -538,8 +538,14 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         TextBlock? title = row.Title;
         TitleWidthCache? cache = row.TitleCache;
 
-        if (title == null || cache == null || !row.HasTitleGeometry)
+        if (title == null || cache == null)
             return;
+
+        if (!row.HasTitleGeometry)
+        {
+            RestoreTitleForeground(title, cache);
+            return;
+        }
 
         double width = row.TitleWidth;
         double height = row.TitleHeight;
@@ -567,13 +573,25 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         double fadeEndLocalX =
             fadeStartLocalX + TitleFadeWidth;
 
-        if (fadeStartLocalX >= width)
+        double fadeStartLocalXAtBottom =
+            fadeStartLocalX + edgeSlope * height;
+
+        double fadeEndLocalXAtBottom =
+            fadeStartLocalXAtBottom + TitleFadeWidth;
+
+        // Проверяем обе стороны строки: у круглой границы X меняется
+        // по высоте, поэтому одного измерения на верхней линии недостаточно.
+        if (Math.Min(
+                fadeStartLocalX,
+                fadeStartLocalXAtBottom) >= width)
         {
             RestoreTitleForeground(title, cache);
             return;
         }
 
-        if (fadeEndLocalX <= 0.0)
+        if (Math.Max(
+                fadeEndLocalX,
+                fadeEndLocalXAtBottom) <= 0.0)
         {
             EnsureTitleFadeBrush(title, cache);
 
