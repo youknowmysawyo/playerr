@@ -40,7 +40,9 @@ public sealed partial class MainWindow
     private const double ScrollMaxSpeed = 14.0;
     private const double ScrollImpulse = 5.0;
     private const double SpringStrength = 105.0;
-    private const double SpringDamping = 16.0;
+    // Critical damping for SpringStrength=105: 2 * sqrt(105) ~= 20.49.
+    // Prevents a visible rebound when returning from the list boundaries.
+    private const double SpringDamping = 20.5;
     private const double MaxOverscroll = 55.0;
 
     private const double SnapIdleDelay = 0.18;
@@ -512,8 +514,14 @@ public sealed partial class MainWindow
                      _lastWheelTimestamp,
                      nowTimestamp).TotalSeconds >= SnapIdleDelay))
             {
+                // Exponential friction v(t)=v0*exp(-f*t) has a remaining
+                // travel distance of v/f. Choose the row nearest that natural
+                // stopping point so snap does not pull against residual motion.
+                double projectedStopPosition =
+                    position + _scrollVelocity / ScrollFriction;
+
                 _snapTarget =
-                    Math.Round(position / spacing) * spacing;
+                    Math.Round(projectedStopPosition / spacing) * spacing;
 
                 _snapTarget = Math.Clamp(
                     _snapTarget,
