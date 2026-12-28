@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using playerr.Animation;
 using Windows.Foundation;
+using Windows.UI;
 
 namespace playerr.WinUI.Layouts;
 
@@ -34,10 +35,22 @@ public sealed class ArcTrackLayout : VirtualizingLayout
     private const double FadeEnd = 500.0;
     private const double CacheRows = 1.0;
 
+    // Профиль края совпадает с WPF ArcTrackPanel:
+    // 20 px до границы диска и 40 px плавного затухания.
+    private const double DiscRadius = 750.0;
+    private const double TitleEdgeClearance = 20.0;
+    private const double TitleFadeWidth = 40.0;
+
     private sealed class RealizedRow
     {
         public required UIElement Element { get; init; }
         public int ItemIndex { get; init; }
+        public TextBlock? Title { get; init; }
+        public TitleWidthCache? TitleCache { get; init; }
+        public Point TitleOrigin { get; init; }
+        public double TitleWidth { get; init; }
+        public double TitleHeight { get; init; }
+        public bool HasTitleGeometry { get; init; }
     }
 
     private sealed class TitleWidthCache
@@ -46,6 +59,16 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         public string Text { get; set; } = string.Empty;
         public double FontSize { get; set; }
         public double Width { get; set; }
+
+        public bool HasOriginalForeground { get; set; }
+        public Brush? OriginalForeground { get; set; }
+        public LinearGradientBrush? EdgeFadeBrush { get; set; }
+        public SolidColorBrush? TransparentForeground { get; set; }
+
+        public bool HasGradientPoints { get; set; }
+        public Point LastGradientStart { get; set; }
+        public Point LastGradientEnd { get; set; }
+        public bool IsTransparent { get; set; }
     }
 
     private readonly List<RealizedRow> _realizedRows = new();
@@ -227,11 +250,39 @@ public sealed class ArcTrackLayout : VirtualizingLayout
                     GetElementWidth(element),
                     ItemHeight));
 
+            TextBlock? title = FindTrackTitleTextBlock(element);
+            TitleWidthCache? titleCache = null;
+            Point titleOrigin = default;
+            double titleWidth = 0.0;
+            double titleHeight = 0.0;
+            bool hasTitleGeometry = false;
+
+            if (title != null)
+            {
+                titleCache = _titleWidthCache.GetValue(
+                    title,
+                    static _ => new TitleWidthCache());
+
+                hasTitleGeometry = TryGetTitleGeometry(
+                    title,
+                    element,
+                    titleCache,
+                    out titleOrigin,
+                    out titleWidth,
+                    out titleHeight);
+            }
+
             _realizedRows.Add(
                 new RealizedRow
                 {
                     Element = element,
-                    ItemIndex = index
+                    ItemIndex = index,
+                    Title = title,
+                    TitleCache = titleCache,
+                    TitleOrigin = titleOrigin,
+                    TitleWidth = titleWidth,
+                    TitleHeight = titleHeight,
+                    HasTitleGeometry = hasTitleGeometry
                 });
         }
 
@@ -310,6 +361,8 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             row.Element.Opacity = (float)opacity;
             row.Element.Translation =
                 new Vector3((float)x, (float)y, 0.0f);
+
+            UpdateTrackTitleEdgeFade(row, x, y);
         }
     }
 
@@ -433,6 +486,330 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         }
 
         return layoutChanged;
+    }
+
+    private static bool TryGetTitleGeometry(
+        TextBlock title,
+        UIElement rowElement,
+        TitleWidthCache cache,
+        out Point origin,
+        out double width,
+        out double height)
+    {
+        origin = default;
+        width = 0.0;
+        height = 0.0;
+
+        try
+        {
+            GeneralTransform transform =
+                title.TransformToVisual(rowElement);
+
+            origin = transform.TransformPoint(new Point(0.0, 0.0));
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+
+        width = double.IsFinite(title.ActualWidth) &&
+                title.ActualWidth > 0.0
+            ? title.ActualWidth
+            : cache.Width;
+
+        height = double.IsFinite(title.ActualHeight) &&
+                 title.ActualHeight > 0.0
+            ? title.ActualHeight
+            : 0.0;
+
+        return double.IsFinite(origin.X) &&
+               double.IsFinite(origin.Y) &&
+               double.IsFinite(width) &&
+               width > 0.0 &&
+               double.IsFinite(height) &&
+               height > 0.0;
+    }
+
+    private static void UpdateTrackTitleEdgeFade(
+        RealizedRow row,
+        double rowX,
+        double rowY)
+    {
+        TextBlock? title = row.Title;
+        TitleWidthCache? cache = row.TitleCache;
+
+        if (title == null || cache == null || !row.HasTitleGeometry)
+            return;
+
+        double width = row.TitleWidth;
+        double height = row.TitleHeight;
+
+        if (!TryFitCircularEdge(
+            rowY + row.TitleOrigin.Y,
+            height,
+            out double edgeXAtTitleTop,
+            out double edgeSlope))
+        {
+            RestoreTitleForeground(title, cache);
+            return;
+        }
+
+        // WPF задаёт две границы по X: R - 60 px и R - 20 px.
+        // Кисть WinUI использует тот же 40-пиксельный профиль,
+        // а её ось ориентируется по наклону круговой границы.
+        double titleLeftX = rowX + row.TitleOrigin.X;
+        double fadeStartLocalX =
+            edgeXAtTitleTop -
+            TitleEdgeClearance -
+            TitleFadeWidth -
+            titleLeftX;
+
+        double fadeEndLocalX =
+            fadeStartLocalX + TitleFadeWidth;
+
+        if (fadeStartLocalX >= width)
+        {
+            RestoreTitleForeground(title, cache);
+            return;
+        }
+
+        if (fadeEndLocalX <= 0.0)
+        {
+            EnsureTitleFadeBrush(title, cache);
+
+            if (!ReferenceEquals(
+                title.Foreground,
+                cache.TransparentForeground))
+            {
+                title.Foreground = cache.TransparentForeground;
+            }
+
+            cache.IsTransparent = true;
+            cache.HasGradientPoints = false;
+            return;
+        }
+
+        LinearGradientBrush fadeBrush =
+            EnsureTitleFadeBrush(title, cache);
+
+        // Линейный градиент WinUI задаётся вдоль своей оси.
+        // Подбираем её длину так, чтобы на одной высоте переход
+        // оставался ровно 40 px, как в WPF-маске.
+        double slopeSquared = edgeSlope * edgeSlope;
+        double gradientDx =
+            TitleFadeWidth / (1.0 + slopeSquared);
+        double gradientDy =
+            -edgeSlope * gradientDx;
+
+        var startPoint = new Point(
+            fadeStartLocalX / width,
+            0.0);
+
+        var endPoint = new Point(
+            (fadeStartLocalX + gradientDx) / width,
+            gradientDy / height);
+
+        bool pointsChanged =
+            !cache.HasGradientPoints ||
+            Math.Abs(cache.LastGradientStart.X - startPoint.X) > 0.0001 ||
+            Math.Abs(cache.LastGradientStart.Y - startPoint.Y) > 0.0001 ||
+            Math.Abs(cache.LastGradientEnd.X - endPoint.X) > 0.0001 ||
+            Math.Abs(cache.LastGradientEnd.Y - endPoint.Y) > 0.0001;
+
+        if (pointsChanged)
+        {
+            fadeBrush.StartPoint = startPoint;
+            fadeBrush.EndPoint = endPoint;
+
+            cache.LastGradientStart = startPoint;
+            cache.LastGradientEnd = endPoint;
+            cache.HasGradientPoints = true;
+        }
+
+        if (!ReferenceEquals(title.Foreground, fadeBrush))
+            title.Foreground = fadeBrush;
+
+        cache.IsTransparent = false;
+    }
+
+    private static bool TryFitCircularEdge(
+        double titleTopY,
+        double titleHeight,
+        out double edgeXAtTitleTop,
+        out double edgeSlope)
+    {
+        edgeXAtTitleTop = 0.0;
+        edgeSlope = 0.0;
+
+        double visibleTopY = Math.Max(
+            titleTopY,
+            CenterY - DiscRadius + 0.001);
+
+        double visibleBottomY = Math.Min(
+            titleTopY + titleHeight,
+            CenterY + DiscRadius - 0.001);
+
+        if (visibleBottomY <= visibleTopY)
+            return false;
+
+        // Подгоняем прямую по нескольким точкам окружности в пределах
+        // высоты заголовка. Это приближает WPF-маску, в которой каждый
+        // горизонтальный пиксельный ряд рассчитывался отдельно.
+        const int sampleCount = 7;
+
+        double sumY = 0.0;
+        double sumX = 0.0;
+        double sumYY = 0.0;
+        double sumYX = 0.0;
+
+        for (int i = 0; i < sampleCount; i++)
+        {
+            double progress = (i + 0.5) / sampleCount;
+            double panelY =
+                visibleTopY +
+                (visibleBottomY - visibleTopY) * progress;
+
+            double distanceY = panelY - CenterY;
+            double radiusSquared =
+                DiscRadius * DiscRadius - distanceY * distanceY;
+
+            if (radiusSquared <= 0.0)
+                continue;
+
+            double edgeX =
+                CenterX + Math.Sqrt(radiusSquared);
+
+            sumY += panelY;
+            sumX += edgeX;
+            sumYY += panelY * panelY;
+            sumYX += panelY * edgeX;
+        }
+
+        double denominator =
+            sampleCount * sumYY - sumY * sumY;
+
+        if (!double.IsFinite(denominator) ||
+            Math.Abs(denominator) < 0.000001)
+        {
+            double middleY =
+                (visibleTopY + visibleBottomY) * 0.5;
+
+            double distanceY = middleY - CenterY;
+            double radiusX = Math.Sqrt(Math.Max(
+                0.0,
+                DiscRadius * DiscRadius - distanceY * distanceY));
+
+            if (radiusX <= 0.0)
+                return false;
+
+            edgeSlope = -distanceY / radiusX;
+            edgeXAtTitleTop =
+                CenterX + radiusX +
+                edgeSlope * (titleTopY - middleY);
+
+            return true;
+        }
+
+        edgeSlope =
+            (sampleCount * sumYX - sumY * sumX) /
+            denominator;
+
+        double meanY = sumY / sampleCount;
+        double meanX = sumX / sampleCount;
+
+        double edgeXAtMeanY = meanX;
+        edgeXAtTitleTop =
+            edgeXAtMeanY +
+            edgeSlope * (titleTopY - meanY);
+
+        return double.IsFinite(edgeXAtTitleTop) &&
+               double.IsFinite(edgeSlope);
+    }
+
+    private static LinearGradientBrush EnsureTitleFadeBrush(
+        TextBlock title,
+        TitleWidthCache cache)
+    {
+        if (cache.EdgeFadeBrush != null)
+            return cache.EdgeFadeBrush;
+
+        Brush? originalForeground = title.Foreground;
+
+        Color baseColor =
+            originalForeground is SolidColorBrush solidBrush
+                ? solidBrush.Color
+                : Color.FromArgb(255, 238, 238, 238);
+
+        cache.OriginalForeground = originalForeground;
+        cache.HasOriginalForeground = true;
+
+        var brush = new LinearGradientBrush
+        {
+            MappingMode = BrushMappingMode.RelativeToBoundingBox,
+            SpreadMethod = GradientSpreadMethod.Pad
+        };
+
+        brush.GradientStops.Add(new GradientStop
+        {
+            Color = WithAlpha(baseColor, 255),
+            Offset = 0.0
+        });
+        brush.GradientStops.Add(new GradientStop
+        {
+            Color = WithAlpha(baseColor, 215),
+            Offset = 0.25
+        });
+        brush.GradientStops.Add(new GradientStop
+        {
+            Color = WithAlpha(baseColor, 128),
+            Offset = 0.50
+        });
+        brush.GradientStops.Add(new GradientStop
+        {
+            Color = WithAlpha(baseColor, 40),
+            Offset = 0.75
+        });
+        brush.GradientStops.Add(new GradientStop
+        {
+            Color = WithAlpha(baseColor, 0),
+            Offset = 1.0
+        });
+
+        cache.EdgeFadeBrush = brush;
+        cache.TransparentForeground = new SolidColorBrush(
+            Color.FromArgb(
+                0,
+                baseColor.R,
+                baseColor.G,
+                baseColor.B));
+
+        return brush;
+    }
+
+    private static Color WithAlpha(Color color, byte alpha)
+    {
+        byte combinedAlpha = (byte)(
+            (color.A * alpha + 127) / 255);
+
+        return Color.FromArgb(
+            combinedAlpha,
+            color.R,
+            color.G,
+            color.B);
+    }
+
+    private static void RestoreTitleForeground(
+        TextBlock title,
+        TitleWidthCache cache)
+    {
+        if (cache.HasOriginalForeground &&
+            !ReferenceEquals(title.Foreground, cache.OriginalForeground))
+        {
+            title.Foreground = cache.OriginalForeground;
+        }
+
+        cache.IsTransparent = false;
+        cache.HasGradientPoints = false;
     }
 
     private static bool UpdateTitleContainerWidths(
