@@ -689,11 +689,10 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         TextBlock title,
         TitleWidthCache cache)
     {
-        if (cache.IsFadeApplied &&
-            !ReferenceEquals(title.Foreground, cache.OriginalForeground))
-        {
+        // Восстанавливаем также после полностью прозрачного состояния.
+        // Оно могло быть назначено, когда строка ушла за fade-зону.
+        if (!ReferenceEquals(title.Foreground, cache.OriginalForeground))
             title.Foreground = cache.OriginalForeground;
-        }
 
         cache.IsFadeApplied = false;
         cache.HasGradientPoints = false;
