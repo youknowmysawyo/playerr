@@ -64,6 +64,11 @@ public sealed partial class MainWindow
         if (_renderingScrollActive)
             return;
 
+        // WinUI 3 can throttle CompositionTarget.Rendering to 32/64 FPS
+        // when its compositor-clock wait falls back to Sleep on a coarse timer.
+        // Request 1 ms resolution only while the frame-driven scroll is active.
+        BeginRenderingTimerResolution();
+
         _lastScrollTimestamp = Stopwatch.GetTimestamp();
         _renderingScrollActive = true;
 
@@ -85,6 +90,7 @@ public sealed partial class MainWindow
         _closeRequestedAfterScroll = false;
 
         CompositionTarget.Rendering -= Scroll_Rendering;
+        EndRenderingTimerResolution();
 
         if (closeAfterScroll &&
             _isVinylOpen &&
