@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using playerr.Animation;
 using Windows.Foundation;
+using Windows.UI;
 
 namespace playerr.WinUI.Layouts;
 
@@ -34,10 +35,21 @@ public sealed class ArcTrackLayout : VirtualizingLayout
     private const double FadeEnd = 500.0;
     private const double CacheRows = 1.0;
 
+    // Заголовки должны затухать до того, как круговой Composition-клип
+    // VinylPanel отсечёт их по внешнему краю пластинки.
+    private const double DiscRadius = 750.0;
+    private const double TitleEdgeClearance = 20.0;
+    private const double TitleFadeWidth = 40.0;
+
     private sealed class RealizedRow
     {
         public required UIElement Element { get; init; }
         public int ItemIndex { get; init; }
+        public TextBlock? Title { get; init; }
+        public TitleWidthCache? TitleCache { get; init; }
+        public Point TitleOrigin { get; init; }
+        public double TitleWidth { get; init; }
+        public double TitleHeight { get; init; }
     }
 
     private sealed class TitleWidthCache
@@ -46,6 +58,14 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         public string Text { get; set; } = string.Empty;
         public double FontSize { get; set; }
         public double Width { get; set; }
+
+        public Brush? OriginalForeground { get; set; }
+        public LinearGradientBrush? EdgeFadeBrush { get; set; }
+        public SolidColorBrush? TransparentForeground { get; set; }
+        public bool IsFadeApplied { get; set; }
+        public bool HasGradientPoints { get; set; }
+        public Point LastGradientStart { get; set; }
+        public Point LastGradientEnd { get; set; }
     }
 
     private readonly List<RealizedRow> _realizedRows = new();
@@ -217,11 +237,43 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
             element.Arrange(new Rect(0.0, 0.0, ItemWidth, ItemHeight));
 
+            TextBlock? title = FindTrackTitleTextBlock(element);
+            TitleWidthCache? titleCache = null;
+            Point titleOrigin = default;
+            double titleWidth = 0.0;
+            double titleHeight = 0.0;
+
+            if (title != null)
+            {
+                titleCache = _titleWidthCache.GetValue(
+                    title,
+                    static _ => new TitleWidthCache());
+
+                titleOrigin = GetTitleOriginInRow(title, element);
+
+                titleWidth = double.IsFinite(title.ActualWidth) &&
+                             title.ActualWidth > 0.0
+                    ? title.ActualWidth
+                    : titleCache.Width;
+
+                titleHeight = double.IsFinite(title.ActualHeight) &&
+                              title.ActualHeight > 0.0
+                    ? title.ActualHeight
+                    : 34.0;
+
+                EnsureTitleFadeBrush(title, titleCache);
+            }
+
             _realizedRows.Add(
                 new RealizedRow
                 {
                     Element = element,
-                    ItemIndex = index
+                    ItemIndex = index,
+                    Title = title,
+                    TitleCache = titleCache,
+                    TitleOrigin = titleOrigin,
+                    TitleWidth = titleWidth,
+                    TitleHeight = titleHeight
                 });
         }
 
@@ -300,6 +352,8 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             row.Element.Opacity = (float)opacity;
             row.Element.Translation =
                 new Vector3((float)x, (float)y, 0.0f);
+
+            UpdateTrackTitleEdgeFade(row, x, y);
         }
     }
 
@@ -405,6 +459,244 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         }
 
         return layoutChanged;
+    }
+
+    private static TextBlock? FindTrackTitleTextBlock(UIElement root)
+    {
+        if (root is TextBlock title &&
+            string.Equals(
+                title.Tag as string,
+                "TrackTitle",
+                StringComparison.Ordinal))
+        {
+            return title;
+        }
+
+        int childCount = VisualTreeHelper.GetChildrenCount(root);
+
+        for (int i = 0; i < childCount; i++)
+        {
+            if (VisualTreeHelper.GetChild(root, i) is UIElement child)
+            {
+                TextBlock? result = FindTrackTitleTextBlock(child);
+
+                if (result != null)
+                    return result;
+            }
+        }
+
+        return null;
+    }
+
+    private static Point GetTitleOriginInRow(
+        TextBlock title,
+        UIElement rowElement)
+    {
+        try
+        {
+            GeneralTransform transform = title.TransformToVisual(rowElement);
+            return transform.TransformPoint(new Point(0.0, 0.0));
+        }
+        catch (InvalidOperationException)
+        {
+            // Геометрия шаблона: колонка обложки 84 px и отступ текста 10 px.
+            // Вертикальная позиция Canvas в строке 88 px.
+            return new Point(94.0, 15.0);
+        }
+    }
+
+    private static LinearGradientBrush EnsureTitleFadeBrush(
+        TextBlock title,
+        TitleWidthCache cache)
+    {
+        if (cache.EdgeFadeBrush != null)
+            return cache.EdgeFadeBrush;
+
+        Brush? originalForeground = title.Foreground;
+        Color baseColor = originalForeground is SolidColorBrush solidBrush
+            ? solidBrush.Color
+            : Color.FromArgb(255, 238, 238, 238);
+
+        cache.OriginalForeground = originalForeground;
+
+        var brush = new LinearGradientBrush
+        {
+            MappingMode = BrushMappingMode.RelativeToBoundingBox,
+            SpreadMethod = GradientSpreadMethod.Pad
+        };
+
+        brush.GradientStops.Add(new GradientStop
+        {
+            Color = WithAlpha(baseColor, 255),
+            Offset = 0.0
+        });
+        brush.GradientStops.Add(new GradientStop
+        {
+            Color = WithAlpha(baseColor, 215),
+            Offset = 0.25
+        });
+        brush.GradientStops.Add(new GradientStop
+        {
+            Color = WithAlpha(baseColor, 128),
+            Offset = 0.50
+        });
+        brush.GradientStops.Add(new GradientStop
+        {
+            Color = WithAlpha(baseColor, 40),
+            Offset = 0.75
+        });
+        brush.GradientStops.Add(new GradientStop
+        {
+            Color = WithAlpha(baseColor, 0),
+            Offset = 1.0
+        });
+
+        cache.EdgeFadeBrush = brush;
+        cache.TransparentForeground = new SolidColorBrush(
+            Color.FromArgb(0, baseColor.R, baseColor.G, baseColor.B));
+
+        return brush;
+    }
+
+    private static Color WithAlpha(Color color, byte alpha)
+    {
+        byte combinedAlpha = (byte)(
+            (color.A * alpha + 127) / 255);
+
+        return Color.FromArgb(
+            combinedAlpha,
+            color.R,
+            color.G,
+            color.B);
+    }
+
+    private static void UpdateTrackTitleEdgeFade(
+        RealizedRow row,
+        double rowX,
+        double rowY)
+    {
+        TextBlock? title = row.Title;
+        TitleWidthCache? cache = row.TitleCache;
+
+        if (title == null || cache == null)
+            return;
+
+        double width = row.TitleWidth;
+        double height = row.TitleHeight;
+
+        if (!double.IsFinite(width) || width <= 0.0 ||
+            !double.IsFinite(height) || height <= 0.0)
+        {
+            return;
+        }
+
+        double titleTopY = rowY + row.TitleOrigin.Y;
+        double titleCenterY = titleTopY + height * 0.5;
+        double distanceY = titleCenterY - CenterY;
+
+        double remainingRadiusSquared =
+            DiscRadius * DiscRadius - distanceY * distanceY;
+
+        if (remainingRadiusSquared <= 0.0)
+        {
+            RestoreTitleForeground(title, cache);
+            return;
+        }
+
+        double horizontalRadius =
+            Math.Sqrt(remainingRadiusSquared);
+
+        double discRightEdge =
+            CenterX + horizontalRadius;
+
+        // Касательная аппроксимация окружности на высоте строки.
+        // В отличие от горизонтальной полосы она повторяет наклон края круга
+        // у верхних и нижних строк, не создавая bitmap на каждом кадре.
+        double slope = -distanceY / horizontalRadius;
+
+        double edgeAtTitleTop =
+            discRightEdge - slope * height * 0.5;
+
+        double fadeEndAtTitleTop =
+            edgeAtTitleTop - TitleEdgeClearance;
+
+        double fadeStartAtTitleTop =
+            fadeEndAtTitleTop - TitleFadeWidth;
+
+        double titleLeftX =
+            rowX + row.TitleOrigin.X;
+
+        double startLocalX =
+            fadeStartAtTitleTop - titleLeftX;
+
+        double endLocalX =
+            fadeEndAtTitleTop - titleLeftX;
+
+        // Название целиком заканчивается до зоны затухания.
+        if (startLocalX >= width)
+        {
+            RestoreTitleForeground(title, cache);
+            return;
+        }
+
+        // Название целиком лежит за зоной затухания и будет скрыто
+        // круглым клипом VinylPanel.
+        if (endLocalX <= 0.0)
+        {
+            if (!ReferenceEquals(title.Foreground, cache.TransparentForeground))
+                title.Foreground = cache.TransparentForeground;
+
+            cache.IsFadeApplied = false;
+            cache.HasGradientPoints = false;
+            return;
+        }
+
+        LinearGradientBrush fadeBrush =
+            EnsureTitleFadeBrush(title, cache);
+
+        var startPoint = new Point(
+            startLocalX / width,
+            0.0);
+
+        var endPoint = new Point(
+            endLocalX / width,
+            -slope * TitleFadeWidth / height);
+
+        bool pointsChanged =
+            !cache.HasGradientPoints ||
+            Math.Abs(cache.LastGradientStart.X - startPoint.X) > 0.0005 ||
+            Math.Abs(cache.LastGradientStart.Y - startPoint.Y) > 0.0005 ||
+            Math.Abs(cache.LastGradientEnd.X - endPoint.X) > 0.0005 ||
+            Math.Abs(cache.LastGradientEnd.Y - endPoint.Y) > 0.0005;
+
+        if (pointsChanged)
+        {
+            fadeBrush.StartPoint = startPoint;
+            fadeBrush.EndPoint = endPoint;
+
+            cache.LastGradientStart = startPoint;
+            cache.LastGradientEnd = endPoint;
+            cache.HasGradientPoints = true;
+        }
+
+        if (!ReferenceEquals(title.Foreground, fadeBrush))
+            title.Foreground = fadeBrush;
+
+        cache.IsFadeApplied = true;
+    }
+
+    private static void RestoreTitleForeground(
+        TextBlock title,
+        TitleWidthCache cache)
+    {
+        if (cache.IsFadeApplied &&
+            !ReferenceEquals(title.Foreground, cache.OriginalForeground))
+        {
+            title.Foreground = cache.OriginalForeground;
+        }
+
+        cache.IsFadeApplied = false;
+        cache.HasGradientPoints = false;
     }
 
     private void GetRealizedRange(
