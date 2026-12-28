@@ -559,17 +559,8 @@ public sealed partial class MainWindow
                         _scrollVelocity,
                         deltaTime);
 
-                // Do not let the spring pass the target and rebound.
-                // The previous frame position and this integrated position
-                // determine whether the target was crossed during this step.
-                bool crossedSnapTarget =
-                    distance == 0.0 ||
-                    (distance > 0.0 && newPosition >= _snapTarget) ||
-                    (distance < 0.0 && newPosition <= _snapTarget);
-
-                if (crossedSnapTarget ||
-                    (Math.Abs(distance) < 0.25 &&
-                     Math.Abs(_scrollVelocity) < 1.5))
+                if (Math.Abs(distance) < 0.25 &&
+                    Math.Abs(_scrollVelocity) < 1.5)
                 {
                     SetScrollPosition(_snapTarget);
                     StopScrolling();
