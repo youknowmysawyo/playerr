@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Media;
 using playerr.Animation;
 using Windows.Foundation;
 
@@ -39,7 +41,18 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         public int ItemIndex { get; init; }
     }
 
+    private sealed class TitleWidthCache
+    {
+        public bool IsInitialized { get; set; }
+        public string Text { get; set; } = string.Empty;
+        public double FontSize { get; set; }
+        public double Width { get; set; }
+    }
+
     private readonly List<RealizedRow> _realizedRows = new();
+
+    private readonly ConditionalWeakTable<TextBlock, TitleWidthCache>
+        _titleWidthCache = new();
 
     private double _verticalOffset;
     private int _realizedItemCount;
@@ -157,6 +170,12 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             {
                 UIElement element = context.GetOrCreateElementAt(index);
                 element.Measure(itemSize);
+
+                // Titles use their full measured text width instead of the
+                // fixed width of the surrounding list column. This prevents
+                // the trailing glyph from being cut by layout rounding.
+                if (PrepareTrackTitleTextBlocks(element))
+                    element.Measure(itemSize);
             }
         }
 
@@ -283,6 +302,110 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             row.Element.Translation =
                 new Vector3((float)x, (float)y, 0.0f);
         }
+    }
+
+    private bool PrepareTrackTitleTextBlocks(UIElement root)
+    {
+        bool layoutChanged = false;
+
+        if (root is TextBlock title &&
+            string.Equals(
+                title.Tag as string,
+                "TrackTitle",
+                StringComparison.Ordinal))
+        {
+            TitleWidthCache cache =
+                _titleWidthCache.GetValue(
+                    title,
+                    static _ => new TitleWidthCache());
+
+            if (PrepareTrackTitleLayout(title, cache))
+                layoutChanged = true;
+        }
+
+        int childCount = VisualTreeHelper.GetChildrenCount(root);
+
+        for (int i = 0; i < childCount; i++)
+        {
+            if (VisualTreeHelper.GetChild(root, i) is UIElement child &&
+                PrepareTrackTitleTextBlocks(child))
+            {
+                layoutChanged = true;
+            }
+        }
+
+        return layoutChanged;
+    }
+
+    private static bool PrepareTrackTitleLayout(
+        TextBlock title,
+        TitleWidthCache cache)
+    {
+        bool layoutChanged = false;
+
+        if (title.TextTrimming != TextTrimming.None)
+        {
+            title.TextTrimming = TextTrimming.None;
+            layoutChanged = true;
+        }
+
+        if (title.TextWrapping != TextWrapping.NoWrap)
+        {
+            title.TextWrapping = TextWrapping.NoWrap;
+            layoutChanged = true;
+        }
+
+        if (!double.IsPositiveInfinity(title.MaxWidth))
+        {
+            title.MaxWidth = double.PositiveInfinity;
+            layoutChanged = true;
+        }
+
+        if (title.HorizontalAlignment != HorizontalAlignment.Left)
+        {
+            title.HorizontalAlignment = HorizontalAlignment.Left;
+            layoutChanged = true;
+        }
+
+        bool textChanged =
+            !cache.IsInitialized ||
+            !string.Equals(
+                cache.Text,
+                title.Text,
+                StringComparison.Ordinal) ||
+            cache.FontSize != title.FontSize;
+
+        if (textChanged)
+        {
+            // Measure without the previous width restriction, then keep
+            // one extra pixel so the last glyph is not cut at its edge.
+            title.Width = double.NaN;
+            title.Measure(
+                new Size(
+                    double.PositiveInfinity,
+                    double.PositiveInfinity));
+
+            double measuredWidth = title.DesiredSize.Width;
+
+            if (!double.IsFinite(measuredWidth) || measuredWidth <= 0)
+                return layoutChanged;
+
+            cache.Text = title.Text ?? string.Empty;
+            cache.FontSize = title.FontSize;
+            cache.Width = Math.Max(
+                1.0,
+                Math.Ceiling(measuredWidth + 1.0));
+            cache.IsInitialized = true;
+        }
+
+        if (!double.IsFinite(title.Width) ||
+            Math.Abs(title.Width - cache.Width) > 0.1)
+        {
+            title.Width = cache.Width;
+            layoutChanged = true;
+        }
+
+        return layoutChanged;
     }
 
     private void GetRealizedRange(
