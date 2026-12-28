@@ -843,7 +843,6 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         }
 
         Canvas? titleCanvas = null;
-        StackPanel? textStack = null;
         Grid? contentGrid = null;
 
         DependencyObject? current = title;
@@ -855,9 +854,6 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             if (current is Canvas canvas && titleCanvas == null)
                 titleCanvas = canvas;
 
-            if (current is StackPanel stack && textStack == null)
-                textStack = stack;
-
             if (current is Grid grid &&
                 grid.ColumnDefinitions.Count == 2 &&
                 contentGrid == null)
@@ -867,7 +863,6 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         }
 
         if (titleCanvas == null ||
-            textStack == null ||
             contentGrid == null)
         {
             return false;
@@ -882,7 +877,6 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         bool changed = false;
 
         changed |= SetElementWidth(titleCanvas, textColumnWidth);
-        changed |= SetElementWidth(textStack, textColumnWidth);
         changed |= SetElementWidth(contentGrid, contentGridWidth);
         changed |= SetElementWidth(itemButton, buttonWidth);
 
