@@ -272,39 +272,40 @@
                                         </Grid>
                                     </Border>
 
-                                    <Canvas
+                                    <StackPanel
                                         Grid.Column="1"
                                         Width="368"
-                                        Height="58.4"
                                         Margin="10,0,0,0"
                                         HorizontalAlignment="Left"
                                         VerticalAlignment="Center"
-                                        UseLayoutRounding="False">
+                                        Spacing="0">
+
+                                        <Canvas
+                                            Width="368"
+                                            Height="34"
+                                            HorizontalAlignment="Left"
+                                            >
+                                            <TextBlock
+                                                Canvas.Left="0"
+                                                Canvas.Top="0"
+                                                Tag="TrackTitle"
+                                                Text="{x:Bind Title, Mode=OneWay}"
+                                                FontSize="27"
+                                                FontWeight="Light"
+                                                Foreground="#EEEEEE"
+                                                TextWrapping="NoWrap"
+                                                TextTrimming="None" />
+                                        </Canvas>
 
                                         <TextBlock
-                                            Canvas.Left="0"
-                                            Canvas.Top="0"
-                                            Tag="TrackTitle"
-                                            Text="{x:Bind Title, Mode=OneWay}"
-                                            FontSize="27"
-                                            FontWeight="Light"
-                                            Foreground="#EEEEEE"
-                                            TextWrapping="NoWrap"
-                                            TextTrimming="None"
-                                            UseLayoutRounding="False" />
-
-                                        <TextBlock
-                                            Canvas.Left="0"
-                                            Canvas.Top="38"
                                             Text="{x:Bind Subtitle, Mode=OneWay}"
                                             FontSize="17"
                                             Foreground="#858589"
+                                            Margin="0,4,0,0"
                                             HorizontalAlignment="Left"
-                                            TextWrapping="NoWrap"
                                             TextTrimming="CharacterEllipsis"
-                                            MaxWidth="350"
-                                            UseLayoutRounding="False" />
-                                    </Canvas>
+                                            MaxWidth="350" />
+                                    </StackPanel>
                                 </Grid>
                             </Button>
                         </DataTemplate>

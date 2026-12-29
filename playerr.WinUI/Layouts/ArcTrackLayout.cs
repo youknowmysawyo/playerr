@@ -243,6 +243,15 @@ public sealed class ArcTrackLayout : VirtualizingLayout
                 element,
                 true);
 
+            // The row is translated by fractional DIP coordinates for smooth
+            // motion. Snap the complete row visual as one unit so the artwork,
+            // title and artist keep the same physical-pixel alignment.
+            Visual rowVisual =
+                ElementCompositionPreview.GetElementVisual(element);
+
+            if (!rowVisual.IsPixelSnappingEnabled)
+                rowVisual.IsPixelSnappingEnabled = true;
+
             element.Arrange(
                 new Rect(
                     0.0,
@@ -843,6 +852,7 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         }
 
         Canvas? titleCanvas = null;
+        StackPanel? textStack = null;
         Grid? contentGrid = null;
 
         DependencyObject? current = title;
@@ -854,6 +864,9 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             if (current is Canvas canvas && titleCanvas == null)
                 titleCanvas = canvas;
 
+            if (current is StackPanel stack && textStack == null)
+                textStack = stack;
+
             if (current is Grid grid &&
                 grid.ColumnDefinitions.Count == 2 &&
                 contentGrid == null)
@@ -863,6 +876,7 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         }
 
         if (titleCanvas == null ||
+            textStack == null ||
             contentGrid == null)
         {
             return false;
@@ -877,6 +891,7 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         bool changed = false;
 
         changed |= SetElementWidth(titleCanvas, textColumnWidth);
+        changed |= SetElementWidth(textStack, textColumnWidth);
         changed |= SetElementWidth(contentGrid, contentGridWidth);
         changed |= SetElementWidth(itemButton, buttonWidth);
 
