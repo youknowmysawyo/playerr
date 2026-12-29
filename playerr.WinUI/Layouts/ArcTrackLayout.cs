@@ -243,15 +243,6 @@ public sealed class ArcTrackLayout : VirtualizingLayout
                 element,
                 true);
 
-            // The row is translated by fractional DIP coordinates for smooth
-            // motion. Snap the complete row visual as one unit so the artwork,
-            // title and artist keep the same physical-pixel alignment.
-            Visual rowVisual =
-                ElementCompositionPreview.GetElementVisual(element);
-
-            if (!rowVisual.IsPixelSnappingEnabled)
-                rowVisual.IsPixelSnappingEnabled = true;
-
             element.Arrange(
                 new Rect(
                     0.0,
