@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using Microsoft.UI.Composition;
@@ -10,6 +11,7 @@ using Microsoft.UI.Xaml.Media;
 using playerr.Animation;
 using Windows.Foundation;
 using Windows.UI;
+using playerr.WinUI;
 
 namespace playerr.WinUI.Layouts;
 
@@ -83,6 +85,30 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
     private Compositor? _compositor;
     private CompositionPropertySet? _motionProperties;
+    private ScrollDiagnostics? _diagnostics;
+
+    internal void SetDiagnostics(ScrollDiagnostics? diagnostics)
+    {
+        _diagnostics = diagnostics;
+    }
+
+    public void BeginDiagnosticsCapture()
+    {
+        if (_diagnostics == null || !_diagnostics.IsCapturing)
+            return;
+
+        foreach (RealizedRow row in _realizedRows)
+        {
+            Image? image = FindTrackArtworkImage(row.Element);
+            if (image != null)
+                _diagnostics.TrackImage(image);
+        }
+    }
+
+    public void EndDiagnosticsCapture()
+    {
+        // Image handlers are detached by ScrollDiagnostics after capture.
+    }
 
     public CompositionPropertySet MotionProperties =>
         _motionProperties ??
@@ -119,6 +145,12 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
             if (_realizedItemCount <= 0)
             {
+                _diagnostics?.RecordLayoutDecision(
+                    "InvalidateMeasure_NoRealizedItems",
+                    _realizedFirstIndex,
+                    _realizedLastIndex,
+                    _verticalOffset);
+
                 InvalidateMeasure();
                 return;
             }
@@ -132,7 +164,15 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             if (firstIndex < 0 || lastIndex < firstIndex)
             {
                 if (_realizedFirstIndex >= 0)
+                {
+                    _diagnostics?.RecordLayoutDecision(
+                        "InvalidateMeasure_EmptyRange",
+                        firstIndex,
+                        lastIndex,
+                        _verticalOffset);
+
                     InvalidateMeasure();
+                }
 
                 return;
             }
@@ -145,16 +185,34 @@ public sealed class ArcTrackLayout : VirtualizingLayout
                 firstIndex < _realizedFirstIndex ||
                 lastIndex > _realizedLastIndex)
             {
+                _diagnostics?.RecordLayoutDecision(
+                    "InvalidateMeasure_RealizedRangeChanged",
+                    firstIndex,
+                    lastIndex,
+                    _verticalOffset);
+
                 InvalidateMeasure();
             }
             else if (_realizedRows.Count == 0)
             {
                 // На первом проходе элементы измерены, но ещё не размещены.
+                _diagnostics?.RecordLayoutDecision(
+                    "InvalidateArrange_InitialRealization",
+                    firstIndex,
+                    lastIndex,
+                    _verticalOffset);
+
                 InvalidateArrange();
             }
             else
             {
                 // Обновляем только визуальные смещения, не запуская новый layout-проход.
+                _diagnostics?.RecordLayoutDecision(
+                    "DirectTranslationUpdate",
+                    firstIndex,
+                    lastIndex,
+                    _verticalOffset);
+
                 UpdateRealizedRows();
             }
         }
@@ -173,6 +231,10 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         VirtualizingLayoutContext context,
         Size availableSize)
     {
+        long measureStarted = _diagnostics?.IsCapturing == true
+            ? Stopwatch.GetTimestamp()
+            : 0;
+
         _realizedItemCount = context.ItemCount;
 
         GetRealizedRange(
@@ -206,6 +268,13 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             }
         }
 
+        _diagnostics?.RecordLayoutOperation(
+            "MeasureOverride",
+            measureStarted,
+            Math.Max(0, lastIndex - firstIndex + 1),
+            firstIndex,
+            lastIndex);
+
         return new Size(1500.0, 1500.0);
     }
 
@@ -213,6 +282,10 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         VirtualizingLayoutContext context,
         Size finalSize)
     {
+        long arrangeStarted = _diagnostics?.IsCapturing == true
+            ? Stopwatch.GetTimestamp()
+            : 0;
+
         int itemCount = context.ItemCount;
 
         if (_realizedItemCount != itemCount)
@@ -232,7 +305,16 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         _realizedRows.Clear();
 
         if (firstIndex < 0 || lastIndex < firstIndex)
+        {
+            _diagnostics?.RecordLayoutOperation(
+                "ArrangeOverride_Empty",
+                arrangeStarted,
+                0,
+                firstIndex,
+                lastIndex);
+
             return new Size(1500.0, 1500.0);
+        }
 
         for (int index = firstIndex; index <= lastIndex; index++)
         {
@@ -288,11 +370,25 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
         UpdateRealizedRows();
 
+        _diagnostics?.RecordLayoutOperation(
+            "ArrangeOverride",
+            arrangeStarted,
+            _realizedRows.Count,
+            firstIndex,
+            lastIndex);
+
         return new Size(1500.0, 1500.0);
     }
 
     private void UpdateRealizedRows()
     {
+        long updateStarted = _diagnostics?.IsCapturing == true
+            ? Stopwatch.GetTimestamp()
+            : 0;
+
+        bool captureVisuals = _diagnostics?.ShouldCaptureVisualSample(
+            updateStarted) == true;
+
         double spacing = TrackSpacing;
         double baseRowCenterY =
             StartY + ItemHeight / 2.0 - CenterY - _verticalOffset;
@@ -363,6 +459,173 @@ public sealed class ArcTrackLayout : VirtualizingLayout
                 new Vector3((float)x, (float)y, 0.0f);
 
             UpdateTrackTitleEdgeFade(row, x, y);
+
+            if (captureVisuals &&
+                absoluteDistance <= spacing * 3.2)
+            {
+                CaptureRowVisualSample(
+                    row,
+                    x,
+                    y);
+            }
+        }
+
+        _diagnostics?.RecordLayoutOperation(
+            "UpdateRealizedRows",
+            updateStarted,
+            _realizedRows.Count,
+            _realizedFirstIndex,
+            _realizedLastIndex);
+    }
+
+    private void CaptureRowVisualSample(
+        RealizedRow row,
+        double expectedX,
+        double expectedY)
+    {
+        ScrollDiagnostics? diagnostics = _diagnostics;
+        if (diagnostics == null || !diagnostics.IsCapturing)
+            return;
+
+        TextBlock? title = null;
+        TextBlock? artist = null;
+        Image? image = null;
+
+        FindRowVisualElements(
+            row.Element,
+            ref title,
+            ref artist,
+            ref image);
+
+        if (image != null)
+            diagnostics.TrackImage(image);
+
+        Visual visual =
+            ElementCompositionPreview.GetElementVisual(row.Element);
+
+        Vector3 translation = row.Element.Translation;
+
+        try
+        {
+            diagnostics.RecordRowVisualSample(
+                row.ItemIndex,
+            Stopwatch.GetElapsedTime(
+                diagnostics.GetCaptureStartTimestamp(),
+                Stopwatch.GetTimestamp()).TotalMilliseconds,
+            new Vector2((float)expectedX, (float)expectedY),
+            translation,
+            visual.Offset,
+            visual.Size,
+            visual.IsPixelSnappingEnabled,
+            row.Element is FrameworkElement rowElement && rowElement.UseLayoutRounding,
+            title?.UseLayoutRounding ?? false,
+            artist?.UseLayoutRounding ?? false,
+            image?.UseLayoutRounding ?? false,
+            GetRelativeRect(title, row.Element),
+            GetRelativeRect(artist, row.Element),
+            GetRelativeRect(image, row.Element),
+            image?.Source?.GetType().FullName,
+            image?.Source == null
+                ? 0
+                : RuntimeHelpers.GetHashCode(image.Source));
+        }
+        catch (Exception exception)
+        {
+            // Diagnostics must never alter scrolling if a transient visual
+            // has not yet been connected to the XAML tree.
+            diagnostics.RecordDiagnosticError(
+                "ROW_VISUAL_SAMPLE",
+                exception.GetType().Name + ": " + exception.Message);
+        }
+    }
+
+    private static void FindRowVisualElements(
+        UIElement root,
+        ref TextBlock? title,
+        ref TextBlock? artist,
+        ref Image? image)
+    {
+        if (root is TextBlock textBlock)
+        {
+            if (string.Equals(
+                textBlock.Tag as string,
+                "TrackTitle",
+                StringComparison.Ordinal))
+            {
+                title = textBlock;
+            }
+            else if (!string.Equals(
+                textBlock.Text,
+                "♪",
+                StringComparison.Ordinal))
+            {
+                artist = textBlock;
+            }
+        }
+
+        if (root is Image artworkImage)
+            image = artworkImage;
+
+        int childCount = VisualTreeHelper.GetChildrenCount(root);
+
+        for (int i = 0; i < childCount; i++)
+        {
+            if (VisualTreeHelper.GetChild(root, i) is UIElement child)
+            {
+                FindRowVisualElements(
+                    child,
+                    ref title,
+                    ref artist,
+                    ref image);
+            }
+        }
+    }
+
+    private static Image? FindTrackArtworkImage(UIElement root)
+    {
+        if (root is Image image)
+            return image;
+
+        int childCount = VisualTreeHelper.GetChildrenCount(root);
+
+        for (int i = 0; i < childCount; i++)
+        {
+            if (VisualTreeHelper.GetChild(root, i) is UIElement child)
+            {
+                Image? result = FindTrackArtworkImage(child);
+                if (result != null)
+                    return result;
+            }
+        }
+
+        return null;
+    }
+
+    private static Rect GetRelativeRect(
+        FrameworkElement? element,
+        UIElement rowElement)
+    {
+        if (element == null)
+            return new Rect();
+
+        try
+        {
+            GeneralTransform transform = element.TransformToVisual(rowElement);
+            Point origin = transform.TransformPoint(new Point(0.0, 0.0));
+
+            return new Rect(
+                origin.X,
+                origin.Y,
+                element.ActualWidth,
+                element.ActualHeight);
+        }
+        catch (Exception)
+        {
+            return new Rect(
+                double.NaN,
+                double.NaN,
+                element.ActualWidth,
+                element.ActualHeight);
         }
     }
 

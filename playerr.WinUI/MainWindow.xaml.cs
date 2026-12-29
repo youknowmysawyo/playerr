@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -13,12 +14,14 @@ using Microsoft.UI.Windowing;
 using playerr.Library;
 using playerr.WinUI.Layouts;
 using Windows.Foundation;
+using Windows.System;
 
 namespace playerr.WinUI;
 
 public sealed partial class MainWindow : Window, INotifyPropertyChanged
 {
     private readonly ArcTrackLayout _arcTrackLayout = new();
+    private readonly ScrollDiagnostics _scrollDiagnostics = new();
 
     private IReadOnlyList<LibraryItemData> _tracks =
         Array.Empty<LibraryItemData>();
@@ -89,6 +92,20 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
 
         RootGrid.DataContext = this;
         TrackRepeater.Layout = _arcTrackLayout;
+
+        var diagnosticsAccelerator = new KeyboardAccelerator
+        {
+            Key = VirtualKey.F12,
+            Modifiers =
+                VirtualKeyModifiers.Control |
+                VirtualKeyModifiers.Shift
+        };
+
+        diagnosticsAccelerator.Invoked +=
+            ScrollDiagnostics_Invoked;
+
+        RootGrid.KeyboardAccelerators.Add(
+            diagnosticsAccelerator);
 
         InitializeVinylInteraction();
         InitializePlaybackControls();
@@ -185,10 +202,92 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         Close();
     }
 
+    private async void ScrollDiagnostics_Invoked(
+        KeyboardAccelerator sender,
+        KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+
+        try
+        {
+            if (!_scrollDiagnostics.IsCapturing)
+            {
+                _scrollDiagnostics.Start(
+                    _arcTrackLayout,
+                    RootGrid,
+                    TrackRepeater,
+                    Tracks.Count,
+                    RenderingTimerResolutionRequested,
+                    LastTimeBeginPeriodResult,
+                    LastTimeEndPeriodResult);
+
+                _scrollDiagnostics.RecordConfiguration(
+                    "SCROLL_PHYSICS",
+                    $"friction={ScrollFriction}; maxSpeed={ScrollMaxSpeed}; impulse={ScrollImpulse}; springStrength={SpringStrength}; springDamping={SpringDamping}; maxOverscroll={MaxOverscroll}; snapIdleDelay={SnapIdleDelay}; snapStartSpeed={SnapStartSpeed}; snapStrength={SnapStrength}; snapDamping={SnapDamping}; trackSpacing={_arcTrackLayout.TrackSpacing}; pathRadius={_arcTrackLayout.TrackPathRadiusValue}; maxOffset={_arcTrackLayout.GetMaximumOffset(Tracks.Count)}; trackCount={Tracks.Count}");
+
+                await ShowScrollDiagnosticsDialog(
+                    "Сбор начат",
+                    "Диагностика записывает интервалы кадров, работу UI-потока, layout, Composition Translation, геометрию строк, изображения, память и системные параметры.\n\nТеперь открой пластинку и воспроизведи проблему с прокруткой. Для остановки и сохранения нажми Ctrl+Shift+F12 ещё раз.");
+                return;
+            }
+
+            string reportPath =
+                await _scrollDiagnostics.StopAndSaveAsync(
+                    RenderingTimerResolutionRequested,
+                    LastTimeBeginPeriodResult,
+                    LastTimeEndPeriodResult);
+
+            try
+            {
+                Process.Start(
+                    new ProcessStartInfo
+                    {
+                        FileName = "notepad.exe",
+                        Arguments = $"\"{reportPath}\"",
+                        UseShellExecute = true
+                    });
+            }
+            catch
+            {
+                // Файл уже сохранён; его путь будет показан в диалоге.
+            }
+
+            await ShowScrollDiagnosticsDialog(
+                "Диагностика сохранена",
+                "Файл открыт в Блокноте. Прикрепи его сюда:\n\n" +
+                reportPath);
+        }
+        catch (Exception exception)
+        {
+            await ShowScrollDiagnosticsDialog(
+                "Ошибка диагностики",
+                exception.ToString());
+        }
+    }
+
+    private async Task ShowScrollDiagnosticsDialog(
+        string title,
+        string message)
+    {
+        if (RootGrid.XamlRoot == null)
+            return;
+
+        var dialog = new ContentDialog
+        {
+            Title = title,
+            Content = message,
+            CloseButtonText = "Понятно",
+            XamlRoot = RootGrid.XamlRoot
+        };
+
+        await dialog.ShowAsync();
+    }
+
     private void MainWindow_Closed(object sender, WindowEventArgs args)
     {
         _closeRequestedAfterScroll = false;
         StopVinylInteraction();
+        _scrollDiagnostics.Dispose();
         DisposePlayback();
     }
 

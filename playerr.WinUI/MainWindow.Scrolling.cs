@@ -71,6 +71,11 @@ public sealed partial class MainWindow
         // Request 1 ms resolution only while the frame-driven scroll is active.
         BeginRenderingTimerResolution();
 
+        _scrollDiagnostics.RecordTimerResolutionAction(
+            "timeBeginPeriod",
+            LastTimeBeginPeriodResult,
+            RenderingTimerResolutionRequested);
+
         _lastScrollTimestamp = Stopwatch.GetTimestamp();
         _renderingScrollActive = true;
 
@@ -93,6 +98,11 @@ public sealed partial class MainWindow
 
         CompositionTarget.Rendering -= Scroll_Rendering;
         EndRenderingTimerResolution();
+
+        _scrollDiagnostics.RecordTimerResolutionAction(
+            "timeEndPeriod",
+            LastTimeEndPeriodResult,
+            RenderingTimerResolutionRequested);
 
         if (closeAfterScroll &&
             _isVinylOpen &&
@@ -170,6 +180,15 @@ public sealed partial class MainWindow
 
         double impulse =
             -steps * spacing * ScrollImpulse * speedFactor;
+
+        _scrollDiagnostics.RecordWheelInput(
+            steps,
+            interval,
+            speedFactor,
+            impulse,
+            position,
+            _scrollVelocity,
+            _scrollImpulseRamps.Count);
 
         double maximumVelocity =
             spacing * ScrollMaxSpeed;
@@ -290,6 +309,12 @@ public sealed partial class MainWindow
         _isMiddleDragScrolling = true;
         _isSnapping = false;
 
+        _scrollDiagnostics.RecordPointerEvent(
+            "MIDDLE_DRAG_START",
+            _middleDragStartPosition,
+            _scrollVelocity,
+            _middleDragTargetVelocity);
+
         _scrollImpulseRamps.Clear();
         _scrollPendingImpulse = 0;
         _lastWheelTimestamp = Stopwatch.GetTimestamp();
@@ -357,6 +382,12 @@ public sealed partial class MainWindow
 
         _middleDragTargetVelocity =
             normalizedDistance * _middleDragMaximumVelocity;
+
+        _scrollDiagnostics.RecordPointerEvent(
+            "MIDDLE_DRAG_MOVE",
+            pointerPosition,
+            _scrollVelocity,
+            _middleDragTargetVelocity);
     }
 
     private void UpdateMiddleDragVelocity(double deltaTime)
@@ -383,6 +414,13 @@ public sealed partial class MainWindow
             return;
 
         _isMiddleDragScrolling = false;
+
+        _scrollDiagnostics.RecordPointerEvent(
+            "MIDDLE_DRAG_END",
+            _middleDragStartPosition,
+            _scrollVelocity,
+            _middleDragTargetVelocity);
+
         _middleDragTargetVelocity = 0;
         _middleDragMaximumVelocity = 0;
         _lastWheelTimestamp = Stopwatch.GetTimestamp();
@@ -412,6 +450,59 @@ public sealed partial class MainWindow
     }
 
     private void Scroll_Rendering(object sender, object args)
+    {
+        if (!_scrollDiagnostics.IsCapturing)
+        {
+            Scroll_RenderingCore(sender, args);
+            return;
+        }
+
+        long frameStarted = Stopwatch.GetTimestamp();
+
+        double rawDeltaMilliseconds = _lastScrollTimestamp == 0
+            ? 0.0
+            : Stopwatch.GetElapsedTime(
+                _lastScrollTimestamp,
+                frameStarted).TotalMilliseconds;
+
+        double positionBefore = _arcTrackLayout.VerticalOffset;
+        double maxOffset = GetScrollMaximumOffset();
+
+        bool outsideBounds =
+            positionBefore < 0.0 ||
+            positionBefore > maxOffset;
+
+        _scrollDiagnostics.BeginRenderingFrame(
+            frameStarted,
+            rawDeltaMilliseconds,
+            positionBefore,
+            _scrollVelocity,
+            _snapTarget,
+            _isSnapping,
+            _isMiddleDragScrolling,
+            outsideBounds,
+            _scrollImpulseRamps.Count,
+            RenderingTimerResolutionRequested);
+
+        try
+        {
+            Scroll_RenderingCore(sender, args);
+        }
+        finally
+        {
+            _scrollDiagnostics.EndRenderingFrame(
+                frameStarted,
+                Stopwatch.GetTimestamp(),
+                _arcTrackLayout.VerticalOffset,
+                _scrollVelocity,
+                _snapTarget,
+                _isSnapping,
+                _isMiddleDragScrolling,
+                RenderingTimerResolutionRequested);
+        }
+    }
+
+    private void Scroll_RenderingCore(object sender, object args)
     {
         if (!_renderingScrollActive)
             return;

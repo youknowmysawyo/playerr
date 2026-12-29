@@ -7,6 +7,17 @@ public sealed partial class MainWindow
     private const uint RenderingTimerResolutionMilliseconds = 1;
 
     private bool _renderingTimerResolutionRequested;
+    private uint _lastTimeBeginPeriodResult = uint.MaxValue;
+    private uint _lastTimeEndPeriodResult = uint.MaxValue;
+
+    internal bool RenderingTimerResolutionRequested =>
+        _renderingTimerResolutionRequested;
+
+    internal uint LastTimeBeginPeriodResult =>
+        _lastTimeBeginPeriodResult;
+
+    internal uint LastTimeEndPeriodResult =>
+        _lastTimeEndPeriodResult;
 
     [DllImport(
         "winmm.dll",
@@ -27,8 +38,11 @@ public sealed partial class MainWindow
 
         try
         {
+            _lastTimeBeginPeriodResult =
+                TimeBeginPeriod(RenderingTimerResolutionMilliseconds);
+
             _renderingTimerResolutionRequested =
-                TimeBeginPeriod(RenderingTimerResolutionMilliseconds) == 0;
+                _lastTimeBeginPeriodResult == 0;
         }
         catch (DllNotFoundException)
         {
@@ -49,7 +63,8 @@ public sealed partial class MainWindow
 
         try
         {
-            _ = TimeEndPeriod(RenderingTimerResolutionMilliseconds);
+            _lastTimeEndPeriodResult =
+                TimeEndPeriod(RenderingTimerResolutionMilliseconds);
         }
         catch (DllNotFoundException)
         {
