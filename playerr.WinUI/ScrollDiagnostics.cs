@@ -12,6 +12,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using playerr.WinUI.Layouts;
 using Microsoft.Win32;
 using Windows.Foundation;
 using Windows.Graphics.Display;
