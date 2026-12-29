@@ -487,47 +487,47 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         if (diagnostics == null || !diagnostics.IsCapturing)
             return;
 
-        TextBlock? title = null;
-        TextBlock? artist = null;
-        Image? image = null;
-
-        FindRowVisualElements(
-            row.Element,
-            ref title,
-            ref artist,
-            ref image);
-
-        if (image != null)
-            diagnostics.TrackImage(image);
-
-        Visual visual =
-            ElementCompositionPreview.GetElementVisual(row.Element);
-
-        Vector3 translation = row.Element.Translation;
-
         try
         {
+            TextBlock? title = null;
+            TextBlock? artist = null;
+            Image? image = null;
+
+            FindRowVisualElements(
+                row.Element,
+                ref title,
+                ref artist,
+                ref image);
+
+            if (image != null)
+                diagnostics.TrackImage(image);
+
+            Visual visual =
+                ElementCompositionPreview.GetElementVisual(row.Element);
+
+            Vector3 translation = row.Element.Translation;
+
             diagnostics.RecordRowVisualSample(
                 row.ItemIndex,
-            Stopwatch.GetElapsedTime(
-                diagnostics.GetCaptureStartTimestamp(),
-                Stopwatch.GetTimestamp()).TotalMilliseconds,
-            new Vector2((float)expectedX, (float)expectedY),
-            translation,
-            visual.Offset,
-            visual.Size,
-            visual.IsPixelSnappingEnabled,
-            row.Element is FrameworkElement rowElement && rowElement.UseLayoutRounding,
-            title?.UseLayoutRounding ?? false,
-            artist?.UseLayoutRounding ?? false,
-            image?.UseLayoutRounding ?? false,
-            GetRelativeRect(title, row.Element),
-            GetRelativeRect(artist, row.Element),
-            GetRelativeRect(image, row.Element),
-            image?.Source?.GetType().FullName,
-            image?.Source == null
-                ? 0
-                : RuntimeHelpers.GetHashCode(image.Source));
+                Stopwatch.GetElapsedTime(
+                    diagnostics.GetCaptureStartTimestamp(),
+                    Stopwatch.GetTimestamp()).TotalMilliseconds,
+                new Vector2((float)expectedX, (float)expectedY),
+                translation,
+                visual.Offset,
+                visual.Size,
+                visual.IsPixelSnappingEnabled,
+                row.Element is FrameworkElement rowElement && rowElement.UseLayoutRounding,
+                title?.UseLayoutRounding ?? false,
+                artist?.UseLayoutRounding ?? false,
+                image?.UseLayoutRounding ?? false,
+                GetRelativeRect(title, row.Element),
+                GetRelativeRect(artist, row.Element),
+                GetRelativeRect(image, row.Element),
+                image?.Source?.GetType().FullName,
+                image?.Source == null
+                    ? 0
+                    : RuntimeHelpers.GetHashCode(image.Source));
         }
         catch (Exception exception)
         {
