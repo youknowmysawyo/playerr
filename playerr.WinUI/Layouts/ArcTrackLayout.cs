@@ -64,7 +64,6 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         public double TitleHeight { get; init; }
         public bool HasTitleGeometry { get; init; }
         public required RowTranslationState TranslationState { get; init; }
-        public bool NeedsInitialPlacement { get; init; }
     }
 
     private sealed class TitleWidthCache
@@ -339,10 +338,6 @@ public sealed class ArcTrackLayout : VirtualizingLayout
                     element,
                     static _ => new RowTranslationState());
 
-            bool needsInitialPlacement =
-                !translationState.IsInitialized ||
-                translationState.ItemIndex != index;
-
             // Recycled ItemsRepeater elements must jump to their new track
             // position. Do not animate from the previous track's coordinates.
             if (translationState.IsInitialized &&
@@ -400,8 +395,7 @@ public sealed class ArcTrackLayout : VirtualizingLayout
                     TitleWidth = titleWidth,
                     TitleHeight = titleHeight,
                     HasTitleGeometry = hasTitleGeometry,
-                    TranslationState = translationState,
-                    NeedsInitialPlacement = needsInitialPlacement
+                    TranslationState = translationState
                 });
         }
 
@@ -499,8 +493,7 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             RowTranslationState translationState =
                 row.TranslationState;
 
-            if (row.NeedsInitialPlacement ||
-                !translationState.IsInitialized ||
+            if (!translationState.IsInitialized ||
                 translationState.ItemIndex != row.ItemIndex)
             {
                 // Initial realization and container recycling are not motion:
