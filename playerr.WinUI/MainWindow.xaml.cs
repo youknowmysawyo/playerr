@@ -10,6 +10,8 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
 using Microsoft.UI.Windowing;
 using playerr.Library;
 using playerr.WinUI.Layouts;
@@ -30,6 +32,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
     private string _currentTrackTitle = "Going Shopping";
     private string _currentTrackArtist = "The Strokes";
     private bool _libraryLoadStarted;
+    private bool _scrollTextRenderTestMode;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -106,6 +109,20 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
 
         RootGrid.KeyboardAccelerators.Add(
             diagnosticsAccelerator);
+
+        var textRenderTestAccelerator = new KeyboardAccelerator
+        {
+            Key = VirtualKey.F11,
+            Modifiers =
+                VirtualKeyModifiers.Control |
+                VirtualKeyModifiers.Shift
+        };
+
+        textRenderTestAccelerator.Invoked +=
+            ScrollTextRenderTest_Invoked;
+
+        RootGrid.KeyboardAccelerators.Add(
+            textRenderTestAccelerator);
 
         InitializeVinylInteraction();
         InitializePlaybackControls();
@@ -200,6 +217,56 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
     private void CloseButton_Click(object sender, RoutedEventArgs e)
     {
         Close();
+    }
+
+    private void ScrollTextRenderTest_Invoked(
+        KeyboardAccelerator sender,
+        KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        _scrollTextRenderTestMode = !_scrollTextRenderTestMode;
+
+        ApplyScrollTextRenderTestMode(TrackRepeater);
+
+        LibraryStatus = _scrollTextRenderTestMode
+            ? "Тест: текст заменён прямоугольниками (Ctrl+Shift+F11 — вернуть текст)."
+            : "Тест отрисовки текста отключён.";
+    }
+
+    private void ScrollTextRenderTestShape_Loaded(
+        object sender,
+        RoutedEventArgs e)
+    {
+        if (sender is Rectangle rectangle)
+        {
+            rectangle.Visibility = _scrollTextRenderTestMode
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+    }
+
+    private void ApplyScrollTextRenderTestMode(DependencyObject root)
+    {
+        int childCount = VisualTreeHelper.GetChildrenCount(root);
+
+        for (int i = 0; i < childCount; i++)
+        {
+            DependencyObject child =
+                VisualTreeHelper.GetChild(root, i);
+
+            if (child is Rectangle rectangle &&
+                string.Equals(
+                    rectangle.Tag as string,
+                    "ScrollTextRenderTestShape",
+                    StringComparison.Ordinal))
+            {
+                rectangle.Visibility = _scrollTextRenderTestMode
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+            }
+
+            ApplyScrollTextRenderTestMode(child);
+        }
     }
 
     private async void ScrollDiagnostics_Invoked(
