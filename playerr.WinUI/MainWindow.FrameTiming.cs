@@ -141,13 +141,15 @@ public sealed partial class MainWindow
         var cancellation = new CancellationTokenSource();
         _scrollTimerCancellation = cancellation;
 
+        CancellationToken token = cancellation.Token;
+
         Interlocked.Exchange(ref _scrollTickQueued, 0);
 
         _ = Task.Factory.StartNew(
             () => RunHighResolutionScrollTimer(
                 dispatcherQueue,
                 generation,
-                cancellation),
+                token),
             CancellationToken.None,
             TaskCreationOptions.LongRunning,
             TaskScheduler.Default);
@@ -162,7 +164,11 @@ public sealed partial class MainWindow
                 ref _scrollTimerCancellation,
                 null);
 
-        cancellation?.Cancel();
+        if (cancellation != null)
+        {
+            cancellation.Cancel();
+            cancellation.Dispose();
+        }
 
         Interlocked.Exchange(ref _scrollTickQueued, 0);
 
@@ -178,10 +184,8 @@ public sealed partial class MainWindow
     private void RunHighResolutionScrollTimer(
         DispatcherQueue dispatcherQueue,
         int generation,
-        CancellationTokenSource cancellation)
+        CancellationToken token)
     {
-        CancellationToken token = cancellation.Token;
-
         try
         {
             using SafeWaitHandle timer = CreateWaitableTimerExW(
@@ -271,15 +275,6 @@ public sealed partial class MainWindow
         catch (EntryPointNotFoundException)
         {
             QueueScrollTimerFallback(dispatcherQueue, generation);
-        }
-        finally
-        {
-            Interlocked.CompareExchange(
-                ref _scrollTimerCancellation,
-                null,
-                cancellation);
-
-            cancellation.Dispose();
         }
     }
 
