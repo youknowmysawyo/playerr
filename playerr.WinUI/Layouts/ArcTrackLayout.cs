@@ -206,14 +206,16 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             }
             else
             {
-                // Обновляем только визуальные смещения, не запуская новый layout-проход.
+                // Re-run Arrange for every scroll step, matching the WPF panel:
+                // each row receives its new fractional Rect instead of a
+                // post-layout Composition Translation.
                 _diagnostics?.RecordLayoutDecision(
-                    "DirectTranslationUpdate",
+                    "InvalidateArrange_ScrollOffsetChanged",
                     firstIndex,
                     lastIndex,
                     _verticalOffset);
 
-                UpdateRealizedRows();
+                InvalidateArrange();
             }
         }
     }
@@ -319,11 +321,6 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         for (int index = firstIndex; index <= lastIndex; index++)
         {
             UIElement element = context.GetOrCreateElementAt(index);
-
-            // Перемещение строки будет выполняться пост-layout-механизмом WinUI.
-            ElementCompositionPreview.SetIsTranslationEnabled(
-                element,
-                true);
 
             element.Arrange(
                 new Rect(
@@ -455,8 +452,17 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             opacity *= edgeOpacity;
 
             row.Element.Opacity = (float)opacity;
-            row.Element.Translation =
-                new Vector3((float)x, (float)y, 0.0f);
+
+            // Match WPF ArcTrackPanel: position the complete row (artwork,
+            // title and artist) with a fractional layout Rect on every arrange.
+            // This avoids post-layout translation and keeps all row content
+            // in the same layout coordinate space.
+            row.Element.Arrange(
+                new Rect(
+                    x,
+                    y,
+                    GetElementWidth(row.Element),
+                    ItemHeight));
 
             UpdateTrackTitleEdgeFade(row, x, y);
 
