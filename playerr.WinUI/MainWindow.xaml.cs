@@ -32,7 +32,6 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
     private string _currentTrackTitle = "Going Shopping";
     private string _currentTrackArtist = "The Strokes";
     private bool _libraryLoadStarted;
-    private bool _scrollTextRenderTestMode;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -109,20 +108,6 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
 
         RootGrid.KeyboardAccelerators.Add(
             diagnosticsAccelerator);
-
-        var textRenderTestAccelerator = new KeyboardAccelerator
-        {
-            Key = VirtualKey.F11,
-            Modifiers =
-                VirtualKeyModifiers.Control |
-                VirtualKeyModifiers.Shift
-        };
-
-        textRenderTestAccelerator.Invoked +=
-            ScrollTextRenderTest_Invoked;
-
-        RootGrid.KeyboardAccelerators.Add(
-            textRenderTestAccelerator);
 
         InitializeVinylInteraction();
         InitializePlaybackControls();
@@ -217,140 +202,6 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
     private void CloseButton_Click(object sender, RoutedEventArgs e)
     {
         Close();
-    }
-
-    private void ScrollTextRenderTest_Invoked(
-        KeyboardAccelerator sender,
-        KeyboardAcceleratorInvokedEventArgs args)
-    {
-        args.Handled = true;
-        _scrollTextRenderTestMode = !_scrollTextRenderTestMode;
-
-        ApplyScrollTextRenderTestMode(TrackRepeater);
-
-    }
-
-    private void ScrollTextRenderTestShape_Loaded(
-        object sender,
-        RoutedEventArgs e)
-    {
-        if (sender is not Rectangle rectangle)
-            return;
-
-        DependencyObject? parent =
-            VisualTreeHelper.GetParent(rectangle);
-
-        if (parent == null)
-            return;
-
-        int childCount = VisualTreeHelper.GetChildrenCount(parent);
-
-        for (int i = 0; i < childCount; i++)
-        {
-            if (VisualTreeHelper.GetChild(parent, i) is TextBlock textBlock &&
-                IsScrollTestTextBlock(textBlock))
-            {
-                ApplyScrollTextRenderTestPair(textBlock);
-                return;
-            }
-        }
-    }
-
-    private void ScrollTextRenderTestText_SizeChanged(
-        object sender,
-        SizeChangedEventArgs e)
-    {
-        if (sender is TextBlock textBlock)
-            ApplyScrollTextRenderTestPair(textBlock);
-    }
-
-    private void ApplyScrollTextRenderTestMode(DependencyObject root)
-    {
-        if (root is TextBlock textBlock &&
-            IsScrollTestTextBlock(textBlock))
-        {
-            ApplyScrollTextRenderTestPair(textBlock);
-        }
-
-        int childCount = VisualTreeHelper.GetChildrenCount(root);
-
-        for (int i = 0; i < childCount; i++)
-        {
-            ApplyScrollTextRenderTestMode(
-                VisualTreeHelper.GetChild(root, i));
-        }
-    }
-
-    private static bool IsScrollTestTextBlock(TextBlock textBlock)
-    {
-        string? tag = textBlock.Tag as string;
-
-        return string.Equals(
-                   tag,
-                   "TrackTitle",
-                   StringComparison.Ordinal) ||
-               string.Equals(
-                   tag,
-                   "TrackSubtitle",
-                   StringComparison.Ordinal);
-    }
-
-    private void ApplyScrollTextRenderTestPair(TextBlock textBlock)
-    {
-        DependencyObject? parent =
-            VisualTreeHelper.GetParent(textBlock);
-
-        if (parent == null)
-            return;
-
-        Rectangle? shape = null;
-        int childCount = VisualTreeHelper.GetChildrenCount(parent);
-
-        for (int i = 0; i < childCount; i++)
-        {
-            if (VisualTreeHelper.GetChild(parent, i) is Rectangle candidate &&
-                string.Equals(
-                    candidate.Tag as string,
-                    "ScrollTextRenderTestShape",
-                    StringComparison.Ordinal))
-            {
-                shape = candidate;
-                break;
-            }
-        }
-
-        if (shape == null)
-            return;
-
-        double width = textBlock.ActualWidth;
-        double height = textBlock.ActualHeight;
-
-        if (!double.IsFinite(width) || width <= 0.0)
-        {
-            width = double.IsFinite(textBlock.Width)
-                ? textBlock.Width
-                : textBlock.MaxWidth;
-        }
-
-        if (!double.IsFinite(height) || height <= 0.0)
-            height = textBlock.FontSize * 1.5;
-
-        if (double.IsFinite(width) && width > 0.0)
-            shape.Width = width;
-
-        if (double.IsFinite(height) && height > 0.0)
-            shape.Height = height;
-
-        // Hide the live TextBlock itself. The test must compare live glyph
-        // rendering against a solid geometry, not merely cover text with
-        // another element while DirectWrite continues rasterizing underneath.
-        textBlock.Visibility = _scrollTextRenderTestMode
-            ? Visibility.Collapsed
-            : Visibility.Visible;
-
-        shape.Visibility = _scrollTextRenderTestMode
-            ? Visibility.Visible
-            : Visibility.Collapsed;
     }
 
     private async void ScrollDiagnostics_Invoked(
