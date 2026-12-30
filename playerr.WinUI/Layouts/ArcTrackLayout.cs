@@ -6,7 +6,6 @@ using System.Runtime.CompilerServices;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using playerr.Animation;
 using Windows.Foundation;
@@ -49,7 +48,6 @@ public sealed class ArcTrackLayout : VirtualizingLayout
     {
         public int ItemIndex { get; set; } = -1;
         public bool IsInitialized { get; set; }
-        public bool TranslationEnabled { get; set; }
         public Vector3Transition? Transition { get; set; }
     }
 
@@ -346,15 +344,6 @@ public sealed class ArcTrackLayout : VirtualizingLayout
                 element.TranslationTransition = null;
             }
 
-            if (!translationState.TranslationEnabled)
-            {
-                ElementCompositionPreview.SetIsTranslationEnabled(
-                    element,
-                    true);
-
-                translationState.TranslationEnabled = true;
-            }
-
             element.Arrange(
                 new Rect(
                     0.0,
@@ -562,10 +551,18 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             if (image != null)
                 diagnostics.TrackImage(image);
 
-            Visual visual =
-                ElementCompositionPreview.GetElementVisual(row.Element);
-
             Vector3 translation = row.Element.Translation;
+
+            // The row is arranged at local origin (0, 0). Its facade Translation
+            // is intentionally used instead of Visual-layer interop, so
+            // diagnostics read size from XAML and leave unavailable Visual-only
+            // metadata explicitly unset.
+            FrameworkElement? frameworkElement = row.Element as FrameworkElement;
+            Vector2 visualSize = frameworkElement == null
+                ? Vector2.Zero
+                : new Vector2(
+                    (float)frameworkElement.ActualWidth,
+                    (float)frameworkElement.ActualHeight);
 
             diagnostics.RecordRowVisualSample(
                 row.ItemIndex,
@@ -574,9 +571,9 @@ public sealed class ArcTrackLayout : VirtualizingLayout
                     Stopwatch.GetTimestamp()).TotalMilliseconds,
                 new Vector2((float)expectedX, (float)expectedY),
                 translation,
-                visual.Offset,
-                visual.Size,
-                visual.IsPixelSnappingEnabled,
+                Vector3.Zero,
+                visualSize,
+                null,
                 row.Element is FrameworkElement rowElement && rowElement.UseLayoutRounding,
                 title?.UseLayoutRounding ?? false,
                 artist?.UseLayoutRounding ?? false,
