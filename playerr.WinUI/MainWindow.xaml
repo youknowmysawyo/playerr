@@ -201,6 +201,7 @@
                     <Ellipse Margin="480" Stroke="#77777D" StrokeThickness="1" Opacity="0.06" />
                 </Grid>
 
+                <!-- Track glyphs and labels use cached bitmap overlays during motion. -->
                 <muxc:ItemsRepeater
                     x:Name="TrackRepeater"
                     UseLayoutRounding="False"
