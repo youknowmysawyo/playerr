@@ -20,6 +20,7 @@ public sealed partial class MainWindow
     private const uint WaitableTimerModifyState = 0x00000002;
     private const uint SynchronizeAccess = 0x00100000;
     private const uint WaitObject0 = 0x00000000;
+    private const uint WaitTimeout = 0x00000102;
     private const uint WaitFailed = 0xFFFFFFFF;
 
     private bool _renderingTimerResolutionRequested;
@@ -259,7 +260,8 @@ public sealed partial class MainWindow
                         break;
                     }
                 }
-                else if (waitResult == WaitFailed)
+                else if (waitResult == WaitFailed ||
+                         waitResult == WaitTimeout)
                 {
                     QueueScrollTimerFallback(
                         dispatcherQueue,
