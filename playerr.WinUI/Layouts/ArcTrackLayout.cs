@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using playerr.Animation;
 using Windows.Foundation;
@@ -16,9 +17,9 @@ namespace playerr.WinUI.Layouts;
 
 /// <summary>
 /// Виртуализированная дуговая раскладка.
-/// Геометрия и цели смещения строк вычисляются в layout. Само перемещение
-/// между последовательными позициями выполняет TranslationTransition WinUI
-/// на Composition clock, независимо от частоты Scroll_Rendering.
+/// Положение и прозрачность реализованных строк обновляются в ArrangeOverride
+/// по дробным координатам Rect. Measure повторяется только при изменении
+/// диапазона виртуализации.
 /// </summary>
 public sealed class ArcTrackLayout : VirtualizingLayout
 {
@@ -41,15 +42,6 @@ public sealed class ArcTrackLayout : VirtualizingLayout
     private const double DiscRadius = 750.0;
     private const double TitleEdgeClearance = 20.0;
     private const double TitleFadeWidth = 40.0;
-    private static readonly TimeSpan RowTranslationDuration =
-        TimeSpan.FromMilliseconds(20.0);
-
-    private sealed class RowTranslationState
-    {
-        public int ItemIndex { get; set; } = -1;
-        public bool IsInitialized { get; set; }
-        public Vector3Transition? Transition { get; set; }
-    }
 
     private sealed class RealizedRow
     {
@@ -61,7 +53,6 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         public double TitleWidth { get; init; }
         public double TitleHeight { get; init; }
         public bool HasTitleGeometry { get; init; }
-        public required RowTranslationState TranslationState { get; init; }
     }
 
     private sealed class TitleWidthCache
@@ -86,9 +77,6 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
     private readonly ConditionalWeakTable<TextBlock, TitleWidthCache>
         _titleWidthCache = new();
-
-    private readonly ConditionalWeakTable<UIElement, RowTranslationState>
-        _rowTranslationStates = new();
 
     private double _verticalOffset;
     private int _realizedItemCount;
@@ -331,18 +319,11 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         for (int index = firstIndex; index <= lastIndex; index++)
         {
             UIElement element = context.GetOrCreateElementAt(index);
-            RowTranslationState translationState =
-                _rowTranslationStates.GetValue(
-                    element,
-                    static _ => new RowTranslationState());
 
-            // Recycled ItemsRepeater elements must jump to their new track
-            // position. Do not animate from the previous track's coordinates.
-            if (translationState.IsInitialized &&
-                translationState.ItemIndex != index)
-            {
-                element.TranslationTransition = null;
-            }
+            // Перемещение строки будет выполняться пост-layout-механизмом WinUI.
+            ElementCompositionPreview.SetIsTranslationEnabled(
+                element,
+                true);
 
             element.Arrange(
                 new Rect(
@@ -383,8 +364,7 @@ public sealed class ArcTrackLayout : VirtualizingLayout
                     TitleOrigin = titleOrigin,
                     TitleWidth = titleWidth,
                     TitleHeight = titleHeight,
-                    HasTitleGeometry = hasTitleGeometry,
-                    TranslationState = translationState
+                    HasTitleGeometry = hasTitleGeometry
                 });
         }
 
@@ -475,37 +455,8 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             opacity *= edgeOpacity;
 
             row.Element.Opacity = (float)opacity;
-
-            Vector3 targetTranslation =
-                new((float)x, (float)y, 0.0f);
-
-            RowTranslationState translationState =
-                row.TranslationState;
-
-            if (!translationState.IsInitialized ||
-                translationState.ItemIndex != row.ItemIndex)
-            {
-                // Initial realization and container recycling are not motion:
-                // apply their position immediately, then enable compositor-driven
-                // transitions for subsequent scroll updates.
-                row.Element.Translation = targetTranslation;
-
-                translationState.ItemIndex = row.ItemIndex;
-                translationState.IsInitialized = true;
-
-                translationState.Transition ??= new Vector3Transition
-                {
-                    Duration = RowTranslationDuration
-                };
-
-                row.Element.TranslationTransition =
-                    translationState.Transition;
-            }
-            else
-            {
-                // WinUI interpolates each new target on the Composition clock.
-                row.Element.Translation = targetTranslation;
-            }
+            row.Element.Translation =
+                new Vector3((float)x, (float)y, 0.0f);
 
             UpdateTrackTitleEdgeFade(row, x, y);
 
@@ -551,18 +502,10 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             if (image != null)
                 diagnostics.TrackImage(image);
 
-            Vector3 translation = row.Element.Translation;
+            Visual visual =
+                ElementCompositionPreview.GetElementVisual(row.Element);
 
-            // The row is arranged at local origin (0, 0). Its facade Translation
-            // is intentionally used instead of Visual-layer interop, so
-            // diagnostics read size from XAML and leave unavailable Visual-only
-            // metadata explicitly unset.
-            FrameworkElement? frameworkElement = row.Element as FrameworkElement;
-            Vector2 visualSize = frameworkElement == null
-                ? Vector2.Zero
-                : new Vector2(
-                    (float)frameworkElement.ActualWidth,
-                    (float)frameworkElement.ActualHeight);
+            Vector3 translation = row.Element.Translation;
 
             diagnostics.RecordRowVisualSample(
                 row.ItemIndex,
@@ -571,9 +514,9 @@ public sealed class ArcTrackLayout : VirtualizingLayout
                     Stopwatch.GetTimestamp()).TotalMilliseconds,
                 new Vector2((float)expectedX, (float)expectedY),
                 translation,
-                Vector3.Zero,
-                visualSize,
-                null,
+                visual.Offset,
+                visual.Size,
+                visual.IsPixelSnappingEnabled,
                 row.Element is FrameworkElement rowElement && rowElement.UseLayoutRounding,
                 title?.UseLayoutRounding ?? false,
                 artist?.UseLayoutRounding ?? false,
