@@ -17,9 +17,9 @@ namespace playerr.WinUI.Layouts;
 
 /// <summary>
 /// Виртуализированная дуговая раскладка.
-/// Положение и прозрачность реализованных строк обновляются в ArrangeOverride
-/// по дробным координатам Rect. Measure повторяется только при изменении
-/// диапазона виртуализации.
+/// Геометрия и цели смещения строк вычисляются в layout. Само перемещение
+/// между последовательными позициями выполняет TranslationTransition WinUI
+/// на Composition clock, независимо от частоты Scroll_Rendering.
 /// </summary>
 public sealed class ArcTrackLayout : VirtualizingLayout
 {
@@ -42,6 +42,16 @@ public sealed class ArcTrackLayout : VirtualizingLayout
     private const double DiscRadius = 750.0;
     private const double TitleEdgeClearance = 20.0;
     private const double TitleFadeWidth = 40.0;
+    private static readonly TimeSpan RowTranslationDuration =
+        TimeSpan.FromMilliseconds(20.0);
+
+    private sealed class RowTranslationState
+    {
+        public int ItemIndex { get; set; } = -1;
+        public bool IsInitialized { get; set; }
+        public bool TranslationEnabled { get; set; }
+        public Vector3Transition? Transition { get; set; }
+    }
 
     private sealed class RealizedRow
     {
@@ -53,6 +63,8 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         public double TitleWidth { get; init; }
         public double TitleHeight { get; init; }
         public bool HasTitleGeometry { get; init; }
+        public required RowTranslationState TranslationState { get; init; }
+        public bool NeedsInitialPlacement { get; init; }
     }
 
     private sealed class TitleWidthCache
@@ -77,6 +89,9 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
     private readonly ConditionalWeakTable<TextBlock, TitleWidthCache>
         _titleWidthCache = new();
+
+    private readonly ConditionalWeakTable<UIElement, RowTranslationState>
+        _rowTranslationStates = new();
 
     private double _verticalOffset;
     private int _realizedItemCount;
@@ -319,11 +334,31 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         for (int index = firstIndex; index <= lastIndex; index++)
         {
             UIElement element = context.GetOrCreateElementAt(index);
+            RowTranslationState translationState =
+                _rowTranslationStates.GetValue(
+                    element,
+                    static _ => new RowTranslationState());
 
-            // Перемещение строки будет выполняться пост-layout-механизмом WinUI.
-            ElementCompositionPreview.SetIsTranslationEnabled(
-                element,
-                true);
+            bool needsInitialPlacement =
+                !translationState.IsInitialized ||
+                translationState.ItemIndex != index;
+
+            // Recycled ItemsRepeater elements must jump to their new track
+            // position. Do not animate from the previous track's coordinates.
+            if (translationState.IsInitialized &&
+                translationState.ItemIndex != index)
+            {
+                element.TranslationTransition = null;
+            }
+
+            if (!translationState.TranslationEnabled)
+            {
+                ElementCompositionPreview.SetIsTranslationEnabled(
+                    element,
+                    true);
+
+                translationState.TranslationEnabled = true;
+            }
 
             element.Arrange(
                 new Rect(
@@ -364,7 +399,9 @@ public sealed class ArcTrackLayout : VirtualizingLayout
                     TitleOrigin = titleOrigin,
                     TitleWidth = titleWidth,
                     TitleHeight = titleHeight,
-                    HasTitleGeometry = hasTitleGeometry
+                    HasTitleGeometry = hasTitleGeometry,
+                    TranslationState = translationState,
+                    NeedsInitialPlacement = needsInitialPlacement
                 });
         }
 
@@ -455,8 +492,38 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             opacity *= edgeOpacity;
 
             row.Element.Opacity = (float)opacity;
-            row.Element.Translation =
-                new Vector3((float)x, (float)y, 0.0f);
+
+            Vector3 targetTranslation =
+                new((float)x, (float)y, 0.0f);
+
+            RowTranslationState translationState =
+                row.TranslationState;
+
+            if (row.NeedsInitialPlacement ||
+                !translationState.IsInitialized ||
+                translationState.ItemIndex != row.ItemIndex)
+            {
+                // Initial realization and container recycling are not motion:
+                // apply their position immediately, then enable compositor-driven
+                // transitions for subsequent scroll updates.
+                row.Element.Translation = targetTranslation;
+
+                translationState.ItemIndex = row.ItemIndex;
+                translationState.IsInitialized = true;
+
+                translationState.Transition ??= new Vector3Transition
+                {
+                    Duration = RowTranslationDuration
+                };
+
+                row.Element.TranslationTransition =
+                    translationState.Transition;
+            }
+            else
+            {
+                // WinUI interpolates each new target on the Composition clock.
+                row.Element.Translation = targetTranslation;
+            }
 
             UpdateTrackTitleEdgeFade(row, x, y);
 
