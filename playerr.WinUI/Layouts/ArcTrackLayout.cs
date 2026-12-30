@@ -47,6 +47,9 @@ public sealed class ArcTrackLayout : VirtualizingLayout
     {
         public required UIElement Element { get; init; }
         public int ItemIndex { get; init; }
+        public double DistanceY { get; init; }
+        public double PositionX { get; init; }
+        public double PositionY { get; init; }
         public TextBlock? Title { get; init; }
         public TitleWidthCache? TitleCache { get; init; }
         public Point TitleOrigin { get; init; }
@@ -322,10 +325,16 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         {
             UIElement element = context.GetOrCreateElementAt(index);
 
+            GetRowPosition(
+                index,
+                out double distanceY,
+                out double x,
+                out double y);
+
             element.Arrange(
                 new Rect(
-                    0.0,
-                    0.0,
+                    x,
+                    y,
                     GetElementWidth(element),
                     ItemHeight));
 
@@ -356,6 +365,9 @@ public sealed class ArcTrackLayout : VirtualizingLayout
                 {
                     Element = element,
                     ItemIndex = index,
+                    DistanceY = distanceY,
+                    PositionX = x,
+                    PositionY = y,
                     Title = title,
                     TitleCache = titleCache,
                     TitleOrigin = titleOrigin,
@@ -377,6 +389,42 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         return new Size(1500.0, 1500.0);
     }
 
+    private void GetRowPosition(
+        int itemIndex,
+        out double distanceY,
+        out double x,
+        out double y)
+    {
+        double spacing = TrackSpacing;
+
+        distanceY =
+            StartY + ItemHeight / 2.0 - CenterY - _verticalOffset +
+            itemIndex * spacing;
+
+        double absoluteDistance = Math.Abs(distanceY);
+
+        double horizontalDistance =
+            ArcLayoutMath.CalculateHorizontalDistance(
+                absoluteDistance,
+                TrackPathRadius);
+
+        x =
+            CenterX +
+            horizontalDistance -
+            ThumbnailRadius -
+            42.0;
+
+        double visualDistanceY =
+            ArcLayoutMath.CompressOuterVerticalDistance(
+                distanceY,
+                spacing);
+
+        y =
+            CenterY +
+            visualDistanceY -
+            ItemHeight / 2.0;
+    }
+
     private void UpdateRealizedRows()
     {
         long updateStarted = _diagnostics?.IsCapturing == true
@@ -387,36 +435,12 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             updateStarted) == true;
 
         double spacing = TrackSpacing;
-        double baseRowCenterY =
-            StartY + ItemHeight / 2.0 - CenterY - _verticalOffset;
 
         foreach (RealizedRow row in _realizedRows)
         {
-            double distanceY =
-                baseRowCenterY + row.ItemIndex * spacing;
-
-            double absoluteDistance = Math.Abs(distanceY);
-
-            double horizontalDistance =
-                ArcLayoutMath.CalculateHorizontalDistance(
-                    absoluteDistance,
-                    TrackPathRadius);
-
-            double x =
-                CenterX +
-                horizontalDistance -
-                ThumbnailRadius -
-                42.0;
-
-            double visualDistanceY =
-                ArcLayoutMath.CompressOuterVerticalDistance(
-                    distanceY,
-                    spacing);
-
-            double y =
-                CenterY +
-                visualDistanceY -
-                ItemHeight / 2.0;
+            double absoluteDistance = Math.Abs(row.DistanceY);
+            double x = row.PositionX;
+            double y = row.PositionY;
 
             double opacity = 1.0;
 
@@ -453,17 +477,8 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
             row.Element.Opacity = (float)opacity;
 
-            // Match WPF ArcTrackPanel: position the complete row (artwork,
-            // title and artist) with a fractional layout Rect on every arrange.
-            // This avoids post-layout translation and keeps all row content
-            // in the same layout coordinate space.
-            row.Element.Arrange(
-                new Rect(
-                    x,
-                    y,
-                    GetElementWidth(row.Element),
-                    ItemHeight));
-
+            // The complete row was arranged at its fractional final Rect
+            // by ArrangeOverride. No post-layout translation is applied.
             UpdateTrackTitleEdgeFade(row, x, y);
 
             if (captureVisuals &&
