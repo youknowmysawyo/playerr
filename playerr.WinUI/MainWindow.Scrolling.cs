@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 using playerr.Animation;
 using Windows.Foundation;
 
@@ -66,9 +66,8 @@ public sealed partial class MainWindow
         if (_renderingScrollActive)
             return;
 
-        // WinUI 3 can throttle CompositionTarget.Rendering to 32/64 FPS
-        // when its compositor-clock wait falls back to Sleep on a coarse timer.
-        // Request 1 ms resolution only while the frame-driven scroll is active.
+        // The scroll physics is driven by a high-resolution waitable timer.
+        // Its callbacks are marshalled to the UI DispatcherQueue.
         BeginRenderingTimerResolution();
 
         _scrollDiagnostics.RecordTimerResolutionAction(
@@ -79,7 +78,7 @@ public sealed partial class MainWindow
         _lastScrollTimestamp = Stopwatch.GetTimestamp();
         _renderingScrollActive = true;
 
-        CompositionTarget.Rendering += Scroll_Rendering;
+        StartScrollUpdateTimer();
     }
 
     private void StopScrolling()
@@ -96,7 +95,7 @@ public sealed partial class MainWindow
         bool closeAfterScroll = _closeRequestedAfterScroll;
         _closeRequestedAfterScroll = false;
 
-        CompositionTarget.Rendering -= Scroll_Rendering;
+        StopScrollUpdateTimer();
         EndRenderingTimerResolution();
 
         _scrollDiagnostics.RecordTimerResolutionAction(
