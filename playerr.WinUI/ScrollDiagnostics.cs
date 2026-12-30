@@ -389,7 +389,7 @@ internal sealed class ScrollDiagnostics : IDisposable
         Vector3 elementTranslation,
         Vector3 visualOffset,
         Vector2 visualSize,
-        bool isPixelSnappingEnabled,
+        bool? isPixelSnappingEnabled,
         bool rowLayoutRounding,
         bool titleLayoutRounding,
         bool artistLayoutRounding,
@@ -927,7 +927,7 @@ internal sealed class ScrollDiagnostics : IDisposable
         }
 
         RowVisualSample first = _visualSamples[0];
-        sb.AppendLine($"First visual sample pixel snapping: {first.PixelSnapping}");
+        sb.AppendLine($"First visual sample pixel snapping: {first.PixelSnapping?.ToString() ?? "not available (XAML Translation facade)"}");
         sb.AppendLine($"First visual sample layout rounding row/title/artist/image: {first.RowLayoutRounding}/{first.TitleLayoutRounding}/{first.ArtistLayoutRounding}/{first.ImageLayoutRounding}");
         sb.AppendLine();
     }
@@ -1014,7 +1014,7 @@ internal sealed class ScrollDiagnostics : IDisposable
                 .Append(F(sample.VisualOffsetY)).Append('\t')
                 .Append(F(sample.VisualSizeX)).Append('\t')
                 .Append(F(sample.VisualSizeY)).Append('\t')
-                .Append(sample.PixelSnapping).Append('\t')
+                .Append(sample.PixelSnapping?.ToString() ?? "n/a").Append('\t')
                 .Append(sample.RowLayoutRounding).Append('\t')
                 .Append(sample.TitleLayoutRounding).Append('\t')
                 .Append(sample.ArtistLayoutRounding).Append('\t')
@@ -1287,7 +1287,7 @@ internal sealed class ScrollDiagnostics : IDisposable
         public double VisualOffsetY { get; init; }
         public double VisualSizeX { get; init; }
         public double VisualSizeY { get; init; }
-        public bool PixelSnapping { get; init; }
+        public bool? PixelSnapping { get; init; }
         public bool RowLayoutRounding { get; init; }
         public bool TitleLayoutRounding { get; init; }
         public bool ArtistLayoutRounding { get; init; }
