@@ -234,36 +234,123 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         object sender,
         RoutedEventArgs e)
     {
-        if (sender is Rectangle rectangle)
+        if (sender is not Rectangle rectangle)
+            return;
+
+        DependencyObject? parent =
+            VisualTreeHelper.GetParent(rectangle);
+
+        if (parent == null)
+            return;
+
+        int childCount = VisualTreeHelper.GetChildrenCount(parent);
+
+        for (int i = 0; i < childCount; i++)
         {
-            rectangle.Visibility = _scrollTextRenderTestMode
-                ? Visibility.Visible
-                : Visibility.Collapsed;
+            if (VisualTreeHelper.GetChild(parent, i) is TextBlock textBlock &&
+                IsScrollTestTextBlock(textBlock))
+            {
+                ApplyScrollTextRenderTestPair(textBlock);
+                return;
+            }
         }
+    }
+
+    private void ScrollTextRenderTestText_SizeChanged(
+        object sender,
+        SizeChangedEventArgs e)
+    {
+        if (sender is TextBlock textBlock)
+            ApplyScrollTextRenderTestPair(textBlock);
     }
 
     private void ApplyScrollTextRenderTestMode(DependencyObject root)
     {
+        if (root is TextBlock textBlock &&
+            IsScrollTestTextBlock(textBlock))
+        {
+            ApplyScrollTextRenderTestPair(textBlock);
+        }
+
         int childCount = VisualTreeHelper.GetChildrenCount(root);
 
         for (int i = 0; i < childCount; i++)
         {
-            DependencyObject child =
-                VisualTreeHelper.GetChild(root, i);
+            ApplyScrollTextRenderTestMode(
+                VisualTreeHelper.GetChild(root, i));
+        }
+    }
 
-            if (child is Rectangle rectangle &&
+    private static bool IsScrollTestTextBlock(TextBlock textBlock)
+    {
+        string? tag = textBlock.Tag as string;
+
+        return string.Equals(
+                   tag,
+                   "TrackTitle",
+                   StringComparison.Ordinal) ||
+               string.Equals(
+                   tag,
+                   "TrackSubtitle",
+                   StringComparison.Ordinal);
+    }
+
+    private void ApplyScrollTextRenderTestPair(TextBlock textBlock)
+    {
+        DependencyObject? parent =
+            VisualTreeHelper.GetParent(textBlock);
+
+        if (parent == null)
+            return;
+
+        Rectangle? shape = null;
+        int childCount = VisualTreeHelper.GetChildrenCount(parent);
+
+        for (int i = 0; i < childCount; i++)
+        {
+            if (VisualTreeHelper.GetChild(parent, i) is Rectangle candidate &&
                 string.Equals(
-                    rectangle.Tag as string,
+                    candidate.Tag as string,
                     "ScrollTextRenderTestShape",
                     StringComparison.Ordinal))
             {
-                rectangle.Visibility = _scrollTextRenderTestMode
-                    ? Visibility.Visible
-                    : Visibility.Collapsed;
+                shape = candidate;
+                break;
             }
-
-            ApplyScrollTextRenderTestMode(child);
         }
+
+        if (shape == null)
+            return;
+
+        double width = textBlock.ActualWidth;
+        double height = textBlock.ActualHeight;
+
+        if (!double.IsFinite(width) || width <= 0.0)
+        {
+            width = double.IsFinite(textBlock.Width)
+                ? textBlock.Width
+                : textBlock.MaxWidth;
+        }
+
+        if (!double.IsFinite(height) || height <= 0.0)
+            height = textBlock.FontSize * 1.5;
+
+        if (double.IsFinite(width) && width > 0.0)
+            shape.Width = width;
+
+        if (double.IsFinite(height) && height > 0.0)
+            shape.Height = height;
+
+        // Hide the live TextBlock itself. The test must compare live glyph
+        // rendering against a solid geometry, not merely cover text with
+        // another element while DirectWrite continues rasterizing underneath.
+        textBlock.Visibility = _scrollTextRenderTestMode
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+
+        shape.Visibility = _scrollTextRenderTestMode
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     private async void ScrollDiagnostics_Invoked(
