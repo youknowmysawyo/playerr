@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.CompilerServices;
+using Windows.Foundation;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -18,9 +19,13 @@ public sealed partial class MainWindow
         public string CapturedText { get; set; } = string.Empty;
         public double CapturedWidth { get; set; }
         public double CapturedHeight { get; set; }
+        public double CapturedRasterizationScale { get; set; }
         public long TextChangedToken { get; set; }
         public bool IsTextCallbackRegistered { get; set; }
         public int RenderVersion { get; set; }
+        public XamlRoot? ObservedXamlRoot { get; set; }
+        public TypedEventHandler<XamlRoot, XamlRootChangedEventArgs>?
+            XamlRootChangedHandler { get; set; }
     }
 
     private readonly ConditionalWeakTable<TextBlock, ScrollTextBitmapState>
@@ -53,6 +58,7 @@ public sealed partial class MainWindow
         textBlock.SizeChanged -= ScrollTextBitmap_SizeChanged;
         textBlock.SizeChanged += ScrollTextBitmap_SizeChanged;
 
+        EnsureScrollTextBitmapXamlRootSubscription(textBlock, state);
         QueueScrollTextBitmapRender(textBlock, state);
     }
 
@@ -80,6 +86,17 @@ public sealed partial class MainWindow
         }
 
         textBlock.SizeChanged -= ScrollTextBitmap_SizeChanged;
+
+        if (state.ObservedXamlRoot != null &&
+            state.XamlRootChangedHandler != null)
+        {
+            state.ObservedXamlRoot.Changed -=
+                state.XamlRootChangedHandler;
+        }
+
+        state.ObservedXamlRoot = null;
+        state.XamlRootChangedHandler = null;
+
         textBlock.Opacity = 1.0;
 
         if (state.Overlay != null)
@@ -92,6 +109,7 @@ public sealed partial class MainWindow
         state.CapturedText = string.Empty;
         state.CapturedWidth = 0.0;
         state.CapturedHeight = 0.0;
+        state.CapturedRasterizationScale = 0.0;
     }
 
     private void ScrollTextBitmap_TextChanged(
@@ -136,10 +154,48 @@ public sealed partial class MainWindow
         QueueScrollTextBitmapRender(textBlock, state);
     }
 
+    private void EnsureScrollTextBitmapXamlRootSubscription(
+        TextBlock textBlock,
+        ScrollTextBitmapState state)
+    {
+        XamlRoot? currentRoot = textBlock.XamlRoot;
+
+        if (ReferenceEquals(state.ObservedXamlRoot, currentRoot))
+            return;
+
+        if (state.ObservedXamlRoot != null &&
+            state.XamlRootChangedHandler != null)
+        {
+            state.ObservedXamlRoot.Changed -=
+                state.XamlRootChangedHandler;
+        }
+
+        state.ObservedXamlRoot = currentRoot;
+        state.XamlRootChangedHandler = null;
+
+        if (currentRoot == null)
+            return;
+
+        TypedEventHandler<XamlRoot, XamlRootChangedEventArgs> handler =
+            (_, _) =>
+            {
+                if (textBlock.IsLoaded)
+                    QueueScrollTextBitmapRender(textBlock, state);
+            };
+
+        state.XamlRootChangedHandler = handler;
+        currentRoot.Changed += handler;
+    }
+
     private void QueueScrollTextBitmapRender(
         TextBlock textBlock,
         ScrollTextBitmapState state)
     {
+        if (!textBlock.IsLoaded)
+            return;
+
+        EnsureScrollTextBitmapXamlRootSubscription(textBlock, state);
+
         DispatcherQueue? dispatcherQueue =
             DispatcherQueue.GetForCurrentThread();
 
@@ -164,15 +220,30 @@ public sealed partial class MainWindow
 
         double width = textBlock.ActualWidth;
         double height = textBlock.ActualHeight;
+        double rasterizationScale =
+            GetScrollTextRasterizationScale(textBlock);
 
         if (!double.IsFinite(width) ||
             !double.IsFinite(height) ||
             width <= 0.5 ||
-            height <= 0.5)
+            height <= 0.5 ||
+            !double.IsFinite(rasterizationScale) ||
+            rasterizationScale <= 0.0)
         {
             return;
         }
 
+        double targetPixelWidth = Math.Ceiling(width * rasterizationScale);
+        double targetPixelHeight = Math.Ceiling(height * rasterizationScale);
+
+        if (targetPixelWidth > int.MaxValue ||
+            targetPixelHeight > int.MaxValue)
+        {
+            return;
+        }
+
+        int pixelWidth = Math.Max(1, (int)targetPixelWidth);
+        int pixelHeight = Math.Max(1, (int)targetPixelHeight);
         string sourceText = textBlock.Text;
 
         if (state.Bitmap != null &&
@@ -181,7 +252,10 @@ public sealed partial class MainWindow
                 sourceText,
                 StringComparison.Ordinal) &&
             Math.Abs(state.CapturedWidth - width) < 0.5 &&
-            Math.Abs(state.CapturedHeight - height) < 0.5)
+            Math.Abs(state.CapturedHeight - height) < 0.5 &&
+            Math.Abs(
+                state.CapturedRasterizationScale -
+                rasterizationScale) < 0.001)
         {
             ApplyScrollTextBitmap(textBlock, state, state.Bitmap, width, height);
             return;
@@ -189,15 +263,18 @@ public sealed partial class MainWindow
 
         int renderVersion = ++state.RenderVersion;
 
-        // Snapshot once. The result is displayed as an Image while the
-        // parent row moves; the original TextBlock remains measured.
+        // Capture at physical-pixel resolution. The Image overlay is still
+        // laid out in DIPs, so it displays at the TextBlock's original size.
         textBlock.Opacity = 1.0;
 
         var bitmap = new RenderTargetBitmap();
 
         try
         {
-            await bitmap.RenderAsync(textBlock);
+            await bitmap.RenderAsync(
+                textBlock,
+                pixelWidth,
+                pixelHeight);
         }
         catch
         {
@@ -218,9 +295,12 @@ public sealed partial class MainWindow
 
         double finalWidth = textBlock.ActualWidth;
         double finalHeight = textBlock.ActualHeight;
+        double finalRasterizationScale =
+            GetScrollTextRasterizationScale(textBlock);
 
         if (Math.Abs(finalWidth - width) >= 0.5 ||
-            Math.Abs(finalHeight - height) >= 0.5)
+            Math.Abs(finalHeight - height) >= 0.5 ||
+            Math.Abs(finalRasterizationScale - rasterizationScale) >= 0.001)
         {
             QueueScrollTextBitmapRender(textBlock, state);
             return;
@@ -230,6 +310,7 @@ public sealed partial class MainWindow
         state.CapturedText = sourceText;
         state.CapturedWidth = width;
         state.CapturedHeight = height;
+        state.CapturedRasterizationScale = rasterizationScale;
 
         ApplyScrollTextBitmap(
             textBlock,
@@ -237,6 +318,16 @@ public sealed partial class MainWindow
             bitmap,
             width,
             height);
+    }
+
+    private static double GetScrollTextRasterizationScale(
+        TextBlock textBlock)
+    {
+        double scale = textBlock.XamlRoot?.RasterizationScale ?? 1.0;
+
+        return double.IsFinite(scale) && scale > 0.0
+            ? scale
+            : 1.0;
     }
 
     private static void ApplyScrollTextBitmap(
