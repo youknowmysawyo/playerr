@@ -228,9 +228,6 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
 
         ApplyScrollTextRenderTestMode(TrackRepeater);
 
-        LibraryStatus = _scrollTextRenderTestMode
-            ? "Тест: текст заменён прямоугольниками (Ctrl+Shift+F11 — вернуть текст)."
-            : "Тест отрисовки текста отключён.";
     }
 
     private void ScrollTextRenderTestShape_Loaded(
