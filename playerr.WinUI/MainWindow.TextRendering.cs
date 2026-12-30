@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI.Xaml.Hosting;
 
 namespace playerr.WinUI;
 
@@ -253,6 +254,9 @@ public sealed partial class MainWindow
         overlay.Height = height;
 
         overlay.Source = bitmap;
+        ElementCompositionPreview
+            .GetElementVisual(overlay)
+            .IsPixelSnappingEnabled = false;
         overlay.Visibility = Visibility.Visible;
 
         textBlock.Opacity = 0.0;
