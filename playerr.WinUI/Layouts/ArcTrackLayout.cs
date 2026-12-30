@@ -828,6 +828,7 @@ public sealed class ArcTrackLayout : VirtualizingLayout
         if (!row.HasTitleGeometry)
         {
             RestoreTitleForeground(title, cache);
+            SetCachedTitleBitmapOpacity(title, 1.0);
             return;
         }
 
@@ -841,6 +842,7 @@ public sealed class ArcTrackLayout : VirtualizingLayout
             out double edgeSlope))
         {
             RestoreTitleForeground(title, cache);
+            SetCachedTitleBitmapOpacity(title, 1.0);
             return;
         }
 
@@ -870,6 +872,7 @@ public sealed class ArcTrackLayout : VirtualizingLayout
                 fadeStartLocalXAtBottom) >= width)
         {
             RestoreTitleForeground(title, cache);
+            SetCachedTitleBitmapOpacity(title, 1.0);
             return;
         }
 
@@ -888,8 +891,16 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
             cache.IsTransparent = true;
             cache.HasGradientPoints = false;
+            SetCachedTitleBitmapOpacity(title, 0.0);
             return;
         }
+
+        SetCachedTitleBitmapOpacity(
+            title,
+            CalculateAverageTitleFadeOpacity(
+                width,
+                fadeStartLocalX,
+                fadeStartLocalXAtBottom));
 
         LinearGradientBrush fadeBrush =
             EnsureTitleFadeBrush(title, cache);
@@ -1026,6 +1037,72 @@ public sealed class ArcTrackLayout : VirtualizingLayout
 
         return double.IsFinite(edgeXAtTitleTop) &&
                double.IsFinite(edgeSlope);
+    }
+
+    private static void SetCachedTitleBitmapOpacity(
+        TextBlock title,
+        double opacity)
+    {
+        if (VisualTreeHelper.GetParent(title) is not Canvas parent)
+            return;
+
+        int childCount = VisualTreeHelper.GetChildrenCount(parent);
+
+        for (int i = 0; i < childCount; i++)
+        {
+            if (VisualTreeHelper.GetChild(parent, i) is Image image &&
+                string.Equals(
+                    image.Tag as string,
+                    "ScrollTextBitmapOverlay",
+                    StringComparison.Ordinal))
+            {
+                image.Opacity = (float)Math.Clamp(opacity, 0.0, 1.0);
+                return;
+            }
+        }
+    }
+
+    private static double CalculateAverageTitleFadeOpacity(
+        double width,
+        double fadeStartAtTop,
+        double fadeStartAtBottom)
+    {
+        if (!double.IsFinite(width) || width <= 0.0)
+            return 1.0;
+
+        const int sampleCount = 7;
+
+        double alphaSum = 0.0;
+
+        for (int i = 0; i < sampleCount; i++)
+        {
+            double progress = (i + 0.5) / sampleCount;
+
+            double fadeStart =
+                fadeStartAtTop +
+                (fadeStartAtBottom - fadeStartAtTop) * progress;
+
+            double opaqueEnd = Math.Clamp(fadeStart, 0.0, width);
+            double alphaArea = opaqueEnd;
+
+            double fadeFrom = Math.Max(0.0, fadeStart);
+            double fadeTo = Math.Min(width, fadeStart + TitleFadeWidth);
+
+            if (fadeTo > fadeFrom)
+            {
+                double d0 = fadeFrom - fadeStart;
+                double d1 = fadeTo - fadeStart;
+
+                alphaArea +=
+                    (d1 - d0) -
+                    (d1 * d1 - d0 * d0) /
+                    (2.0 * TitleFadeWidth);
+            }
+
+            alphaSum += Math.Clamp(alphaArea / width, 0.0, 1.0);
+        }
+
+        return alphaSum / sampleCount;
     }
 
     private static LinearGradientBrush EnsureTitleFadeBrush(
