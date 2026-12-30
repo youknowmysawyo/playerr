@@ -282,11 +282,12 @@
                                         Spacing="0">
 
                                         <Canvas
+                                            x:Name="TrackTitleCanvas"
                                             Width="368"
                                             Height="34"
-                                            HorizontalAlignment="Left"
-                                            >
+                                            HorizontalAlignment="Left">
                                             <TextBlock
+                                                x:Name="TrackTitleTextBlock"
                                                 Canvas.Left="0"
                                                 Canvas.Top="0"
                                                 Tag="TrackTitle"
@@ -296,16 +297,39 @@
                                                 Foreground="#EEEEEE"
                                                 TextWrapping="NoWrap"
                                                 TextTrimming="None" />
+
+                                            <Rectangle
+                                                Tag="ScrollTextRenderTestShape"
+                                                Width="{Binding Width, ElementName=TrackTitleTextBlock}"
+                                                Height="34"
+                                                Fill="#EEEEEE"
+                                                Canvas.Left="0"
+                                                Canvas.Top="0"
+                                                Visibility="Collapsed"
+                                                IsHitTestVisible="False"
+                                                Loaded="ScrollTextRenderTestShape_Loaded" />
                                         </Canvas>
 
-                                        <TextBlock
-                                            Text="{x:Bind Subtitle, Mode=OneWay}"
-                                            FontSize="17"
-                                            Foreground="#858589"
+                                        <Grid
                                             Margin="0,4,0,0"
-                                            HorizontalAlignment="Left"
-                                            TextTrimming="CharacterEllipsis"
-                                            MaxWidth="350" />
+                                            HorizontalAlignment="Left">
+                                            <TextBlock
+                                                Text="{x:Bind Subtitle, Mode=OneWay}"
+                                                FontSize="17"
+                                                Foreground="#858589"
+                                                HorizontalAlignment="Left"
+                                                TextTrimming="CharacterEllipsis"
+                                                MaxWidth="350" />
+
+                                            <Rectangle
+                                                Tag="ScrollTextRenderTestShape"
+                                                Fill="#858589"
+                                                Visibility="Collapsed"
+                                                IsHitTestVisible="False"
+                                                HorizontalAlignment="Stretch"
+                                                VerticalAlignment="Stretch"
+                                                Loaded="ScrollTextRenderTestShape_Loaded" />
+                                        </Grid>
                                     </StackPanel>
                                 </Grid>
                             </Button>
